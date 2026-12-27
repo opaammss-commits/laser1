@@ -8,7 +8,13 @@
     "build": "vite build",
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
-    "lint": "tsc --noEmit"
+    "lint": "tsc --noEmit",
+    "contracts:generate": "node packages/contracts/generate_contracts.mjs",
+    "contracts:check": "node packages/contracts/generate_contracts.mjs --check",
+    "test:contracts": "node tests/contracts/test_contracts.mjs",
+    "test:frontend": "node --experimental-strip-types tests/frontend/test_formatters_and_money.mjs",
+    "test:engine": "python3 -m unittest tests/engine/test_rpc.py -v",
+    "test": "npm run test:contracts && npm run test:frontend"
   },
   "dependencies": {
     "@fontsource/jetbrains-mono": "^6.0.1",
@@ -28,7 +34,7 @@
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "autoprefixer": "^10.4.21",
-    "esbuild": "^0.25.0",
+    "esbuild": "^0.28.0",
     "tailwindcss": "^4.3.3",
     "tsx": "^4.21.0",
     "typescript": "^7.0.2",
