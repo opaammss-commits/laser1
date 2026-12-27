@@ -4,6 +4,7 @@ pub mod money;
 pub mod repository;
 pub mod sidecar;
 
+use crate::repository::{AppRepository, SqliteLocalRepository};
 use crate::sidecar::{SidecarLaunchSpec, SidecarSupervisor};
 use std::sync::Arc;
 use tauri::{Manager, RunEvent};
@@ -12,6 +13,11 @@ use tauri::{Manager, RunEvent};
 pub fn run() {
     let app = tauri::Builder::default()
         .setup(|app| {
+            // Fail startup explicitly on corrupt/inaccessible storage rather than silently
+            // replacing user data with defaults.
+            let repository: Arc<dyn AppRepository> = Arc::new(SqliteLocalRepository::open_default()?);
+            app.manage(repository);
+
             let resource_dir = app.path().resource_dir().ok();
             let supervisor = match SidecarLaunchSpec::resolve_for_app(resource_dir.as_deref()) {
                 Ok(spec) => Arc::new(SidecarSupervisor::new(spec)),
@@ -22,6 +28,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::get_bootstrap_info,
+            commands::save_bootstrap_info,
             commands::convert_rial_to_toman,
             commands::ping_sidecar,
             commands::get_sidecar_status,
@@ -33,6 +40,9 @@ pub fn run() {
         if let RunEvent::Exit = event {
             if let Some(supervisor) = app_handle.try_state::<Arc<SidecarSupervisor>>() {
                 supervisor.shutdown();
+            }
+            if let Some(repository) = app_handle.try_state::<Arc<dyn AppRepository>>() {
+                let _ = repository.close();
             }
         }
     });

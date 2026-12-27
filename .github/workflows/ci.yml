@@ -73,6 +73,9 @@ jobs:
       - name: Test Rust authoritative money & core crates
         working-directory: apps/desktop/src-tauri
         run: cargo test --lib
+      - name: Test Rust persistent SQLite repository
+        working-directory: apps/desktop/src-tauri
+        run: cargo test --test sqlite_repository -- --nocapture
       - name: Test Rust-to-Python sidecar subprocess integration
         working-directory: apps/desktop/src-tauri
         run: cargo test --test sidecar_integration -- --nocapture

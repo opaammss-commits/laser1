@@ -2,13 +2,35 @@
 
 use crate::config::BootstrapConfig;
 use crate::money::{MoneyAmount, WholeTomanRoundingResult};
+use crate::repository::AppRepository;
 use crate::sidecar::{SidecarPingResult, SidecarStatus, SidecarSupervisor};
 use std::sync::Arc;
 use tauri::State;
 
 #[tauri::command]
-pub fn get_bootstrap_info() -> BootstrapConfig {
-    BootstrapConfig::default()
+pub async fn get_bootstrap_info(
+    repo: State<'_, Arc<dyn AppRepository>>,
+) -> Result<BootstrapConfig, String> {
+    let repo = Arc::clone(repo.inner());
+    tauri::async_runtime::spawn_blocking(move || repo.load_bootstrap_config())
+        .await
+        .map_err(|e| format!("Load bootstrap config task failed: {e}"))?
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn save_bootstrap_info(
+    repo: State<'_, Arc<dyn AppRepository>>,
+    config: BootstrapConfig,
+) -> Result<BootstrapConfig, String> {
+    let repo = Arc::clone(repo.inner());
+    tauri::async_runtime::spawn_blocking(move || {
+        repo.save_bootstrap_config(&config)?;
+        repo.load_bootstrap_config()
+    })
+    .await
+    .map_err(|e| format!("Save bootstrap config task failed: {e}"))?
+    .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
