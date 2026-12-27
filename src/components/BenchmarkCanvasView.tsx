@@ -5,7 +5,11 @@ import {
   OFFICIAL_ENTITY_COUNT,
   OFFICIAL_HIT_TEST_SAMPLES,
   OFFICIAL_STRESS_FRAMES,
+  areAllLayersVisible,
+  buildOfficialLayerMask,
   compareMaxThreshold,
+  runPhasedBenchmarkSequence,
+  startScopedLongTaskTracker,
   summarizeSamples,
   type SampleStats,
   type ThresholdComparison,
@@ -35,10 +39,14 @@ interface BenchmarkCanvasViewProps {
 interface BenchmarkRunReport {
   runTimestampUtc: string;
   environmentType: 'browser_preview_non_official';
+  benchmarkScope: 'synthetic_canvas_rendering_only_not_dxf_import';
   entityCount: number;
   seed: number;
   stressFrames: number;
   hitTestQueries: number;
+  layersVisibleDuringRun: boolean[];
+  allSixLayersEnabled: boolean;
+  layersWereTemporarilyForced: boolean;
   datasetGenerationMs: number | null;
   firstDrawMs: number | null;
   initialLoadToPresentedMs: number | null;
@@ -65,10 +73,14 @@ interface HardwareMetadata {
 const INITIAL_REPORT: BenchmarkRunReport = {
   runTimestampUtc: '',
   environmentType: 'browser_preview_non_official',
+  benchmarkScope: 'synthetic_canvas_rendering_only_not_dxf_import',
   entityCount: OFFICIAL_ENTITY_COUNT,
   seed: DEFAULT_BENCHMARK_SEED,
   stressFrames: OFFICIAL_STRESS_FRAMES,
   hitTestQueries: OFFICIAL_HIT_TEST_SAMPLES,
+  layersVisibleDuringRun: buildOfficialLayerMask(LAYER_COUNT),
+  allSixLayersEnabled: true,
+  layersWereTemporarilyForced: false,
   datasetGenerationMs: null,
   firstDrawMs: null,
   initialLoadToPresentedMs: null,
@@ -95,12 +107,6 @@ function comparisonClass(cmp: ThresholdComparison): string {
   return 'text-slate-500 dark:text-slate-400';
 }
 
-function isLongTaskSupported(): boolean {
-  if (typeof PerformanceObserver === 'undefined') return false;
-  const supported = PerformanceObserver.supportedEntryTypes;
-  return Array.isArray(supported) && supported.includes('longtask');
-}
-
 function detectInitialResolution(): string {
   if (typeof window === 'undefined') return '';
   const w = window.screen?.width ?? 0;
@@ -109,16 +115,24 @@ function detectInitialResolution(): string {
   return `${w}×${h} @ ${Math.round(dpr * 100)}% DPI`;
 }
 
+function createBrowserLongTaskTracker() {
+  const supportedTypes =
+    typeof PerformanceObserver !== 'undefined' ? PerformanceObserver.supportedEntryTypes : undefined;
+  return startScopedLongTaskTracker(supportedTypes, (onEntries) => {
+    const obs = new PerformanceObserver((list) => {
+      onEntries(list.getEntries().map((e) => ({ duration: e.duration })));
+    });
+    return obs;
+  });
+}
+
 export function BenchmarkCanvasView({ theme }: BenchmarkCanvasViewProps) {
   const [entityCount, setEntityCount] = useState<number>(OFFICIAL_ENTITY_COUNT);
   const [visibleLayers, setVisibleLayers] = useState<boolean[]>(() =>
-    Array.from({ length: LAYER_COUNT }, () => true),
+    buildOfficialLayerMask(LAYER_COUNT),
   );
   const [isRunning, setIsRunning] = useState(false);
-  const [report, setReport] = useState<BenchmarkRunReport>(() => ({
-    ...INITIAL_REPORT,
-    longTaskSupported: isLongTaskSupported(),
-  }));
+  const [report, setReport] = useState<BenchmarkRunReport>(INITIAL_REPORT);
   const [liveHoverStats, setLiveHoverStats] = useState<SampleStats>(() => summarizeSamples([]));
   const [hoveredEntityId, setHoveredEntityId] = useState<number>(-1);
   const [cursorWorldMm, setCursorWorldMm] = useState<{ x: number; y: number } | null>(null);
@@ -140,6 +154,7 @@ export function BenchmarkCanvasView({ theme }: BenchmarkCanvasViewProps) {
   const rafCancelRef = useRef<number | null>(null);
   const activeRunIdRef = useRef(0);
   const rafPendingRef = useRef(false);
+  const restoreMaskRef = useRef<boolean[] | null>(null);
 
   const resizeCanvasAndFit = useCallback(() => {
     const container = containerRef.current;
@@ -164,13 +179,14 @@ export function BenchmarkCanvasView({ theme }: BenchmarkCanvasViewProps) {
   }, []);
 
   const drawScene = useCallback(
-    (highlightIdx = -1): number => {
+    (highlightIdx = -1, layerMaskOverride?: readonly boolean[]): number => {
       const canvas = canvasRef.current;
       const ds = datasetRef.current;
       if (!canvas || !ds) return 0;
       const ctx = canvas.getContext('2d');
       if (!ctx) return 0;
 
+      const activeMask = layerMaskOverride ?? visibleLayers;
       const t0 = performance.now();
       const dpr = window.devicePixelRatio || 1;
       const width = canvas.width / dpr;
@@ -192,7 +208,7 @@ export function BenchmarkCanvasView({ theme }: BenchmarkCanvasViewProps) {
 
       ctx.lineWidth = Math.max(0.25, 0.9 / scale);
       for (let l = 0; l < LAYER_COUNT; l += 1) {
-        if (!visibleLayers[l]) continue;
+        if (!activeMask[l]) continue;
         ctx.beginPath();
         ctx.strokeStyle = palette[l];
         for (let i = 0; i < ds.count; i += 1) {
@@ -221,7 +237,7 @@ export function BenchmarkCanvasView({ theme }: BenchmarkCanvasViewProps) {
         ctx.stroke();
       }
 
-      if (highlightIdx >= 0 && highlightIdx < ds.count && visibleLayers[ds.layer[highlightIdx]]) {
+      if (highlightIdx >= 0 && highlightIdx < ds.count && activeMask[ds.layer[highlightIdx]]) {
         const k = ds.kind[highlightIdx];
         ctx.beginPath();
         ctx.strokeStyle = theme === 'dark' ? '#ffffff' : '#0f172a';
@@ -246,6 +262,7 @@ export function BenchmarkCanvasView({ theme }: BenchmarkCanvasViewProps) {
     [theme, visibleLayers],
   );
 
+  // Measure Phase A identically on initial mount / entityCount change
   const measureInitialLoad = useCallback(
     (count: number) => {
       const runId = ++activeRunIdRef.current;
@@ -262,18 +279,21 @@ export function BenchmarkCanvasView({ theme }: BenchmarkCanvasViewProps) {
       setHoveredEntityId(-1);
 
       resizeCanvasAndFit();
-      const firstDrawMs = drawScene(-1);
+      const firstDrawMs = drawScene(-1, visibleLayers);
 
-      // Double rAF approximates the moment the first complete frame is actually presented
       requestAnimationFrame(() => {
         if (activeRunIdRef.current !== runId) return;
         requestAnimationFrame(() => {
           if (activeRunIdRef.current !== runId) return;
           const totalToPresentedMs = performance.now() - tInitStart;
+          const allEnabled = areAllLayersVisible(visibleLayers, LAYER_COUNT);
           setReport((prev) => ({
             ...prev,
             runTimestampUtc: new Date().toISOString(),
             entityCount: count,
+            layersVisibleDuringRun: [...visibleLayers],
+            allSixLayersEnabled: allEnabled,
+            layersWereTemporarilyForced: false,
             datasetGenerationMs: generationMs,
             firstDrawMs,
             initialLoadToPresentedMs: totalToPresentedMs,
@@ -282,13 +302,14 @@ export function BenchmarkCanvasView({ theme }: BenchmarkCanvasViewProps) {
             drawExecStats: null,
             hitTestBatchStats: null,
             hitTestHitRatePct: null,
+            longTaskSupported: false,
             longTasksOver200Ms: null,
             longTasksOver50Ms: null,
           }));
         });
       });
     },
-    [drawScene, resizeCanvasAndFit],
+    [drawScene, resizeCanvasAndFit, visibleLayers],
   );
 
   useEffect(() => {
@@ -299,16 +320,23 @@ export function BenchmarkCanvasView({ theme }: BenchmarkCanvasViewProps) {
     };
     window.addEventListener('resize', onResize);
     return () => {
+      activeRunIdRef.current += 1;
       window.removeEventListener('resize', onResize);
       if (rafCancelRef.current !== null) {
         cancelAnimationFrame(rafCancelRef.current);
       }
+      if (restoreMaskRef.current) {
+        restoreMaskRef.current = null;
+      }
     };
-  }, [entityCount, measureInitialLoad, resizeCanvasAndFit, drawScene]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [entityCount]);
 
   useEffect(() => {
-    drawScene(hoveredEntityId);
-  }, [theme, visibleLayers, drawScene, hoveredEntityId]);
+    if (!isRunning) {
+      drawScene(hoveredEntityId);
+    }
+  }, [theme, visibleLayers, drawScene, hoveredEntityId, isRunning]);
 
   const scheduleDraw = useCallback(
     (highlightIdx = -1) => {
@@ -330,137 +358,102 @@ export function BenchmarkCanvasView({ theme }: BenchmarkCanvasViewProps) {
     }
 
     const runId = ++activeRunIdRef.current;
+    const previousMask = [...visibleLayers];
+    const officialMask = buildOfficialLayerMask(LAYER_COUNT);
+    const forcedAllVisible = !areAllLayersVisible(previousMask, LAYER_COUNT);
+
+    if (forcedAllVisible) {
+      restoreMaskRef.current = previousMask;
+      setVisibleLayers(officialMask);
+    } else {
+      restoreMaskRef.current = null;
+    }
+
     setIsRunning(true);
     liveHoverSamplesRef.current = [];
     setLiveHoverStats(summarizeSamples([]));
     setHoveredEntityId(-1);
 
-    const longSupported = isLongTaskSupported();
-    let longOver200 = 0;
-    let longOver50 = 0;
-    let observer: PerformanceObserver | null = null;
-
-    if (longSupported) {
-      try {
-        observer = new PerformanceObserver((list) => {
-          for (const entry of list.getEntries()) {
-            if (entry.duration > 200) longOver200 += 1;
-            if (entry.duration > 50) longOver50 += 1;
-          }
-        });
-        observer.observe({ entryTypes: ['longtask'] });
-      } catch {
-        observer = null;
-      }
-    }
-
-    const flushLongTasks = () => {
-      if (!observer) return;
-      try {
-        for (const entry of observer.takeRecords()) {
-          if (entry.duration > 200) longOver200 += 1;
-          if (entry.duration > 50) longOver50 += 1;
-        }
-      } catch {
-        // ignore unsupported takeRecords
-      }
-      observer.disconnect();
-      observer = null;
-    };
-
-    // Step 1: Measure full initial load (generation -> canvas setup -> first draw -> presented)
-    const tInitStart = performance.now();
-    const tGenStart = performance.now();
-    const ds = generateBenchmarkDataset(entityCount, DEFAULT_BENCHMARK_SEED);
-    const generationMs = performance.now() - tGenStart;
-    const bufferBytes = computeDatasetBufferBytes(ds);
-
-    datasetRef.current = ds;
-    resizeCanvasAndFit();
-    const firstDrawMs = drawScene(-1);
-
-    // Step 2: Run 500 deterministic hit-test queries
-    const queries = generateHitTestQueries(OFFICIAL_HIT_TEST_SAMPLES, 9001);
-    const hitSamples: number[] = [];
-    let hitsFound = 0;
-    for (let i = 0; i < queries.length; i += 1) {
-      const q = queries[i];
-      const th0 = performance.now();
-      const hit = hitTestEntity(ds, q.worldX, q.worldY, q.toleranceMm, visibleLayers);
-      hitSamples.push(performance.now() - th0);
-      if (hit >= 0) hitsFound += 1;
-    }
-    const hitStats = summarizeSamples(hitSamples);
-    const hitRatePct = (hitsFound / queries.length) * 100;
-
-    // Wait for first frame presentation, then run 120 consecutive pan/zoom rAF frames
-    rafCancelRef.current = requestAnimationFrame(() => {
-      if (activeRunIdRef.current !== runId) {
-        flushLongTasks();
-        return;
-      }
-      rafCancelRef.current = requestAnimationFrame(() => {
-        if (activeRunIdRef.current !== runId) {
-          flushLongTasks();
-          return;
-        }
-        const initialLoadToPresentedMs = performance.now() - tInitStart;
-        const rafIntervals: number[] = [];
-        const drawExecTimes: number[] = [];
-        let prevRafTs: number | null = null;
-        let frameIndex = 0;
-
-        const tick = (rafTs: number) => {
-          if (activeRunIdRef.current !== runId) {
-            flushLongTasks();
-            return;
-          }
-          if (prevRafTs !== null) {
-            rafIntervals.push(rafTs - prevRafTs);
-          }
-          prevRafTs = rafTs;
-
-          const phase = frameIndex / OFFICIAL_STRESS_FRAMES;
-          const zoomFactor = frameIndex < OFFICIAL_STRESS_FRAMES / 2 ? 1.012 : 1 / 1.012;
-          cameraRef.current.scale = Math.max(0.3, Math.min(12, cameraRef.current.scale * zoomFactor));
-          cameraRef.current.offsetX += Math.sin(phase * Math.PI * 6) * 5;
-          cameraRef.current.offsetY += Math.cos(phase * Math.PI * 4) * 3.5;
-
-          const drawMs = drawScene(-1);
-          drawExecTimes.push(drawMs);
-
-          frameIndex += 1;
-          if (frameIndex <= OFFICIAL_STRESS_FRAMES) {
-            rafCancelRef.current = requestAnimationFrame(tick);
-          } else {
-            rafCancelRef.current = null;
-            flushLongTasks();
-            setReport({
-              runTimestampUtc: new Date().toISOString(),
-              environmentType: 'browser_preview_non_official',
-              entityCount,
-              seed: DEFAULT_BENCHMARK_SEED,
-              stressFrames: OFFICIAL_STRESS_FRAMES,
-              hitTestQueries: OFFICIAL_HIT_TEST_SAMPLES,
-              datasetGenerationMs: generationMs,
-              firstDrawMs,
-              initialLoadToPresentedMs,
-              rafIntervalStats: summarizeSamples(rafIntervals),
-              drawExecStats: summarizeSamples(drawExecTimes),
-              hitTestBatchStats: hitStats,
-              hitTestHitRatePct: hitRatePct,
-              longTaskSupported: longSupported,
-              longTasksOver200Ms: longSupported ? longOver200 : null,
-              longTasksOver50Ms: longSupported ? longOver50 : null,
-              geometryBufferBytes: bufferBytes,
-              rendererRssMb: null,
-            });
-            setIsRunning(false);
-          }
+    // Strictly isolated 3-phase execution via shared tested helper
+    runPhasedBenchmarkSequence({
+      now: () => performance.now(),
+      scheduleFrame: (cb) => {
+        rafCancelRef.current = requestAnimationFrame(cb);
+      },
+      generateDataset: () => {
+        const t0 = performance.now();
+        const dataset = generateBenchmarkDataset(entityCount, DEFAULT_BENCHMARK_SEED);
+        return {
+          dataset,
+          generationMs: performance.now() - t0,
+          bufferBytes: computeDatasetBufferBytes(dataset),
         };
-
-        rafCancelRef.current = requestAnimationFrame(tick);
-      });
+      },
+      prepareAndFirstDraw: (dataset) => {
+        datasetRef.current = dataset;
+        resizeCanvasAndFit();
+        return drawScene(-1, officialMask);
+      },
+      runHitTestBatch: (dataset) => {
+        const queries = generateHitTestQueries(OFFICIAL_HIT_TEST_SAMPLES, 9001);
+        const samples: number[] = [];
+        let hits = 0;
+        for (let i = 0; i < queries.length; i += 1) {
+          const q = queries[i];
+          const t0 = performance.now();
+          const hit = hitTestEntity(dataset, q.worldX, q.worldY, q.toleranceMm, officialMask);
+          samples.push(performance.now() - t0);
+          if (hit >= 0) hits += 1;
+        }
+        return {
+          stats: summarizeSamples(samples),
+          hitRatePct: (hits / queries.length) * 100,
+        };
+      },
+      startInteractionLongTaskTracker: () => createBrowserLongTaskTracker(),
+      renderStressFrame: (_dataset, frameIndex, totalFrames) => {
+        const phase = frameIndex / totalFrames;
+        const zoomFactor = frameIndex < totalFrames / 2 ? 1.012 : 1 / 1.012;
+        cameraRef.current.scale = Math.max(0.3, Math.min(12, cameraRef.current.scale * zoomFactor));
+        cameraRef.current.offsetX += Math.sin(phase * Math.PI * 6) * 5;
+        cameraRef.current.offsetY += Math.cos(phase * Math.PI * 4) * 3.5;
+        return drawScene(-1, officialMask);
+      },
+      totalFrames: OFFICIAL_STRESS_FRAMES,
+      isCancelled: () => activeRunIdRef.current !== runId,
+      onComplete: (res) => {
+        rafCancelRef.current = null;
+        if (restoreMaskRef.current) {
+          const prev = restoreMaskRef.current;
+          restoreMaskRef.current = null;
+          setVisibleLayers(prev);
+        }
+        setReport({
+          runTimestampUtc: new Date().toISOString(),
+          environmentType: 'browser_preview_non_official',
+          benchmarkScope: 'synthetic_canvas_rendering_only_not_dxf_import',
+          entityCount,
+          seed: DEFAULT_BENCHMARK_SEED,
+          stressFrames: OFFICIAL_STRESS_FRAMES,
+          hitTestQueries: OFFICIAL_HIT_TEST_SAMPLES,
+          layersVisibleDuringRun: [...officialMask],
+          allSixLayersEnabled: areAllLayersVisible(officialMask, LAYER_COUNT),
+          layersWereTemporarilyForced: forcedAllVisible,
+          datasetGenerationMs: res.datasetGenerationMs,
+          firstDrawMs: res.firstDrawMs,
+          initialLoadToPresentedMs: res.initialLoadToPresentedMs,
+          rafIntervalStats: res.rafIntervalStats,
+          drawExecStats: res.drawExecStats,
+          hitTestBatchStats: res.hitTestResult.stats,
+          hitTestHitRatePct: res.hitTestResult.hitRatePct,
+          longTaskSupported: res.longTasks.supported,
+          longTasksOver200Ms: res.longTasks.over200Ms,
+          longTasksOver50Ms: res.longTasks.over50Ms,
+          geometryBufferBytes: res.geometryBufferBytes,
+          rendererRssMb: null,
+        });
+        setIsRunning(false);
+      },
     });
   }, [drawScene, entityCount, isRunning, resizeCanvasAndFit, visibleLayers]);
 
@@ -470,6 +463,7 @@ export function BenchmarkCanvasView({ theme }: BenchmarkCanvasViewProps) {
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (isRunning) return;
     const canvas = canvasRef.current;
     const ds = datasetRef.current;
     if (!canvas || !ds) return;
@@ -507,6 +501,7 @@ export function BenchmarkCanvasView({ theme }: BenchmarkCanvasViewProps) {
   };
 
   const handleWheel = (e: React.WheelEvent<HTMLCanvasElement>) => {
+    if (isRunning) return;
     e.preventDefault();
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -524,14 +519,15 @@ export function BenchmarkCanvasView({ theme }: BenchmarkCanvasViewProps) {
   };
 
   const toggleLayer = (idx: number) => {
+    if (isRunning) return;
     setVisibleLayers((prev) => prev.map((v, i) => (i === idx ? !v : v)));
   };
 
   const exportJsonReport = () => {
     const payload = {
-      schema: 'lasercalc.adr004.benchmark.v2',
+      schema: 'lasercalc.adr004.benchmark.v3',
       officialAcceptancePass: false,
-      note: 'Do not mark ADR-004 PASS until measured on minimum-baseline Windows WebView2 hardware including Task Manager RSS.',
+      note: 'Synthetic Canvas 2D rendering benchmark only — does NOT validate DXF parsing/import performance. Do not mark ADR-004 PASS until measured on minimum-baseline Windows WebView2 hardware including total renderer RSS.',
       hardware,
       browserMeta: {
         userAgent: typeof navigator !== 'undefined' ? navigator.userAgent : '',
@@ -558,7 +554,9 @@ export function BenchmarkCanvasView({ theme }: BenchmarkCanvasViewProps) {
     report.hitTestBatchStats ? report.hitTestBatchStats.p95 : null,
     ADR004_THRESHOLDS.hitTestP95Ms,
   );
-  const longCmp = compareMaxThreshold(report.longTasksOver200Ms, ADR004_THRESHOLDS.longTasksOver200Ms);
+  const longCmp = report.longTaskSupported
+    ? compareMaxThreshold(report.longTasksOver200Ms, ADR004_THRESHOLDS.longTasksOver200Ms)
+    : 'not_measured';
   const impliedFps =
     report.rafIntervalStats && report.rafIntervalStats.p95 > 0
       ? 1000 / report.rafIntervalStats.p95
@@ -571,16 +569,16 @@ export function BenchmarkCanvasView({ theme }: BenchmarkCanvasViewProps) {
       <div className="flex flex-col gap-4 border-b border-slate-200 pb-5 dark:border-slate-800 lg:flex-row lg:items-end lg:justify-between">
         <div>
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            ADR-004 · میز <span className="font-eng">900 × 600 mm</span> · seed{' '}
-            <span className="font-eng">{DEFAULT_BENCHMARK_SEED}</span> · ۶ لایه قابل تنظیم ·
-            پیش‌نمایش مرورگر (غیررسمی)
+            ADR-004 · داده مصنوعی رندر Canvas (نه پارس DXF) · میز{' '}
+            <span className="font-eng">900 × 600 mm</span> · seed{' '}
+            <span className="font-eng">{DEFAULT_BENCHMARK_SEED}</span> · پیش‌نمایش مرورگر (غیررسمی)
           </p>
           <h1 className="mt-1 text-2xl font-bold text-slate-900 dark:text-slate-100">
             آزمون کارایی رندر ۲۰٬۰۰۰ المان برداری
           </h1>
           <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
-            این اجرا صرفاً سنجش پیش‌نمایش مرورگر است. تا زمانی که تمام معیارها شامل حافظه RSS روی
-            سخت‌افزار مرجع ویندوز و WebView2 اندازه‌گیری نشوند، معیار ADR-004 تأیید نهایی نمی‌شود.
+            در اجرای آزمون کامل، هر ۶ لایه به‌صورت موقت فعال می‌شوند و پس از پایان به وضعیت قبلی
+            بازمی‌گردند. بارگذاری اولیه، جست‌وجوی مکانی و حلقه ۱۲۰ فریم کاملاً جدا از هم سنجیده می‌شوند.
           </p>
         </div>
 
@@ -703,27 +701,24 @@ export function BenchmarkCanvasView({ theme }: BenchmarkCanvasViewProps) {
         <div className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
           <p className="text-xs text-slate-500 dark:text-slate-400">وقفه‌های بلند (&gt; ۲۰۰ میلی‌ثانیه)</p>
           <p className="font-eng mt-1.5 text-xl font-semibold text-slate-900 dark:text-slate-100">
-            {!report.longTaskSupported
-              ? 'N/A'
-              : report.longTasksOver200Ms !== null
-                ? report.longTasksOver200Ms
-                : '—'}
+            {report.longTaskSupported && report.longTasksOver200Ms !== null
+              ? report.longTasksOver200Ms
+              : 'N/A'}
           </p>
           <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-            {!report.longTaskSupported
-              ? 'پشتیبانی‌نشده در این مرورگر'
-              : report.longTasksOver50Ms !== null
-                ? `>50ms: ${report.longTasksOver50Ms}`
-                : 'ایزوله‌شده در بازه آزمون'}
+            {report.longTaskSupported && report.longTasksOver50Ms !== null
+              ? `بازه ۱۲۰ فریم · >50ms: ${report.longTasksOver50Ms}`
+              : 'پشتیبانی‌نشده یا هنوز اجرا نشده'}
           </p>
           <p className={`mt-1 text-xs font-medium ${comparisonClass(longCmp)}`}>
-            {!report.longTaskSupported ? 'در انتظار WebView2' : comparisonLabel(longCmp)} ·{' '}
-            <span className="font-eng">0</span>
+            {report.longTaskSupported
+              ? `${comparisonLabel(longCmp)} · آستانه مجاز: 0`
+              : 'اندازه‌گیری‌نشده (در انتظار WebView2)'}
           </p>
         </div>
 
         <div className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
-          <p className="text-xs text-slate-500 dark:text-slate-400">حافظه RSS رندرر</p>
+          <p className="text-xs text-slate-500 dark:text-slate-400">مجموع حافظه RSS رندررها</p>
           <p className="mt-1.5 text-xl font-semibold text-slate-900 dark:text-slate-100">نامشخص</p>
           <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
             بافر هندسه JS:{' '}
@@ -761,6 +756,11 @@ export function BenchmarkCanvasView({ theme }: BenchmarkCanvasViewProps) {
                 p95 {formatEngNumber(liveHoverStats.p95, 3)} ms
               </span>
             </span>
+            {report.layersWereTemporarilyForced ? (
+              <span className="text-amber-700 dark:text-amber-400">
+                آخرین اجرا: هر ۶ لایه به‌صورت موقت فعال شدند
+              </span>
+            ) : null}
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -769,8 +769,9 @@ export function BenchmarkCanvasView({ theme }: BenchmarkCanvasViewProps) {
               <button
                 key={idx}
                 type="button"
+                disabled={isRunning}
                 onClick={() => toggleLayer(idx)}
-                className={`rounded border px-2 py-0.5 text-xs transition-opacity ${
+                className={`rounded border px-2 py-0.5 text-xs transition-opacity disabled:opacity-40 ${
                   visibleLayers[idx]
                     ? 'border-slate-300 text-slate-800 dark:border-slate-700 dark:text-slate-200'
                     : 'border-slate-200 text-slate-400 opacity-50 dark:border-slate-800'
@@ -831,27 +832,29 @@ export function BenchmarkCanvasView({ theme }: BenchmarkCanvasViewProps) {
 
         <div className="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
           <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-            روش تکرارپذیر اندازه‌گیری حافظه RSS در Windows
+            روش اندازه‌گیری مجموع حافظه RSS رندررهای WebView2
           </h2>
           <ol className="mt-3 list-decimal space-y-2 ps-5 text-xs leading-6 text-slate-600 dark:text-slate-400">
             <li>
-              برنامه LaserCalc را با فیکسچر <span className="font-eng">20,000</span> المان باز کنید
-              و یک بار آزمون کامل <span className="font-eng">120</span> فریم را اجرا نمایید.
+              برنامه LaserCalc را با فیکسچر مصنوعی <span className="font-eng">20,000</span> المان باز
+              کنید و آزمون <span className="font-eng">120</span> فریم را یک بار اجرا نمایید.
             </li>
             <li>
-              در Windows Task Manager به تب <span className="font-eng">Details</span> بروید و مقدار{' '}
-              <span className="font-eng">Memory (active private working set)</span> مربوط به پردازه{' '}
-              <span className="font-eng">msedgewebview2.exe</span> (رندرر LaserCalc) را ثبت کنید.
+              همه پردازه‌های <span className="font-eng">msedgewebview2.exe</span> وابسته به{' '}
+              <span className="font-eng">LaserCalc.exe</span> را با ستون{' '}
+              <span className="font-eng">Command line</span> در Task Manager یا دستور PowerShell
+              (در <span className="font-eng">ADR-004</span>) شناسایی کنید.
             </li>
             <li>
-              برای تأیید دقیق‌تر، از WebView2 DevTools تب <span className="font-eng">Memory</span>{' '}
-              یک <span className="font-eng">Heap snapshot</span> بگیرید و کنار خروجی JSON این صفحه
-              نگهداری نمایید.
+              مقدار <span className="font-eng">Active private working set</span> را برای{' '}
+              <strong>مجموع همه</strong> پردازه‌های <span className="font-eng">--type=renderer</span>{' '}
+              جمع بزنید و پردازه‌های <span className="font-eng">--type=gpu-process</span> و{' '}
+              <span className="font-eng">browser</span> را جداگانه ثبت نمایید.
             </li>
           </ol>
           <p className="mt-3 border-t border-slate-200 pt-3 text-xs text-amber-700 dark:border-slate-800 dark:text-amber-400">
-            وضعیت رسمی ADR-004: معلق — تا پیش از اندازه‌گیری روی سخت‌افزار حداقل Windows
-            علامت‌گذاری PASS انجام نمی‌شود.
+            وضعیت رسمی ADR-004: معلق — این آزمون فقط رندر Canvas مصنوعی را می‌سنجد و عملکرد پارس فایل
+            DXF را پوشش نمی‌دهد.
           </p>
         </div>
       </section>
