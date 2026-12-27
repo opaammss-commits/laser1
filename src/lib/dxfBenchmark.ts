@@ -5,6 +5,7 @@
 
 export const BED_WIDTH_MM = 900;
 export const BED_HEIGHT_MM = 600;
+export const LAYER_COUNT = 6;
 
 export const ENTITY_LINE = 0;
 export const ENTITY_RECT = 1;
@@ -12,6 +13,7 @@ export const ENTITY_CIRCLE = 2;
 export const ENTITY_ARC = 3;
 
 export interface CadBenchmarkDataset {
+  seed: number;
   count: number;
   kind: Uint8Array;
   layer: Uint8Array;
@@ -23,6 +25,12 @@ export interface CadBenchmarkDataset {
   gridCols: number;
   gridRows: number;
   cellBuckets: Int32Array[];
+}
+
+export interface HitTestQuery {
+  worldX: number;
+  worldY: number;
+  toleranceMm: number;
 }
 
 export const LAYER_PALETTE_DARK = [
@@ -69,7 +77,7 @@ export function generateBenchmarkDataset(count: number, seed = 2026): CadBenchma
 
   for (let i = 0; i < count; i += 1) {
     const k = Math.floor(rand() * 4);
-    const l = Math.floor(rand() * 6);
+    const l = Math.floor(rand() * LAYER_COUNT);
     const cx = 15 + rand() * (BED_WIDTH_MM - 30);
     const cy = 15 + rand() * (BED_HEIGHT_MM - 30);
     const size = 2 + rand() * 14;
@@ -105,6 +113,7 @@ export function generateBenchmarkDataset(count: number, seed = 2026): CadBenchma
   }
 
   return {
+    seed,
     count,
     kind,
     layer,
@@ -118,11 +127,52 @@ export function generateBenchmarkDataset(count: number, seed = 2026): CadBenchma
   };
 }
 
+/** Exact typed-array byte footprint of geometry & spatial index buffers (NOT renderer RSS). */
+export function computeDatasetBufferBytes(ds: CadBenchmarkDataset): number {
+  let bytes =
+    ds.kind.byteLength +
+    ds.layer.byteLength +
+    ds.x1.byteLength +
+    ds.y1.byteLength +
+    ds.x2.byteLength +
+    ds.y2.byteLength;
+  for (let i = 0; i < ds.cellBuckets.length; i += 1) {
+    bytes += ds.cellBuckets[i].byteLength;
+  }
+  return bytes;
+}
+
+/** Deterministic set of world-space hit-test queries covering the 900 x 600 mm bed. */
+export function generateHitTestQueries(sampleCount: number, seed = 9001): HitTestQuery[] {
+  const rand = mulberry32(seed);
+  const queries: HitTestQuery[] = new Array(sampleCount);
+  for (let i = 0; i < sampleCount; i += 1) {
+    queries[i] = {
+      worldX: rand() * BED_WIDTH_MM,
+      worldY: rand() * BED_HEIGHT_MM,
+      toleranceMm: 8,
+    };
+  }
+  return queries;
+}
+
+export function getEntityCenter(ds: CadBenchmarkDataset, idx: number): { x: number; y: number } {
+  const k = ds.kind[idx];
+  if (k === ENTITY_LINE) {
+    return { x: (ds.x1[idx] + ds.x2[idx]) * 0.5, y: (ds.y1[idx] + ds.y2[idx]) * 0.5 };
+  }
+  if (k === ENTITY_RECT) {
+    return { x: ds.x1[idx] + ds.x2[idx] * 0.5, y: ds.y1[idx] + ds.y2[idx] * 0.5 };
+  }
+  return { x: ds.x1[idx], y: ds.y1[idx] };
+}
+
 export function hitTestEntity(
   ds: CadBenchmarkDataset,
   worldX: number,
   worldY: number,
   toleranceMm: number,
+  visibleLayers?: readonly boolean[],
 ): number {
   const col = Math.max(0, Math.min(ds.gridCols - 1, Math.floor((worldX / BED_WIDTH_MM) * ds.gridCols)));
   const row = Math.max(0, Math.min(ds.gridRows - 1, Math.floor((worldY / BED_HEIGHT_MM) * ds.gridRows)));
@@ -135,11 +185,10 @@ export function hitTestEntity(
       const bucket = ds.cellBuckets[r * ds.gridCols + c];
       for (let b = 0; b < bucket.length; b += 1) {
         const idx = bucket[b];
-        const k = ds.kind[idx];
-        const cx = k === ENTITY_LINE ? (ds.x1[idx] + ds.x2[idx]) * 0.5 : k === ENTITY_RECT ? ds.x1[idx] + ds.x2[idx] * 0.5 : ds.x1[idx];
-        const cy = k === ENTITY_LINE ? (ds.y1[idx] + ds.y2[idx]) * 0.5 : k === ENTITY_RECT ? ds.y1[idx] + ds.y2[idx] * 0.5 : ds.y1[idx];
-        const dx = worldX - cx;
-        const dy = worldY - cy;
+        if (visibleLayers && !visibleLayers[ds.layer[idx]]) continue;
+        const center = getEntityCenter(ds, idx);
+        const dx = worldX - center.x;
+        const dy = worldY - center.y;
         const dSq = dx * dx + dy * dy;
         if (dSq < bestDistSq) {
           bestDistSq = dSq;

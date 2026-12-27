@@ -13,8 +13,9 @@
     "contracts:check": "node packages/contracts/generate_contracts.mjs --check",
     "test:contracts": "node tests/contracts/test_contracts.mjs",
     "test:frontend": "node --experimental-strip-types tests/frontend/test_formatters_and_money.mjs",
+    "test:benchmark": "node --experimental-strip-types tests/frontend/test_benchmark.mjs",
     "test:engine": "python3 -m unittest tests/engine/test_rpc.py -v",
-    "test": "npm run test:contracts && npm run test:frontend"
+    "test": "npm run test:contracts && npm run test:frontend && npm run test:benchmark"
   },
   "dependencies": {
     "@fontsource/jetbrains-mono": "^6.0.1",

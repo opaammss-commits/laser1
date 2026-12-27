@@ -23,6 +23,8 @@ jobs:
         run: npm run test:contracts
       - name: Run frontend formatter & BigInt money tests
         run: npm run test:frontend
+      - name: Run ADR-004 benchmark stats & determinism tests
+        run: npm run test:benchmark
       - name: Run Python sidecar RPC subprocess tests
         run: python -m unittest tests/engine/test_rpc.py -v
       - name: Typecheck & build frontend
