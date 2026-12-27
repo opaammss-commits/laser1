@@ -4,10 +4,41 @@ pub mod money;
 pub mod repository;
 pub mod sidecar;
 
+use crate::config::{resolve_data_root, DataDirectories};
 use crate::repository::{AppRepository, SqliteLocalRepository};
 use crate::sidecar::{SidecarLaunchSpec, SidecarSupervisor};
+use std::fs::OpenOptions;
+use std::io::Write;
 use std::sync::Arc;
+use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::{Manager, RunEvent};
+
+fn write_shutdown_log_to(logs_dir: &std::path::Path, line: &str) {
+    if logs_dir.is_dir() {
+        let log_path = logs_dir.join("lasercalc-desktop.log");
+        if let Ok(mut file) = OpenOptions::new().create(true).append(true).open(log_path) {
+            let _ = writeln!(file, "{line}");
+        }
+    }
+}
+
+/// Best-effort diagnostic logger for shutdown errors (zero extra dependencies).
+/// Writes to stderr and appends to `<DataRoot>/logs/lasercalc-desktop.log` when available
+/// (important on Windows release builds where `windows_subsystem = "windows"` detaches stderr).
+/// Never panics and never blocks cleanup.
+fn log_shutdown_error(message: &str) {
+    let ts_ms = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    let line = format!("[{ts_ms}] [ERROR] {message}");
+    eprintln!("{line}");
+
+    if let Ok(root) = resolve_data_root() {
+        let logs_dir = DataDirectories::from_root(&root).logs_dir;
+        write_shutdown_log_to(&logs_dir, &line);
+    }
+}
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -42,8 +73,40 @@ pub fn run() {
                 supervisor.shutdown();
             }
             if let Some(repository) = app_handle.try_state::<Arc<dyn AppRepository>>() {
-                let _ = repository.close();
+                if let Err(err) = repository.close() {
+                    log_shutdown_error(&format!(
+                        "Failed to close SQLite repository cleanly during shutdown: {err}"
+                    ));
+                }
             }
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shutdown_error_logger_appends_to_existing_logs_dir_without_panicking() {
+        let dir = std::env::temp_dir().join(format!(
+            "lasercalc-log-test-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).expect("create temp logs dir");
+        write_shutdown_log_to(&dir, "[0] [ERROR] test shutdown failure");
+        let content = std::fs::read_to_string(dir.join("lasercalc-desktop.log"))
+            .expect("log file should be created");
+        assert!(content.contains("test shutdown failure"));
+        let _ = std::fs::remove_dir_all(&dir);
+
+        // Missing directory must not panic or create unexpected folders.
+        let missing = dir.join("missing");
+        write_shutdown_log_to(&missing, "[0] [ERROR] ignored");
+        assert!(!missing.exists());
+    }
 }

@@ -1,6 +1,7 @@
 //! Separation of read-only application binaries from mutable user `<DataRoot>`.
 
 use serde::{Deserialize, Serialize};
+use std::ffi::OsString;
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -112,47 +113,60 @@ impl DataDirectories {
     }
 }
 
-impl Default for BootstrapConfig {
-    fn default() -> Self {
-        Self::for_data_root(&default_data_root())
-    }
-}
-
 /// Resolves the persistent user `<DataRoot>` directory.
 ///
-/// Never falls back to a temporary directory. On Windows, uses `%LOCALAPPDATA%\LaserCalc`
-/// (or `%USERPROFILE%\AppData\Local\LaserCalc` if `LOCALAPPDATA` is unset).
+/// Never falls back to a temporary, relative, or installation directory.
+/// - Windows: `%LOCALAPPDATA%\LaserCalc`, then `%USERPROFILE%\AppData\Local\LaserCalc`.
+/// - Non-Windows: `$XDG_DATA_HOME/lasercalc`, then `$HOME/.local/share/lasercalc`.
 pub fn resolve_data_root() -> io::Result<PathBuf> {
+    resolve_data_root_with(|key| std::env::var_os(key))
+}
+
+/// Explicit alias for `resolve_data_root()` so callers handle resolution errors directly.
+///
+/// Previously returned a `PathBuf` with a silent relative `LaserCalcData` fallback; that
+/// fallback has been removed to prevent accidental writes relative to cwd or install dirs.
+pub fn default_data_root() -> io::Result<PathBuf> {
+    resolve_data_root()
+}
+
+pub(crate) fn resolve_data_root_with<F>(get_env: F) -> io::Result<PathBuf>
+where
+    F: Fn(&str) -> Option<OsString>,
+{
     #[cfg(windows)]
     {
-        if let Some(local_app_data) = non_empty_absolute_env("LOCALAPPDATA") {
+        if let Some(local_app_data) = non_empty_absolute_env_with(&get_env, "LOCALAPPDATA") {
             return Ok(local_app_data.join("LaserCalc"));
         }
-        if let Some(user_profile) = non_empty_absolute_env("USERPROFILE") {
+        if let Some(user_profile) = non_empty_absolute_env_with(&get_env, "USERPROFILE") {
             return Ok(user_profile.join("AppData").join("Local").join("LaserCalc"));
         }
         return Err(io::Error::new(
             io::ErrorKind::NotFound,
-            "Persistent Windows data directory unavailable: LOCALAPPDATA and USERPROFILE are unset or invalid",
+            "Persistent Windows data directory unavailable: LOCALAPPDATA and USERPROFILE are unset, empty, or relative",
         ));
     }
     #[cfg(not(windows))]
     {
-        if let Some(xdg_data) = non_empty_absolute_env("XDG_DATA_HOME") {
+        if let Some(xdg_data) = non_empty_absolute_env_with(&get_env, "XDG_DATA_HOME") {
             return Ok(xdg_data.join("lasercalc"));
         }
-        if let Some(home) = non_empty_absolute_env("HOME") {
+        if let Some(home) = non_empty_absolute_env_with(&get_env, "HOME") {
             return Ok(home.join(".local").join("share").join("lasercalc"));
         }
         Err(io::Error::new(
             io::ErrorKind::NotFound,
-            "Persistent user data directory unavailable: XDG_DATA_HOME and HOME are unset or invalid",
+            "Persistent user data directory unavailable: XDG_DATA_HOME and HOME are unset, empty, or relative",
         ))
     }
 }
 
-fn non_empty_absolute_env(key: &str) -> Option<PathBuf> {
-    let val = std::env::var_os(key)?;
+fn non_empty_absolute_env_with<F>(get_env: &F, key: &str) -> Option<PathBuf>
+where
+    F: Fn(&str) -> Option<OsString>,
+{
+    let val = get_env(key)?;
     if val.is_empty() {
         return None;
     }
@@ -162,10 +176,6 @@ fn non_empty_absolute_env(key: &str) -> Option<PathBuf> {
     } else {
         None
     }
-}
-
-pub fn default_data_root() -> PathBuf {
-    resolve_data_root().unwrap_or_else(|_| PathBuf::from("LaserCalcData"))
 }
 
 #[cfg(test)]
@@ -203,5 +213,79 @@ mod tests {
         let root = Path::new("C:\\Users\\Demo\\AppData\\Local\\LaserCalc");
         let dirs = DataDirectories::from_root(root);
         assert_eq!(dirs.db_path(), root.join("db").join(DB_FILENAME));
+    }
+
+    #[test]
+    fn resolve_data_root_errors_instead_of_falling_back_to_relative_or_temp() {
+        let missing = resolve_data_root_with(|_| None);
+        assert_eq!(
+            missing.expect_err("missing env must fail explicitly").kind(),
+            io::ErrorKind::NotFound
+        );
+
+        let relative = resolve_data_root_with(|_| Some(OsString::from("relative/path")));
+        assert_eq!(
+            relative
+                .expect_err("relative env must fail explicitly")
+                .kind(),
+            io::ErrorKind::NotFound
+        );
+
+        let empty = resolve_data_root_with(|_| Some(OsString::from("")));
+        assert_eq!(
+            empty.expect_err("empty env must fail explicitly").kind(),
+            io::ErrorKind::NotFound
+        );
+    }
+
+    #[test]
+    fn resolve_data_root_prefers_primary_persistent_env_var() {
+        #[cfg(windows)]
+        {
+            let res = resolve_data_root_with(|k| match k {
+                "LOCALAPPDATA" => Some(OsString::from(r"C:\Users\Demo\AppData\Local")),
+                "USERPROFILE" => Some(OsString::from(r"C:\Users\Demo")),
+                _ => None,
+            })
+            .expect("LOCALAPPDATA should resolve");
+            assert_eq!(res, PathBuf::from(r"C:\Users\Demo\AppData\Local\LaserCalc"));
+
+            let fallback = resolve_data_root_with(|k| match k {
+                "USERPROFILE" => Some(OsString::from(r"C:\Users\Demo")),
+                _ => None,
+            })
+            .expect("USERPROFILE should resolve");
+            assert_eq!(
+                fallback,
+                PathBuf::from(r"C:\Users\Demo\AppData\Local\LaserCalc")
+            );
+        }
+
+        #[cfg(not(windows))]
+        {
+            let res = resolve_data_root_with(|k| match k {
+                "XDG_DATA_HOME" => Some(OsString::from("/home/demo/.custom-data")),
+                "HOME" => Some(OsString::from("/home/demo")),
+                _ => None,
+            })
+            .expect("XDG_DATA_HOME should resolve");
+            assert_eq!(res, PathBuf::from("/home/demo/.custom-data/lasercalc"));
+
+            let fallback = resolve_data_root_with(|k| match k {
+                "HOME" => Some(OsString::from("/home/demo")),
+                _ => None,
+            })
+            .expect("HOME should resolve");
+            assert_eq!(fallback, PathBuf::from("/home/demo/.local/share/lasercalc"));
+        }
+    }
+
+    #[test]
+    fn default_data_root_matches_resolve_data_root() {
+        match (default_data_root(), resolve_data_root()) {
+            (Ok(a), Ok(b)) => assert_eq!(a, b),
+            (Err(a), Err(b)) => assert_eq!(a.kind(), b.kind()),
+            (a, b) => panic!("default_data_root ({a:?}) diverged from resolve_data_root ({b:?})"),
+        }
     }
 }
