@@ -36,9 +36,38 @@ jobs:
         with:
           node-version: "22"
           cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
       - uses: dtolnay/rust-toolchain@stable
       - run: npm ci
       - run: npm run build
+      - name: Install Python engine build dependencies from engine/pyproject.toml
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e "./engine[dev]"
+      - name: Build Python sidecar (--onedir) for Tauri resources
+        run: python engine/build_sidecar.py
+      - name: Verify bundled Windows sidecar executable and directory
+        shell: pwsh
+        run: |
+          $sidecarDir = "apps/desktop/src-tauri/binaries/lasercalc-engine"
+          $sidecarExe = Join-Path $sidecarDir "lasercalc-engine.exe"
+          if (-not (Test-Path $sidecarDir -PathType Container)) {
+            throw "Sidecar directory missing: $sidecarDir"
+          }
+          $files = Get-ChildItem -Path $sidecarDir -Recurse -File
+          if ($files.Count -eq 0) {
+            throw "Sidecar directory is empty: $sidecarDir"
+          }
+          if (-not (Test-Path $sidecarExe -PathType Leaf)) {
+            throw "Expected Windows sidecar executable missing: $sidecarExe"
+          }
+          $exeSize = (Get-Item $sidecarExe).Length
+          if ($exeSize -le 0) {
+            throw "Windows sidecar executable is empty: $sidecarExe"
+          }
+          Write-Host "Verified sidecar: $sidecarExe ($exeSize bytes, $($files.Count) total files)"
       - name: Test Rust authoritative money & core crates
         working-directory: apps/desktop/src-tauri
         run: cargo test --lib
