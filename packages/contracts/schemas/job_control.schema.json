@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://lasercalc.local/schemas/job_control.schema.json",
+  "title": "JobProgressNotification",
+  "description": "Streaming progress event emitted by Python sidecar jobs.",
+  "type": "object",
+  "required": ["job_id", "stage", "percent", "status"],
+  "additionalProperties": false,
+  "properties": {
+    "job_id": { "type": "string", "minLength": 1 },
+    "stage": { "type": "string" },
+    "percent": { "type": "integer", "minimum": 0, "maximum": 100 },
+    "status": { "type": "string", "enum": ["running", "completed", "cancelled", "failed"] },
+    "message": { "type": "string" }
+  }
+}

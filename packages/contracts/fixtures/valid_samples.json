@@ -1,0 +1,57 @@
+{
+  "MoneyAmount": [
+    { "amount_rial_i64": "24500000", "entry_currency": "IRT" },
+    { "amount_rial_i64": "12345", "entry_currency": "IRR" },
+    { "amount_rial_i64": "-50000", "entry_currency": "IRT" }
+  ],
+  "SidecarPingResult": [
+    {
+      "engine_version": "0.1.0",
+      "protocol_version": "1.0",
+      "python_version": "3.11.2",
+      "capabilities": ["rpc.ping", "job.demo", "job.cancel"],
+      "financial_math_enabled": false
+    }
+  ],
+  "JobProgressNotification": [
+    {
+      "job_id": "01940f2a-1234-7000-8000-000000000001",
+      "stage": "phase0_demo",
+      "percent": 40,
+      "status": "running",
+      "message": "Processing step 2 of 5"
+    },
+    {
+      "job_id": "01940f2a-1234-7000-8000-000000000001",
+      "stage": "phase0_demo",
+      "percent": 100,
+      "status": "completed"
+    }
+  ],
+  "BootstrapConfig": [
+    {
+      "schema_version": 1,
+      "data_root_path": "C:\\Users\\Operator\\AppData\\Local\\LaserCalc",
+      "preferred_locale": "fa-IR",
+      "preferred_calendar": "jalali",
+      "preferred_currency": "IRT",
+      "preferred_theme": "dark"
+    }
+  ],
+  "RpcEnvelope": [
+    {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "method": "engine.ping",
+      "params": {}
+    },
+    {
+      "jsonrpc": "2.0",
+      "id": 1,
+      "result": {
+        "engine_version": "0.1.0",
+        "financial_math_enabled": false
+      }
+    }
+  ]
+}

@@ -1,0 +1,6 @@
+{
+  "name": "LaserCalc",
+  "description": "Offline-first laser workshop production management, geometry analysis, nesting, and cost estimation desktop application (Phase 0 foundation).",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

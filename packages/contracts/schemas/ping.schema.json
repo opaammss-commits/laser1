@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://lasercalc.local/schemas/ping.schema.json",
+  "title": "SidecarPingResult",
+  "description": "Health and capability report returned by the Python engineering sidecar.",
+  "type": "object",
+  "required": ["engine_version", "protocol_version", "python_version", "capabilities", "financial_math_enabled"],
+  "additionalProperties": false,
+  "properties": {
+    "engine_version": { "type": "string" },
+    "protocol_version": { "type": "string" },
+    "python_version": { "type": "string" },
+    "capabilities": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "financial_math_enabled": {
+      "const": false,
+      "description": "Always false per architecture rule: Rust is the single financial authority."
+    }
+  }
+}

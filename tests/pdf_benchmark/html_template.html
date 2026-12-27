@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <title>آزمون PDF وب‌ویو۲ — LaserCalc</title>
+  <style>
+    @page { size: A4; margin: 18mm; }
+    body { font-family: "Vazirmatn", sans-serif; font-size: 10pt; color: #0f172a; line-height: 1.7; }
+    .eng { font-family: "JetBrains Mono", monospace; direction: ltr; unicode-bidi: isolate; font-size: 9pt; }
+    h1 { font-size: 15pt; margin: 0 0 4pt; }
+    .meta { font-size: 8.5pt; color: #475569; margin-bottom: 10pt; }
+    table { width: 100%; border-collapse: collapse; margin: 12pt 0; font-size: 9pt; }
+    th, td { border: 0.6pt solid #cbd5e1; padding: 6pt 7pt; }
+    th { background: #f1f5f9; }
+    .note { font-size: 8pt; color: #64748b; margin-top: 10pt; }
+    svg { border: 0.8pt solid #334155; display: block; margin-top: 6pt; }
+  </style>
+</head>
+<body>
+  <h1>آزمون خروجی PDF فارسی LaserCalc (ADR-002)</h1>
+  <p class="meta">تاریخ: ۱۴۰۵/۱۰/۰۶ · دستگاه: <span class="eng">CO2 · Ruida RD6332 · 120W (~100W)</span> · میز: <span class="eng">900 × 600 mm</span></p>
+  <p>این پیش‌فاکتور آزمایشی برای بررسی شکل‌دهی حروف فارسی، چیدمان راست‌به‌چپ (RTL)، متن ترکیبی انگلیسی مانند <span class="eng">RDWorks V8</span> و فایل <span class="eng">DXF</span> و همچنین صحت کپی‌برداری متن یونیکد تولید شده است.</p>
+
+  <table>
+    <thead>
+      <tr>
+        <th>کد</th>
+        <th>شرح عملیات</th>
+        <th>ابعاد</th>
+        <th>سرعت</th>
+        <th>توان</th>
+        <th>تعداد</th>
+        <th>مبلغ (تومان)</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td class="eng">L-01</td>
+        <td>برش <span class="eng">MDF 3mm</span> — قاب اصلی</td>
+        <td class="eng">420 × 280 mm</td>
+        <td class="eng">22.5 mm/s</td>
+        <td class="eng">55%</td>
+        <td>۳</td>
+        <td>۲۴۰,۰۰۰</td>
+      </tr>
+      <tr>
+        <td class="eng">L-02</td>
+        <td>حکاکی برداری لوگو (<span class="eng">Vector</span>)</td>
+        <td class="eng">120 × 45 mm</td>
+        <td class="eng">300 mm/s</td>
+        <td class="eng">18%</td>
+        <td>۳</td>
+        <td>۹۰,۰۰۰</td>
+      </tr>
+      <tr>
+        <td class="eng">L-03</td>
+        <td>برش اکریلیک شفاف با تلرانس <span class="eng">kerf</span></td>
+        <td class="eng">150 × 150 mm</td>
+        <td class="eng">14.0 mm/s</td>
+        <td class="eng">62%</td>
+        <td>۲</td>
+        <td>۱۸۵,۰۰۰</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <p><strong>جمع آزمایشی:</strong> ۵۱۵,۰۰۰ تومان (۵,۱۵۰,۰۰۰ ریال)</p>
+
+  <p><strong>نمونه دیاگرام برداری میز <span class="eng">900 × 600 mm</span></strong></p>
+  <svg width="529" height="352" viewBox="0 0 900 600" xmlns="http://www.w3.org/2000/svg">
+    <rect x="20" y="20" width="420" height="280" fill="none" stroke="#ea580c" stroke-width="2" />
+    <text x="230" y="165" font-family="JetBrains Mono" font-size="22" text-anchor="middle" fill="#0f172a">L-01 · 420×280 mm</text>
+    <rect x="460" y="20" width="150" height="150" fill="none" stroke="#0284c7" stroke-width="2" />
+    <text x="535" y="100" font-family="JetBrains Mono" font-size="20" text-anchor="middle" fill="#0f172a">L-03</text>
+  </svg>
+
+  <p class="note">مقادیر بالا صرفاً داده آزمایشی جهت ارزیابی رندر PDF هستند و قیمت بازار محسوب نمی‌شوند.</p>
+</body>
+</html>

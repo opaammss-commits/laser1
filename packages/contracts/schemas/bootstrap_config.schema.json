@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://lasercalc.local/schemas/bootstrap_config.schema.json",
+  "title": "BootstrapConfig",
+  "description": "Machine-local pointer separating installed binaries from mutable user data root.",
+  "type": "object",
+  "required": ["schema_version", "data_root_path", "preferred_locale", "preferred_calendar", "preferred_currency", "preferred_theme"],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": { "type": "integer", "const": 1 },
+    "data_root_path": { "type": "string", "minLength": 1 },
+    "preferred_locale": { "type": "string", "enum": ["fa-IR"] },
+    "preferred_calendar": { "type": "string", "enum": ["jalali", "gregorian"] },
+    "preferred_currency": { "type": "string", "enum": ["IRT", "IRR"] },
+    "preferred_theme": { "type": "string", "enum": ["dark", "light"] }
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://lasercalc.local/schemas/money.schema.json",
+  "title": "MoneyAmount",
+  "description": "Canonical integer Rial monetary representation (ADR-001). Never floating-point.",
+  "type": "object",
+  "required": ["amount_rial_i64", "entry_currency"],
+  "additionalProperties": false,
+  "properties": {
+    "amount_rial_i64": {
+      "type": "string",
+      "pattern": "^-?[0-9]+$",
+      "description": "Signed 64-bit integer Rial serialized as decimal string to avoid IEEE 754 precision loss in JSON/JS."
+    },
+    "entry_currency": {
+      "type": "string",
+      "enum": ["IRT", "IRR"],
+      "description": "Original currency entered by the user (IRT = Toman default, IRR = Rial)."
+    }
+  }
+}

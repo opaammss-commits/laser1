@@ -1,0 +1,41 @@
+"""Cooperative job registry supporting progress notifications and cancellation."""
+from __future__ import annotations
+
+import threading
+from dataclasses import dataclass, field
+
+
+@dataclass
+class JobHandle:
+    job_id: str
+    cancel_event: threading.Event = field(default_factory=threading.Event)
+
+    def cancel(self) -> None:
+        self.cancel_event.set()
+
+    def is_cancelled(self) -> bool:
+        return self.cancel_event.is_set()
+
+
+class JobRegistry:
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._jobs: dict[str, JobHandle] = {}
+
+    def register(self, job_id: str) -> JobHandle:
+        handle = JobHandle(job_id=job_id)
+        with self._lock:
+            self._jobs[job_id] = handle
+        return handle
+
+    def cancel(self, job_id: str) -> bool:
+        with self._lock:
+            handle = self._jobs.get(job_id)
+        if handle is None:
+            return False
+        handle.cancel()
+        return True
+
+    def finish(self, job_id: str) -> None:
+        with self._lock:
+            self._jobs.pop(job_id, None)

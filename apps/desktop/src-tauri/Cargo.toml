@@ -1,0 +1,30 @@
+[package]
+name = "lasercalc-desktop"
+version = "0.1.0"
+description = "LaserCalc offline-first Windows desktop laser production and costing software"
+edition = "2021"
+rust-version = "1.78"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rust_decimal = "1.36"
+uuid = { version = "1.10", features = ["v7", "serde"] }
+thiserror = "2"
+
+# Windows-only Job Object binding (JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE)
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = [
+  "Win32_Foundation",
+  "Win32_System_JobObjects",
+  "Win32_System_Threading",
+] }
+
+[profile.release]
+strip = true
+lto = "thin"
+codegen-units = 1
