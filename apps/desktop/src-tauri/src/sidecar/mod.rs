@@ -62,7 +62,7 @@ pub fn read_frame<R: Read>(reader: &mut R) -> Result<Option<Value>, SidecarError
 #[cfg(windows)]
 pub mod windows_job {
     use std::ffi::c_void;
-    use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
+    use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, INVALID_HANDLE_VALUE};
     use windows_sys::Win32::System::JobObjects::{
         AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation,
         SetInformationJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
@@ -75,7 +75,7 @@ pub mod windows_job {
         pub fn new() -> Option<Self> {
             unsafe {
                 let job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
-                if job.is_null() {
+                if job.is_null() || job == INVALID_HANDLE_VALUE {
                     return None;
                 }
                 let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
@@ -83,7 +83,7 @@ pub mod windows_job {
                 let ok = SetInformationJobObject(
                     job,
                     JobObjectExtendedLimitInformation,
-                    &mut info as *mut _ as *const c_void,
+                    &info as *const _ as *const c_void,
                     std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
                 );
                 if ok == 0 {
@@ -105,5 +105,86 @@ pub mod windows_job {
                 CloseHandle(self.0);
             }
         }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use std::os::windows::io::AsRawHandle;
+        use std::process::{Command, Stdio};
+        use std::time::{Duration, Instant};
+
+        #[test]
+        fn creates_and_drops_kill_on_close_job() {
+            let job = KillOnCloseJob::new().expect("CreateJobObjectW + SetInformationJobObject failed");
+            drop(job);
+        }
+
+        #[test]
+        fn assigns_child_process_and_terminates_on_drop() {
+            let job = KillOnCloseJob::new().expect("CreateJobObjectW failed");
+            let mut child = Command::new("ping")
+                .args(["-n", "30", "127.0.0.1"])
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+                .expect("Failed to spawn ping child process");
+
+            let assigned = job.assign_process(child.as_raw_handle() as HANDLE);
+            if !assigned {
+                let _ = child.kill();
+                let _ = child.wait();
+                panic!("AssignProcessToJobObject returned false");
+            }
+
+            drop(job);
+
+            let deadline = Instant::now() + Duration::from_secs(5);
+            let mut exited = false;
+            while Instant::now() < deadline {
+                if child.try_wait().expect("try_wait failed").is_some() {
+                    exited = true;
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            if !exited {
+                let _ = child.kill();
+                let _ = child.wait();
+                panic!("Child process did not terminate after KillOnCloseJob drop");
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Cursor;
+
+    #[test]
+    fn frame_round_trip_utf8_persian() {
+        let payload = serde_json::json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "params": { "note": "آزمون فریم دودویی" }
+        });
+        let mut buf = Vec::new();
+        write_frame(&mut buf, &payload).expect("write_frame failed");
+        let mut cursor = Cursor::new(buf);
+        let decoded = read_frame(&mut cursor).expect("read_frame failed");
+        assert_eq!(decoded, Some(payload));
+    }
+
+    #[test]
+    fn frame_eof_and_zero_length_handling() {
+        let mut empty = Cursor::new(Vec::<u8>::new());
+        assert!(read_frame(&mut empty).expect("eof read failed").is_none());
+
+        let mut zero_len = Cursor::new(vec![0u8, 0u8, 0u8, 0u8]);
+        assert!(matches!(
+            read_frame(&mut zero_len),
+            Err(SidecarError::InvalidFrameLength(0))
+        ));
     }
 }
