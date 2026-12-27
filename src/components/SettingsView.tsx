@@ -9,13 +9,48 @@ interface SettingsViewProps {
   onCurrencyChange: (c: CurrencyMode) => void;
 }
 
-const DATA_PATHS = [
-  { role: 'فایل‌های اجرایی برنامه (فقط‌خواندنی)', path: '%LOCALAPPDATA%\\Programs\\LaserCalc\\' },
-  { role: 'پایگاه داده SQLite کاربر', path: '%LOCALAPPDATA%\\LaserCalc\\db\\lasercalc.db' },
-  { role: 'مخزن فایل‌های واردشده (Vault)', path: '%LOCALAPPDATA%\\LaserCalc\\vault\\' },
-  { role: 'پشتیبان‌های خودکار', path: '%LOCALAPPDATA%\\LaserCalc\\backups\\' },
-  { role: 'خروجی‌های PDF و DXF', path: '%LOCALAPPDATA%\\LaserCalc\\exports\\' },
-  { role: 'گزارش‌های تشخیصی (Logs)', path: '%LOCALAPPDATA%\\LaserCalc\\logs\\' },
+interface StoragePathRow {
+  role: string;
+  path: string;
+  status: string;
+}
+
+const DATA_PATHS: StoragePathRow[] = [
+  {
+    role: 'فایل‌های اجرایی برنامه و پردازشگر پایتون (پیکربندی فقط‌خواندنی)',
+    path: '%LOCALAPPDATA%\\Programs\\LaserCalc\\',
+    status: 'پیکربندی NSIS (آزمون عدم نوشتن در VM ویندوز انجام نشده)',
+  },
+  {
+    role: 'پایگاه داده SQLite کاربر',
+    path: '%LOCALAPPDATA%\\LaserCalc\\db\\lasercalc.sqlite3',
+    status: 'پیاده‌سازی‌شده (تنظیمات پایه؛ پشتیبان مسیر: %USERPROFILE%\\AppData\\Local\\)',
+  },
+  {
+    role: 'پوشه فایل‌های طراحی واردشده (Vault)',
+    path: '%LOCALAPPDATA%\\LaserCalc\\vault\\',
+    status: 'پیاده‌سازی نشده (فقط پوشه ساخته می‌شود)',
+  },
+  {
+    role: 'پوشه خروجی‌های PDF و DXF',
+    path: '%LOCALAPPDATA%\\LaserCalc\\exports\\',
+    status: 'پیاده‌سازی نشده (فقط پوشه ساخته می‌شود)',
+  },
+  {
+    role: 'پوشه فایل‌های موقت و کش',
+    path: '%LOCALAPPDATA%\\LaserCalc\\cache\\',
+    status: 'پیاده‌سازی نشده (فقط پوشه ساخته می‌شود)',
+  },
+  {
+    role: 'گزارش‌های تشخیصی (Logs)',
+    path: '%LOCALAPPDATA%\\LaserCalc\\logs\\lasercalc-desktop.log',
+    status: 'پیاده‌سازی جزئی (فقط خطای بستن دیتابیس در هنگام خروج؛ بدون چرخش لاگ)',
+  },
+  {
+    role: 'پوشه پشتیبان‌ها (Backups)',
+    path: '%LOCALAPPDATA%\\LaserCalc\\backups\\',
+    status: 'پیاده‌سازی نشده (فقط پوشه ساخته می‌شود؛ پشتیبان‌گیری و بازیابی وجود ندارد)',
+  },
 ];
 
 export function SettingsView({
@@ -132,14 +167,18 @@ export function SettingsView({
             جداسازی کامل برنامه از داده‌های کاربر در ویندوز
           </h2>
           <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-            ارتقا یا حذف نصب نرم‌افزار هرگز پایگاه داده، فایل‌های طراحی یا پشتیبان‌ها را پاک نمی‌کند.
+            هدف معماری، جداسازی داده‌های کاربر از پوشه نصب است. حفظ داده‌ها هنگام ارتقا و حذف نصب، و
+            همچنین نبود نوشتن داخل پوشه نصب، هنوز روی VM واقعی ویندوز ۱۰/۱۱ آزمایش و تأیید نشده است.
           </p>
         </div>
         <dl className="divide-y divide-slate-200 dark:divide-slate-800">
           {DATA_PATHS.map((row) => (
             <div key={row.role} className="flex flex-col gap-1 px-6 py-3.5 sm:flex-row sm:items-center sm:justify-between">
-              <dt className="text-sm text-slate-700 dark:text-slate-300">{row.role}</dt>
-              <dd className="font-eng text-xs text-slate-600 dark:text-slate-400">{row.path}</dd>
+              <div className="space-y-0.5">
+                <dt className="text-sm text-slate-700 dark:text-slate-300">{row.role}</dt>
+                <p className="text-xs text-slate-500 dark:text-slate-400">{row.status}</p>
+              </div>
+              <dd className="font-eng text-xs text-slate-600 dark:text-slate-400 shrink-0">{row.path}</dd>
             </div>
           ))}
         </dl>

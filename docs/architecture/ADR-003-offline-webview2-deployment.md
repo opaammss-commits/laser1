@@ -1,17 +1,41 @@
 # ADR-003: Genuinely Offline WebView2 & Non-Admin Windows Installation Strategy
 
-- **Status:** Drafted — Clean Offline Windows 10 Standard-User Verification PENDING
+- **Status:** Drafted — Clean Offline Windows 10/11 Standard-User & Data-Preservation Verification PENDING
 
 ## Objective
 
-Install and run LaserCalc on clean **Windows 10** and **Windows 11** machines **without internet access** and **without administrator privileges** wherever Windows allows.
+Install and run LaserCalc on clean **Windows 10** and **Windows 11** machines **without internet access** and **without administrator privileges** wherever Windows allows, while separating application binaries from mutable user data.
 
-## Packaging Configuration
+## Packaging Configuration (Verified by Source Inspection)
 
 - Tauri v2 NSIS bundler configured in `apps/desktop/src-tauri/tauri.conf.json`:
-  - `installMode: "currentUser"` → installs binaries strictly under `%LOCALAPPDATA%\Programs\LaserCalc\`.
-  - `webviewInstallMode: { "type": "offlineInstaller" }` → embeds Microsoft's Evergreen Standalone Installer (`MicrosoftEdgeWebView2RuntimeInstallerX64.exe`) inside the NSIS installer (zero runtime download).
-- Mutable user data lives **strictly outside** the install directory under `%LOCALAPPDATA%\LaserCalc\` (or a user-selected custom `<DataRoot>` configured via `%LOCALAPPDATA%\LaserCalc\config\bootstrap.json`).
+  - `targets: ["nsis"]`
+  - `installMode: "currentUser"` → target install location under `%LOCALAPPDATA%\Programs\LaserCalc\`.
+  - `webviewInstallMode: { "type": "offlineInstaller", "silent": true }` → embeds Microsoft's Evergreen Standalone Installer inside the NSIS installer (zero runtime download).
+  - Bundled resources: `binaries/lasercalc-engine/**/*` (PyInstaller `--onedir` sidecar built by `engine/build_sidecar.py`).
+  - No custom NSIS `installerHooks` or custom uninstall scripts exist in the repository.
+
+## Actual User Data Root & Storage Structure (Phase 0 Implementation)
+
+Resolved strictly by `resolve_data_root()` / `default_data_root()` in `apps/desktop/src-tauri/src/config/mod.rs` (no fallback to relative, temporary, or installation directories):
+
+- **Primary Windows root:** `%LOCALAPPDATA%\LaserCalc\` (must be non-empty and absolute).
+- **Windows fallback root:** `%USERPROFILE%\AppData\Local\LaserCalc\` (only if `LOCALAPPDATA` is unset, empty, or relative).
+- **Error behavior:** If neither environment variable resolves to an absolute path, startup fails explicitly (`io::ErrorKind::NotFound`).
+- **Custom `<DataRoot>` via `%LOCALAPPDATA%\LaserCalc\config\bootstrap.json`:** **NOT IMPLEMENTED** in Phase 0.
+
+Subdirectories created by `DataDirectories::ensure_exists()` on startup:
+
+| Path | Actual Status in Phase 0 |
+|---|---|
+| `%LOCALAPPDATA%\LaserCalc\db\lasercalc.sqlite3` | **Implemented** — SQLite database (`SqliteLocalRepository`, Migration v1, `bootstrap_config` table). |
+| `%LOCALAPPDATA%\LaserCalc\logs\lasercalc-desktop.log` | **Partially implemented** — Best-effort append of SQLite close errors during `RunEvent::Exit` only. No general rotating structured logger yet. |
+| `%LOCALAPPDATA%\LaserCalc\vault\` | **Directory only — NOT implemented** (no import/validation/storage code yet). |
+| `%LOCALAPPDATA%\LaserCalc\exports\` | **Directory only — NOT implemented** (no DXF/PDF export writer yet; benchmark JSON uses browser download). |
+| `%LOCALAPPDATA%\LaserCalc\cache\` | **Directory only — NOT implemented** (no temp-file manager or cleanup policy yet). |
+| `%LOCALAPPDATA%\LaserCalc\backups\` | **Directory only — NOT implemented** (no automatic/manual backup, retention, validation, or restore code yet). |
+
+> **Important:** Keeping user data under `%LOCALAPPDATA%\LaserCalc\` instead of `%LOCALAPPDATA%\Programs\LaserCalc\` establishes **intended** separation from binaries. Data preservation across NSIS **upgrades** and **uninstalls** is **NOT yet verified** on a real Windows machine and must NOT be presented as guaranteed until VM tests confirm it.
 
 ## Non-Admin Installation Reality & Documented Elevation Scenarios
 
@@ -37,4 +61,4 @@ Bundled Python `--onedir` binaries (NumPy, OpenCV headless, Shapely) depend on M
 4. Copy installer `.exe` via local ISO/media and run as standard user.
 5. Record whether **any UAC prompt**, internet attempt, or missing-DLL error occurs.
 6. Confirm LaserCalc launches, renders Persian RTL with bundled Vazirmatn/JetBrains Mono fonts, starts/stops Python sidecar cleanly, and writes **zero files** inside `%LOCALAPPDATA%\Programs\LaserCalc\`.
-7. Test upgrade (preserving `<DataRoot>`) and uninstall (removing binaries, preserving `<DataRoot>`).
+7. Test **upgrade** (confirm `<DataRoot>` and SHA-256 of `lasercalc.sqlite3` remain intact) and **uninstall** (inspect whether any `deleteAppData` prompt appears, confirm binaries are removed, and record actual `<DataRoot>` outcome).
