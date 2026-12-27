@@ -2,6 +2,9 @@
 
 use crate::config::BootstrapConfig;
 use crate::money::{MoneyAmount, WholeTomanRoundingResult};
+use crate::sidecar::{SidecarPingResult, SidecarStatus, SidecarSupervisor};
+use std::sync::Arc;
+use tauri::State;
 
 #[tauri::command]
 pub fn get_bootstrap_info() -> BootstrapConfig {
@@ -16,4 +19,25 @@ pub fn convert_rial_to_toman(rial_str: String) -> Result<WholeTomanRoundingResul
     MoneyAmount::from_rial(rial)
         .round_to_whole_toman()
         .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn ping_sidecar(
+    supervisor: State<'_, Arc<SidecarSupervisor>>,
+) -> Result<SidecarPingResult, String> {
+    let sup = Arc::clone(supervisor.inner());
+    tauri::async_runtime::spawn_blocking(move || sup.ping())
+        .await
+        .map_err(|e| format!("Sidecar ping task failed: {e}"))?
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn get_sidecar_status(
+    supervisor: State<'_, Arc<SidecarSupervisor>>,
+) -> Result<SidecarStatus, String> {
+    let sup = Arc::clone(supervisor.inner());
+    tauri::async_runtime::spawn_blocking(move || sup.status())
+        .await
+        .map_err(|e| format!("Sidecar status task failed: {e}"))
 }

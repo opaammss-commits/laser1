@@ -4,13 +4,36 @@ pub mod money;
 pub mod repository;
 pub mod sidecar;
 
+use crate::sidecar::{SidecarLaunchSpec, SidecarSupervisor};
+use std::sync::Arc;
+use tauri::{Manager, RunEvent};
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
+        .setup(|app| {
+            let resource_dir = app.path().resource_dir().ok();
+            let supervisor = match SidecarLaunchSpec::resolve_for_app(resource_dir.as_deref()) {
+                Ok(spec) => Arc::new(SidecarSupervisor::new(spec)),
+                Err(err) => Arc::new(SidecarSupervisor::unconfigured(err.to_string())),
+            };
+            app.manage(supervisor);
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             commands::get_bootstrap_info,
             commands::convert_rial_to_toman,
+            commands::ping_sidecar,
+            commands::get_sidecar_status,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running LaserCalc desktop application");
+        .build(tauri::generate_context!())
+        .expect("error while building LaserCalc desktop application");
+
+    app.run(|app_handle, event| {
+        if let RunEvent::Exit = event {
+            if let Some(supervisor) = app_handle.try_state::<Arc<SidecarSupervisor>>() {
+                supervisor.shutdown();
+            }
+        }
+    });
 }
