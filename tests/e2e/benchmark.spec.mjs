@@ -38,6 +38,7 @@ describe('LaserCalc Windows WebView2 Canvas performance benchmark', () => {
 
     const raw = await $(byTestId('benchmark-report')).getAttribute('data-report');
     const report = JSON.parse(raw);
+    assert.equal(report.environmentType, 'tauri_webview2');
     assert.equal(report.entityCount, 20000);
     assert.equal(report.seed, 2026);
     assert.equal(report.stressFrames, 120);
@@ -53,6 +54,7 @@ describe('LaserCalc Windows WebView2 Canvas performance benchmark', () => {
     assert.ok(report.geometryBufferBytes > 0);
 
     console.log('[ADR-004 WebView2 Canvas metrics]', JSON.stringify({
+      environmentType: report.environmentType,
       entityCount: report.entityCount,
       initialLoadToPresentedMs: report.initialLoadToPresentedMs,
       firstDrawMs: report.firstDrawMs,
