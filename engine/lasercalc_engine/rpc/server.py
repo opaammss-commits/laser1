@@ -140,7 +140,16 @@ class RpcServer:
             "line_start_overhead_seconds",
             "calibration_factor",
         }
-        if set(job_data) - job_fields or set(profile_data) - profile_fields:
+        required_profile_fields = {
+            "scan_speed_mm_per_min",
+            "rapid_speed_mm_per_min",
+            "acceleration_mm_per_s2",
+        }
+        if (
+            set(job_data) - job_fields
+            or set(profile_data) - profile_fields
+            or not required_profile_fields.issubset(profile_data)
+        ):
             self._send_error(
                 req_id,
                 ERR_INVALID_PARAMS,
@@ -164,8 +173,11 @@ class RpcServer:
                 for key in numeric_job_fields
             )
             or any(
-                isinstance(profile_data.get(key), bool)
-                or not isinstance(profile_data.get(key), (int, float))
+                key in profile_data
+                and (
+                    isinstance(profile_data[key], bool)
+                    or not isinstance(profile_data[key], (int, float))
+                )
                 for key in numeric_profile_fields
             )
             or not isinstance(profile_data.get("bidirectional", True), bool)
