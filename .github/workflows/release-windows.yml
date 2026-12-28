@@ -2,6 +2,11 @@ name: Build Windows Installer (Offline WebView2)
 
 on:
   workflow_dispatch:
+  # One-time first-preview build trigger; future commits do not rebuild installers.
+  push:
+    branches: [feature/dxf-import-foundation]
+    paths:
+      - installer/BUILD_FIRST_PREVIEW
 
 jobs:
   build-windows:
