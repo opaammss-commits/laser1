@@ -34,8 +34,9 @@ describe('LaserCalc Windows WebView2 profile workflow', () => {
       const core = window.__TAURI__?.core;
       if (!core?.invoke) throw new Error('Tauri invoke API is unavailable');
       const originalInvoke = core.invoke.bind(core);
+      window.__LASERCALC_E2E_DXF_PATH = selectedPath;
       core.invoke = (command, args) => command === 'pick_dxf_file'
-        ? Promise.resolve(selectedPath)
+        ? Promise.resolve(window.__LASERCALC_E2E_DXF_PATH)
         : originalInvoke(command, args);
     }, fixturePath);
     await $(byTestId('choose-dxf-button')).click();
