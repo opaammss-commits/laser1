@@ -367,6 +367,7 @@ export function DxfAnalysisView() {
           <button
             type="button"
             onClick={chooseFile}
+            data-testid="choose-dxf-button"
             disabled={busy}
             className="inline-flex shrink-0 items-center justify-center gap-2 rounded-lg bg-orange-600 px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-orange-500 disabled:cursor-not-allowed disabled:opacity-60"
           >
@@ -631,7 +632,7 @@ export function DxfAnalysisView() {
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <label className="space-y-1 text-xs text-slate-600 dark:text-slate-400">
                   پروفایل دستگاه
-                  <select value={selectedMachineProfileId} disabled={profilesLoading || machineProfiles.length === 0}
+                  <select data-testid="machine-profile-select" value={selectedMachineProfileId} disabled={profilesLoading || machineProfiles.length === 0}
                     onChange={(event) => {
                       const selected = machineProfiles.find((item) => item.id === event.target.value);
                       setSelectedMachineProfileId(event.target.value);
@@ -644,7 +645,7 @@ export function DxfAnalysisView() {
                 </label>
                 <label className="space-y-1 text-xs text-slate-600 dark:text-slate-400">
                   پروفایل ماده و ضخامت
-                  <select value={selectedMaterialProfileId} disabled={profilesLoading || materialProfiles.length === 0}
+                  <select data-testid="material-profile-select" value={selectedMaterialProfileId} disabled={profilesLoading || materialProfiles.length === 0}
                     onChange={(event) => {
                       const selected = materialProfiles.find((item) => item.id === event.target.value);
                       setSelectedMaterialProfileId(event.target.value);
