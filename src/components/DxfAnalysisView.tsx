@@ -470,6 +470,203 @@ export function DxfAnalysisView() {
             </section>
           )}
 
+          {report.operation_summary && mappedOperations.length > 0 && (
+            <section className="space-y-4 rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
+              <div>
+                <h2 className="font-semibold text-slate-900 dark:text-slate-100">برآورد اولیه زمان عملیات برداری</h2>
+                <p className="mt-1 text-xs leading-6 text-slate-500 dark:text-slate-400">
+                  سرعت‌ها را از تنظیمات واقعی دستگاه وارد کن. این مدل برای هر مسیر شتاب‌گیری و توقف را لحاظ می‌کند.
+                </p>
+              </div>
+
+              {!report.unit.is_resolved && (
+                <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-800 dark:bg-amber-950/30 dark:text-amber-300">
+                  برای تخمین زمان فیزیکی، ابتدا واحد نقشه را مشخص و به میلی‌متر تبدیل کن.
+                </p>
+              )}
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <label className="space-y-1 text-xs text-slate-600 dark:text-slate-400">
+                  شتاب دستگاه (mm/s²)
+                  <input
+                    type="number"
+                    min="0.01"
+                    step="any"
+                    value={acceleration}
+                    onChange={(event) => setAcceleration(event.target.value)}
+                    placeholder="مثلاً 1000"
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                  />
+                </label>
+                <label className="space-y-1 text-xs text-slate-600 dark:text-slate-400">
+                  سربار شروع هر مسیر (ثانیه)
+                  <input
+                    type="number"
+                    min="0"
+                    step="any"
+                    value={pathStartOverhead}
+                    onChange={(event) => setPathStartOverhead(event.target.value)}
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                  />
+                </label>
+                <label className="space-y-1 text-xs text-slate-600 dark:text-slate-400">
+                  ضریب کالیبراسیون
+                  <input
+                    type="number"
+                    min="0.01"
+                    step="any"
+                    value={calibrationFactor}
+                    onChange={(event) => setCalibrationFactor(event.target.value)}
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                  />
+                </label>
+              </div>
+
+              <div className="space-y-3">
+                {mappedOperations.map((item) => (
+                  <div key={item.operation} className="rounded-lg border border-slate-200 p-4 dark:border-slate-800">
+                    <h3 className="mb-3 text-sm font-semibold text-slate-800 dark:text-slate-200">
+                      {OPERATION_LABELS[item.operation] ?? item.operation}
+                    </h3>
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                      <label className="space-y-1 text-xs text-slate-600 dark:text-slate-400">
+                        سرعت (mm/min)
+                        <input
+                          type="number"
+                          min="0.01"
+                          step="any"
+                          value={vectorSpeeds[item.operation] ?? ''}
+                          onChange={(event) => setVectorSpeeds((current) => ({
+                            ...current,
+                            [item.operation]: event.target.value,
+                          }))}
+                          placeholder="سرعت واقعی این عملیات"
+                          className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                        />
+                      </label>
+                      <label className="space-y-1 text-xs text-slate-600 dark:text-slate-400">
+                        تعداد پاس
+                        <input
+                          type="number"
+                          min="1"
+                          step="1"
+                          value={passCounts[item.operation] ?? '1'}
+                          onChange={(event) => setPassCounts((current) => ({
+                            ...current,
+                            [item.operation]: event.target.value,
+                          }))}
+                          className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                        />
+                      </label>
+                      <label className="space-y-1 text-xs text-slate-600 dark:text-slate-400">
+                        تأخیر شروع/پیرس (ثانیه)
+                        <input
+                          type="number"
+                          min="0"
+                          step="any"
+                          value={pierceDelays[item.operation] ?? '0'}
+                          onChange={(event) => setPierceDelays((current) => ({
+                            ...current,
+                            [item.operation]: event.target.value,
+                          }))}
+                          className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                        />
+                      </label>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  نتیجه تقریبی است؛ جابه‌جایی سریع بین مسیرها و رفتار اختصاصی کنترلر هنوز لحاظ نشده.
+                </p>
+                <button
+                  type="button"
+                  disabled={busy || !canEstimateVectorTime}
+                  onClick={() => {
+                    if (!filePath || !report.unit.is_resolved) return;
+                    const mapping = Object.fromEntries(
+                      Object.entries(layerMapping).filter(([, operation]) => operation),
+                    );
+                    const operationSpeeds = Object.fromEntries(
+                      mappedOperations.map((item) => [
+                        item.operation,
+                        Number(vectorSpeeds[item.operation]),
+                      ]),
+                    );
+                    const operationPasses = Object.fromEntries(
+                      mappedOperations.map((item) => [
+                        item.operation,
+                        Number(passCounts[item.operation] ?? '1'),
+                      ]),
+                    );
+                    const operationDelays = Object.fromEntries(
+                      mappedOperations.map((item) => [
+                        item.operation,
+                        Number(pierceDelays[item.operation] ?? '0'),
+                      ]),
+                    );
+                    analyze(filePath, report.unit.code, mapping, {
+                      operation_speeds_mm_per_min: operationSpeeds,
+                      acceleration_mm_per_s2: Number(acceleration),
+                      pass_counts: operationPasses,
+                      pierce_delay_seconds: operationDelays,
+                      path_start_overhead_seconds: Number(pathStartOverhead),
+                      calibration_factor: Number(calibrationFactor),
+                    });
+                  }}
+                  className="rounded-lg bg-orange-600 px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-orange-500 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  محاسبه زمان تقریبی
+                </button>
+              </div>
+
+              {report.vector_time_estimate && (
+                <div className="space-y-3 rounded-lg border border-orange-200 bg-orange-50/70 p-4 dark:border-orange-900 dark:bg-orange-950/20">
+                  <div className="flex flex-wrap items-end justify-between gap-3">
+                    <div>
+                      <p className="text-xs text-orange-800 dark:text-orange-300">زمان تخمینی کل</p>
+                      <p className="mt-1 text-2xl font-bold text-slate-900 dark:text-slate-100">
+                        {formatUiNumber(report.vector_time_estimate.total_estimated_seconds / 60)} دقیقه
+                      </p>
+                    </div>
+                    <p className="text-xs text-slate-600 dark:text-slate-400">
+                      {formatUiNumber(report.vector_time_estimate.estimated_paths)} مسیر محاسبه‌شده
+                    </p>
+                  </div>
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div className="rounded-md bg-white/70 p-3 dark:bg-slate-900/70">
+                      <p className="text-xs text-slate-500 dark:text-slate-400">زمان حرکت</p>
+                      <p className="mt-1 font-eng text-sm font-semibold text-slate-800 dark:text-slate-200">
+                        {formatUiNumber(report.vector_time_estimate.total_motion_seconds)} s
+                      </p>
+                    </div>
+                    <div className="rounded-md bg-white/70 p-3 dark:bg-slate-900/70">
+                      <p className="text-xs text-slate-500 dark:text-slate-400">تأخیرها و سربار</p>
+                      <p className="mt-1 font-eng text-sm font-semibold text-slate-800 dark:text-slate-200">
+                        {formatUiNumber(report.vector_time_estimate.total_overhead_seconds)} s
+                      </p>
+                    </div>
+                  </div>
+                  <div className="space-y-1">
+                    {report.vector_time_estimate.by_operation.map((item) => (
+                      <div key={item.operation} className="flex items-center justify-between gap-3 text-xs text-slate-700 dark:text-slate-300">
+                        <span>{OPERATION_LABELS[item.operation] ?? item.operation}</span>
+                        <span className="font-eng">{formatUiNumber(item.total_seconds)} s</span>
+                      </div>
+                    ))}
+                  </div>
+                  <ul className="list-inside list-disc space-y-1 text-xs leading-5 text-amber-800 dark:text-amber-300">
+                    {report.vector_time_estimate.warnings.map((warning, index) => (
+                      <li key={index}>{warning}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </section>
+          )}
+
           {report.warnings.length > 0 && (
             <section className="rounded-xl border border-amber-300 bg-amber-50 p-5 dark:border-amber-900 dark:bg-amber-950/30">
               <h2 className="flex items-center gap-2 font-semibold text-amber-900 dark:text-amber-200">
