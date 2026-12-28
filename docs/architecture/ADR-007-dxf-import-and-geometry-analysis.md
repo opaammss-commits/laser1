@@ -167,3 +167,12 @@ Acceptance gates:
 - **DXF-6:** Design and calibrate vector/raster machine-time estimators as a separate milestone.
 
 No implementation step in this ADR authorizes nesting, geometry rearrangement, or financial calculations in the Python sidecar.
+
+
+## Implementation Progress (2026-12-28)
+
+- **DXF-1 — metadata inspection:** Implemented in the Python sidecar package. Reads DXF version, INSUNITS, layer flags, Modelspace entity count, and valid declared extents. Enforces file-extension, existence, regular-file, empty-file, file-size, and parse checks. Unitless/unknown units remain unresolved.
+- **DXF-2 — Modelspace inventory:** Implemented as a read-only inventory with stable source index/handle, entity type, layer, coordinate-system declaration, and plain-Python geometry payloads for LINE, CIRCLE, ARC, LWPOLYLINE, 2D POLYLINE, ELLIPSE, SPLINE, POINT, and INSERT. INSERTs are recorded but their block contents are not expanded.
+- **DXF-3 — path measurements:** Initial measurement implementation covers planar LINE, CIRCLE, ARC, LWPOLYLINE, 2D POLYLINE, ELLIPSE (adaptive Simpson integration), and SPLINE (bounded ezdxf flattening). Unit conversion to millimeters is provided only when source units are resolved or an explicit unit override is supplied.
+- **Not yet implemented:** transformed block/MINSERT traversal, non-uniformly transformed curve measurements, operation mapping, raster analysis, machine-time estimation, and cost calculation.
+- **Verification:** Linux CI has passed the DXF metadata, entity inventory, and measurement test command on the latest implementation branch run. Windows sidecar build and DXF tests are still pending.
