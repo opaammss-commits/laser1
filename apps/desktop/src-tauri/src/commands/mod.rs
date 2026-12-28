@@ -56,6 +56,19 @@ pub async fn ping_sidecar(
 }
 
 #[tauri::command]
+pub async fn estimate_raster_time(
+    supervisor: State<'_, Arc<SidecarSupervisor>>,
+    job: Value,
+    profile: Value,
+) -> Result<Value, String> {
+    let sup = Arc::clone(supervisor.inner());
+    tauri::async_runtime::spawn_blocking(move || sup.estimate_raster_time(job, profile))
+        .await
+        .map_err(|error| format!("Raster estimation task failed: {error}"))?
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
 pub async fn pick_dxf_file(app: tauri::AppHandle) -> Result<Option<String>, String> {
     tauri::async_runtime::spawn_blocking(move || {
         use tauri_plugin_dialog::DialogExt;
