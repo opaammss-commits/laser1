@@ -669,6 +669,7 @@ export function DxfAnalysisView() {
                     type="number"
                     min="0.01"
                     step="any"
+                    data-testid="machine-acceleration"
                     value={acceleration}
                     onChange={(event) => setAcceleration(event.target.value)}
                     placeholder="مثلاً 1000"
@@ -681,6 +682,7 @@ export function DxfAnalysisView() {
                     type="number"
                     min="0"
                     step="any"
+                    data-testid="machine-path-overhead"
                     value={pathStartOverhead}
                     onChange={(event) => setPathStartOverhead(event.target.value)}
                     className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
@@ -692,6 +694,7 @@ export function DxfAnalysisView() {
                     type="number"
                     min="0.01"
                     step="any"
+                    data-testid="machine-calibration"
                     value={calibrationFactor}
                     onChange={(event) => setCalibrationFactor(event.target.value)}
                     className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
@@ -712,6 +715,7 @@ export function DxfAnalysisView() {
                           type="number"
                           min="0.01"
                           step="any"
+                          data-testid={`operation-speed-${item.operation}`}
                           value={vectorSpeeds[item.operation] ?? ''}
                           onChange={(event) => setVectorSpeeds((current) => ({
                             ...current,
@@ -727,6 +731,7 @@ export function DxfAnalysisView() {
                           type="number"
                           min="1"
                           step="1"
+                          data-testid={`operation-passes-${item.operation}`}
                           value={passCounts[item.operation] ?? '1'}
                           onChange={(event) => setPassCounts((current) => ({
                             ...current,
@@ -741,6 +746,7 @@ export function DxfAnalysisView() {
                           type="number"
                           min="0.01"
                           step="any"
+                          data-testid={`operation-calibration-${item.operation}`}
                           value={operationCalibration[item.operation] ?? '1'}
                           onChange={(event) => setOperationCalibration((current) => ({
                             ...current,
@@ -755,6 +761,7 @@ export function DxfAnalysisView() {
                           type="number"
                           min="0"
                           step="any"
+                          data-testid={`operation-pierce-delay-${item.operation}`}
                           value={pierceDelays[item.operation] ?? '0'}
                           onChange={(event) => setPierceDelays((current) => ({
                             ...current,
