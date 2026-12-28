@@ -5,6 +5,13 @@ from lasercalc_engine.dxf.entities import (
     DxfEntityRecord,
     inspect_modelspace_entities,
 )
+from lasercalc_engine.dxf.operations import (
+    DxfClassifiedPath,
+    DxfOperationLength,
+    DxfOperationReport,
+    OperationType,
+    classify_layer_operations,
+)
 from lasercalc_engine.dxf.measure import (
     DxfLayerLength,
     DxfMeasurementReport,
@@ -21,6 +28,7 @@ from lasercalc_engine.dxf.metadata import (
 )
 
 __all__ = [
+    "DxfClassifiedPath",
     "DxfDocumentMetadata",
     "DxfEntityInventory",
     "DxfEntityRecord",
@@ -28,8 +36,12 @@ __all__ = [
     "DxfLayerLength",
     "DxfLayerMetadata",
     "DxfMeasurementReport",
+    "DxfOperationLength",
+    "DxfOperationReport",
     "DxfPathMeasurement",
     "DxfUnit",
+    "OperationType",
+    "classify_layer_operations",
     "inspect_dxf",
     "inspect_modelspace_entities",
     "measure_modelspace_paths",
