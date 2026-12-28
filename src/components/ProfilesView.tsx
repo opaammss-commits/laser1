@@ -115,11 +115,11 @@ export function ProfilesView() {
       </header>
 
       <div className="flex flex-wrap items-center gap-2">
-        <button type="button" onClick={() => { setCategory('machine'); startNew(); }}
+        <button type="button" data-testid="profile-category-machine" onClick={() => { setCategory('machine'); startNew(); }}
           className={`rounded-lg px-4 py-2 text-sm ${category === 'machine' ? 'bg-orange-600 text-white' : 'border border-slate-300 dark:border-slate-700'}`}>
           دستگاه‌ها
         </button>
-        <button type="button" onClick={() => { setCategory('material'); startNew(); }}
+        <button type="button" data-testid="profile-category-material" onClick={() => { setCategory('material'); startNew(); }}
           className={`rounded-lg px-4 py-2 text-sm ${category === 'material' ? 'bg-orange-600 text-white' : 'border border-slate-300 dark:border-slate-700'}`}>
           مواد و ضخامت‌ها
         </button>
@@ -152,12 +152,12 @@ export function ProfilesView() {
           <h2 className="font-semibold">{selectedId ? 'ویرایش پروفایل' : 'پروفایل جدید'}</h2>
           <label className="block space-y-1 text-sm">
             <span>نام پروفایل</span>
-            <input value={name} onChange={(event) => setName(event.target.value)} maxLength={120}
+            <input data-testid="profile-name" value={name} onChange={(event) => setName(event.target.value)} maxLength={120}
               className="w-full rounded-lg border border-slate-300 bg-transparent px-3 py-2 outline-none focus:border-orange-500 dark:border-slate-700" placeholder={category === 'machine' ? 'مثلاً دستگاه CO2 کارگاه' : 'مثلاً MDF سه میلی‌متر'} />
           </label>
           <label className="block space-y-1 text-sm">
             <span>پارامترهای فنی (JSON)</span>
-            <textarea value={payloadText} onChange={(event) => setPayloadText(event.target.value)} rows={12} spellCheck={false}
+            <textarea data-testid="profile-payload" value={payloadText} onChange={(event) => setPayloadText(event.target.value)} rows={12} spellCheck={false}
               className="w-full rounded-lg border border-slate-300 bg-slate-950 p-3 font-mono text-xs leading-6 text-slate-100 outline-none focus:border-orange-500 dark:border-slate-700" />
           </label>
           <label className="flex items-center gap-2 text-sm">
@@ -185,7 +185,7 @@ export function ProfilesView() {
               </>
             )}
           </div>
-          <button type="button" disabled={busy || !name.trim()} onClick={() => void save()}
+          <button type="button" data-testid="profile-save" disabled={busy || !name.trim()} onClick={() => void save()}
             className="rounded-lg bg-orange-600 px-5 py-2.5 text-sm font-medium text-white hover:bg-orange-500 disabled:cursor-not-allowed disabled:opacity-50">
             {busy ? 'در حال ذخیره…' : 'ذخیره پروفایل'}
           </button>
