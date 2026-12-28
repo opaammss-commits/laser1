@@ -103,6 +103,46 @@ class DxfVectorTimeEstimationTests(unittest.TestCase):
             self.assertEqual(report.total_estimated_seconds, 0.0)
             self.assertTrue(any("UNMAPPED" in warning for warning in report.warnings))
 
+    def test_unsupported_path_warning_is_preserved(self) -> None:
+        import ezdxf
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "unsupported-path.dxf"
+            doc = ezdxf.new()
+            doc.header["$INSUNITS"] = 4
+            doc.modelspace().add_line(
+                (0, 0, 0),
+                (10, 0, 1),
+                dxfattribs={"layer": "CUT"},
+            )
+            doc.saveas(path)
+            operations = classify_layer_operations(
+                measure_modelspace_paths(path),
+                {"CUT": "cut"},
+            )
+            report = estimate_vector_job_time(
+                operations,
+                VectorMachineProfile(
+                    operation_speeds_mm_per_min={"cut": 1000},
+                    acceleration_mm_per_s2=500,
+                ),
+            )
+            self.assertEqual(report.estimated_paths, 0)
+            self.assertTrue(any("Non-planar LINE" in warning for warning in report.warnings))
+
+    def test_non_integer_pass_count_is_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            operations = self._operation_report(tmp)
+            with self.assertRaisesRegex(ValueError, "positive integer"):
+                estimate_vector_job_time(
+                    operations,
+                    VectorMachineProfile(
+                        operation_speeds_mm_per_min={"cut": 1000},
+                        acceleration_mm_per_s2=500,
+                        pass_counts={"cut": 1.5},
+                    ),
+                )
+
     def test_unresolved_units_and_missing_speed_are_rejected(self) -> None:
         import ezdxf
 
