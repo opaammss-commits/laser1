@@ -132,6 +132,7 @@ class SidecarSubprocessTests(unittest.TestCase):
                                 "pass_counts": {"cut": 2},
                                 "path_start_overhead_seconds": 0.1,
                                 "calibration_factor": 1.0,
+                                "operation_calibration_factors": {"cut": 2.0},
                             },
                         },
                     },
@@ -139,9 +140,9 @@ class SidecarSubprocessTests(unittest.TestCase):
                 timed_response = read_frame(proc.stdout)
                 assert timed_response is not None
                 self.assertEqual(timed_response["id"], 10)
-                self.assertGreater(
+                self.assertAlmostEqual(
                     timed_response["result"]["vector_time_estimate"]["total_estimated_seconds"],
-                    1.48,
+                    1.765685424949238,
                 )
 
                 write_frame(
