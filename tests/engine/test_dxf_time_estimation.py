@@ -74,9 +74,9 @@ class DxfVectorTimeEstimationTests(unittest.TestCase):
                     operation_calibration_factors={"cut": 1.25},
                 ),
             )
-            # 100 mm at 100 mm/s with 1000 mm/s²: 1.1 s per pass.
-            self.assertAlmostEqual(report.total_motion_seconds, 1.375)
-            self.assertAlmostEqual(report.total_estimated_seconds, 1.375)
+            # 100 mm at 100 mm/s with 1000 mm/s²: 1.1 s; 2.0 × 1.25 calibration.
+            self.assertAlmostEqual(report.total_motion_seconds, 2.75)
+            self.assertAlmostEqual(report.total_estimated_seconds, 2.75)
 
     def test_invalid_operation_calibration_factor_is_rejected(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
