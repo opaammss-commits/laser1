@@ -1,15 +1,17 @@
 import { useEffect, useState } from 'react';
-import { Calculator, Cpu, Gauge, LayoutDashboard, Moon, Settings2, Sun } from 'lucide-react';
+import { Calculator, Cpu, FileCode2, Gauge, LayoutDashboard, Moon, Settings2, Sun } from 'lucide-react';
 import { BenchmarkCanvasView } from './components/BenchmarkCanvasView';
+import { DxfAnalysisView } from './components/DxfAnalysisView';
 import { MoneyVerifierView } from './components/MoneyVerifierView';
 import { OverviewView } from './components/OverviewView';
 import { SettingsView } from './components/SettingsView';
 import type { CalendarMode, CurrencyMode, ThemeMode } from './lib/formatters';
 
-type TabId = 'overview' | 'benchmark' | 'money' | 'settings';
+type TabId = 'overview' | 'dxf' | 'benchmark' | 'money' | 'settings';
 
 const NAV_ITEMS: Array<{ id: TabId; label: string; icon: typeof LayoutDashboard }> = [
   { id: 'overview', label: 'نمای کلی فاز صفر', icon: LayoutDashboard },
+  { id: 'dxf', label: 'تحلیل فایل DXF', icon: FileCode2 },
   { id: 'benchmark', label: 'آزمون ۲۰٬۰۰۰ المان', icon: Gauge },
   { id: 'money', label: 'تبدیل دقیق ریال / تومان', icon: Calculator },
   { id: 'settings', label: 'تنظیمات و مرزبندی‌ها', icon: Settings2 },
@@ -17,6 +19,7 @@ const NAV_ITEMS: Array<{ id: TabId; label: string; icon: typeof LayoutDashboard 
 
 const TAB_TITLES: Record<TabId, string> = {
   overview: 'نمای کلی فاز صفر',
+  dxf: 'تحلیل فایل DXF',
   benchmark: 'آزمون کارایی ۲۰٬۰۰۰ المان',
   money: 'آزمایشگر تبدیل تومان و ریال',
   settings: 'تنظیمات و مرزبندی‌های معماری',
@@ -143,6 +146,7 @@ export default function App() {
                 onNavigate={setActiveTab}
               />
             )}
+            {activeTab === 'dxf' && <DxfAnalysisView />}
             {activeTab === 'benchmark' && <BenchmarkCanvasView theme={theme} />}
             {activeTab === 'money' && <MoneyVerifierView currencyMode={currencyMode} />}
             {activeTab === 'settings' && (
