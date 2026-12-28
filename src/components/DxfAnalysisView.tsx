@@ -109,12 +109,14 @@ const UNIT_OPTIONS = [
   { code: '1', label: 'اینچ (in)' },
 ];
 
-function getInvoke() {
-  const invoke = window.__TAURI__?.core?.invoke;
-  if (!invoke) {
+type TauriInvoke = <T>(command: string, args?: Record<string, unknown>) => Promise<T>;
+
+function getInvoke(): TauriInvoke {
+  const core = window.__TAURI__?.core;
+  if (!core?.invoke) {
     throw new Error('ارتباط با محیط دسکتاپ Tauri در دسترس نیست.');
   }
-  return invoke;
+  return core.invoke.bind(core) as TauriInvoke;
 }
 
 export function DxfAnalysisView() {
