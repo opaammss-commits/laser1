@@ -103,6 +103,7 @@ export default function App() {
                 <button
                   key={id}
                   type="button"
+                  data-testid={`nav-${id}-tab`}
                   onClick={() => setActiveTab(id)}
                   className={`flex shrink-0 items-center gap-3 whitespace-nowrap rounded-lg px-3 py-2.5 text-sm font-medium transition-colors ${
                     active
