@@ -1,16 +1,17 @@
 """Geometric path-length measurement for supported 2D DXF entities.
 
 Lengths are reported in source drawing units and, when units are resolved,
-also in millimeters. No geometry is modified and block references are not
-expanded in this stage.
+also in millimeters. The source drawing is never modified. INSERT/MINSERT
+references are expanded virtually so their transformed geometry is measured
+without rearranging or rewriting the drawing.
 """
 from __future__ import annotations
 
 from collections import defaultdict
 from dataclasses import asdict, dataclass
-from math import atan, cos, hypot, pi, sin, sqrt
+from math import atan, hypot, pi, sin, sqrt
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Iterator
 
 from lasercalc_engine.dxf.entities import _entity_geometry
 from lasercalc_engine.dxf.metadata import (
@@ -23,6 +24,7 @@ from lasercalc_engine.dxf.metadata import (
 
 DEFAULT_MAX_ENTITIES = 250_000
 DEFAULT_SPLINE_TOLERANCE = 0.01
+DEFAULT_MAX_BLOCK_DEPTH = 8
 
 
 @dataclass(frozen=True)
@@ -36,6 +38,7 @@ class DxfPathMeasurement:
     method: str | None
     tolerance_drawing_units: float | None
     warning: str | None
+    instance_path: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -51,6 +54,7 @@ class DxfMeasurementReport:
     file_name: str
     unit: DxfUnit
     entity_count: int
+    expanded_entity_count: int
     measured_path_count: int
     total_length_drawing_units: float
     total_length_mm: float | None
@@ -62,21 +66,17 @@ class DxfMeasurementReport:
         return asdict(self)
 
 
-def _distance2(a: tuple[float, float], b: tuple[float, float]) -> float:
-    return hypot(b[0] - a[0], b[1] - a[1])
-
-
 def _bulge_segment_length(
     start: tuple[float, float],
     end: tuple[float, float],
     bulge: float,
 ) -> float:
-    chord = _distance2(start, end)
+    chord = hypot(end[0] - start[0], end[1] - start[1])
     if chord == 0.0:
         return 0.0
-    if abs(bulge) < 1e-14:
-        return chord
     magnitude = abs(bulge)
+    if magnitude < 1e-14:
+        return chord
     return chord * (1.0 + magnitude * magnitude) * atan(magnitude) / magnitude
 
 
@@ -134,8 +134,9 @@ def _adaptive_simpson(
         delta = left + right - estimate
         if depth <= 0 or abs(delta) <= 15.0 * epsilon:
             return left + right + delta / 15.0
-        return recurse(a, mid, f_a, f_lm, f_m, left, epsilon / 2.0, depth - 1) + recurse(
-            mid, b, f_m, f_rm, f_b, right, epsilon / 2.0, depth - 1
+        return (
+            recurse(a, mid, f_a, f_lm, f_m, left, epsilon / 2.0, depth - 1)
+            + recurse(mid, b, f_m, f_rm, f_b, right, epsilon / 2.0, depth - 1)
         )
 
     return recurse(start, end, fa, fm, fb, whole, tolerance, max_depth)
@@ -154,7 +155,7 @@ def _ellipse_length(geometry: dict[str, Any], tolerance: float) -> float:
         end += 2.0 * pi
     if end - start > 2.0 * pi + 1e-9:
         raise ValueError("Ellipse parameter interval exceeds one revolution")
-    speed = lambda angle: sqrt((a * sin(angle)) ** 2 + (b * cos(angle)) ** 2)
+    speed = lambda angle: sqrt((a * sin(angle)) ** 2 + (b * __import__("math").cos(angle)) ** 2)
     return _adaptive_simpson(speed, start, end, tolerance)
 
 
@@ -166,32 +167,46 @@ def _planar_line_length(geometry: dict[str, Any]) -> float:
     return hypot(end[0] - start[0], end[1] - start[1])
 
 
-def _measure_entity(entity: Any, tolerance: float) -> tuple[float | None, str | None, float | None, str | None]:
+def _measure_entity(
+    entity: Any,
+    tolerance: float,
+) -> tuple[float | None, str | None, float | None, str | None]:
     kind = str(entity.dxftype()).upper()
-    coordinate_system, geometry = _entity_geometry(entity)
+    _coordinate_system, geometry = _entity_geometry(entity)
 
     if kind == "LINE" and geometry is not None:
         return _planar_line_length(geometry), "exact", None, None
     if kind == "CIRCLE" and geometry is not None:
-        return 2.0 * pi * geometry["radius"], "exact", None, None
+        radius = float(geometry["radius"])
+        if radius <= 0.0:
+            raise ValueError("Circle radius must be positive")
+        return 2.0 * pi * radius, "exact", None, None
     if kind == "ARC" and geometry is not None:
-        sweep = (geometry["end_angle_degrees"] - geometry["start_angle_degrees"]) % 360.0
-        return geometry["radius"] * sweep * pi / 180.0, "exact", None, None
+        radius = float(geometry["radius"])
+        if radius <= 0.0:
+            raise ValueError("Arc radius must be positive")
+        sweep = (
+            geometry["end_angle_degrees"] - geometry["start_angle_degrees"]
+        ) % 360.0
+        return radius * sweep * pi / 180.0, "exact", None, None
     if kind == "POLYLINE" and not bool(entity.is_2d_polyline):
         return None, None, None, "3D POLYLINE is not supported for 2D laser path totals"
     if kind in {"LWPOLYLINE", "POLYLINE"} and geometry is not None:
-        vertices = geometry["vertices_xy_bulge"]
         return (
-            _polyline_length(vertices, bool(geometry["closed"])),
+            _polyline_length(
+                geometry["vertices_xy_bulge"],
+                bool(geometry["closed"]),
+            ),
             "exact",
             None,
             None,
         )
     if kind == "ELLIPSE" and geometry is not None:
+        integration_tolerance = max(tolerance * 0.01, 1e-10)
         return (
-            _ellipse_length(geometry, max(tolerance * 0.01, 1e-10)),
+            _ellipse_length(geometry, integration_tolerance),
             "adaptive_simpson",
-            tolerance,
+            integration_tolerance,
             None,
         )
     if kind == "SPLINE":
@@ -202,16 +217,126 @@ def _measure_entity(entity: Any, tolerance: float) -> tuple[float | None, str | 
         if max(z_values) - min(z_values) > 1e-9:
             return None, None, None, "Non-planar SPLINE is not supported for 2D laser path totals"
         length = sum(
-            hypot(
-                float(b.x) - float(a.x),
-                float(b.y) - float(a.y),
-            )
+            hypot(float(b.x) - float(a.x), float(b.y) - float(a.y))
             for a, b in zip(points, points[1:])
         )
         return length, "adaptive_flattening", tolerance, None
-    if kind == "INSERT":
-        return None, None, None, "Block reference is recorded but not expanded in this stage"
     return None, None, None, None
+
+
+def _expand_insert(
+    insert: Any,
+    *,
+    source_index: int,
+    source_handle: str | None,
+    inherited_layer: str,
+    block_stack: tuple[str, ...],
+    instance_path: tuple[str, ...],
+    depth: int,
+    max_block_depth: int,
+    warnings: set[str],
+) -> Iterator[tuple[Any, int, str | None, str, tuple[str, ...]]]:
+    block_name = str(insert.dxf.name)
+    if block_name in block_stack:
+        warnings.add(f"Recursive block reference detected and skipped: {block_name}")
+        return
+    if depth >= max_block_depth:
+        warnings.add(
+            f"Maximum block nesting depth ({max_block_depth}) reached at {block_name}"
+        )
+        return
+
+    try:
+        instances = insert.multi_insert()
+        for instance_index, instance in enumerate(instances):
+            current_path = instance_path + (f"{block_name}[{instance_index}]",)
+            skipped: list[str] = []
+
+            def on_skipped(entity: Any, reason: str) -> None:
+                skipped.append(f"{entity.dxftype()}: {reason}")
+
+            try:
+                children = instance.virtual_entities(
+                    skipped_entity_callback=on_skipped
+                )
+                for child in children:
+                    child_layer = str(child.dxf.get("layer", "0"))
+                    effective_layer = (
+                        inherited_layer if child_layer == "0" else child_layer
+                    )
+                    if child.dxftype() == "INSERT":
+                        yield from _expand_insert(
+                            child,
+                            source_index=source_index,
+                            source_handle=source_handle,
+                            inherited_layer=effective_layer,
+                            block_stack=block_stack + (block_name,),
+                            instance_path=current_path,
+                            depth=depth + 1,
+                            max_block_depth=max_block_depth,
+                            warnings=warnings,
+                        )
+                    else:
+                        yield (
+                            child,
+                            source_index,
+                            source_handle,
+                            effective_layer,
+                            current_path,
+                        )
+            except Exception as exc:
+                warnings.add(
+                    f"Unable to expand block {block_name} instance "
+                    f"{instance_index}: {type(exc).__name__}: {exc}"
+                )
+            for message in skipped:
+                warnings.add(f"Skipped block entity in {block_name}: {message}")
+    except Exception as exc:
+        warnings.add(
+            f"Unable to enumerate block instances for {block_name}: "
+            f"{type(exc).__name__}: {exc}"
+        )
+
+
+def _iter_modelspace_leaves(
+    document: Any,
+    *,
+    max_entities: int,
+    max_block_depth: int,
+    warnings: set[str],
+) -> Iterator[tuple[Any, int, str | None, str, tuple[str, ...]]]:
+    source_count = 0
+    expanded_count = 0
+    for source_index, entity in enumerate(document.modelspace()):
+        source_count += 1
+        if source_count > max_entities:
+            raise DxfImportError(
+                f"DXF exceeds the configured Modelspace entity limit ({max_entities})"
+            )
+        handle_value = entity.dxf.get("handle")
+        source_handle = str(handle_value) if handle_value is not None else None
+        layer = str(entity.dxf.get("layer", "0"))
+        if entity.dxftype() == "INSERT":
+            leaves = _expand_insert(
+                entity,
+                source_index=source_index,
+                source_handle=source_handle,
+                inherited_layer=layer,
+                block_stack=(),
+                instance_path=(),
+                depth=0,
+                max_block_depth=max_block_depth,
+                warnings=warnings,
+            )
+        else:
+            leaves = iter(((entity, source_index, source_handle, layer, ()),))
+        for leaf in leaves:
+            expanded_count += 1
+            if expanded_count > max_entities:
+                raise DxfImportError(
+                    f"Expanded DXF exceeds the configured entity limit ({max_entities})"
+                )
+            yield leaf
 
 
 def measure_modelspace_paths(
@@ -219,12 +344,15 @@ def measure_modelspace_paths(
     *,
     max_file_bytes: int = DEFAULT_MAX_FILE_BYTES,
     max_entities: int = DEFAULT_MAX_ENTITIES,
+    max_block_depth: int = DEFAULT_MAX_BLOCK_DEPTH,
     spline_tolerance: float = DEFAULT_SPLINE_TOLERANCE,
     unit_override_code: int | None = None,
 ) -> DxfMeasurementReport:
-    """Measure supported Modelspace paths without changing the source drawing."""
+    """Measure supported Modelspace paths, including transformed block contents."""
     if max_entities <= 0:
         raise ValueError("max_entities must be greater than zero")
+    if max_block_depth <= 0:
+        raise ValueError("max_block_depth must be greater than zero")
     if spline_tolerance <= 0.0:
         raise ValueError("spline_tolerance must be greater than zero")
 
@@ -238,22 +366,25 @@ def measure_modelspace_paths(
     if unit_override_code is not None and not unit.is_resolved:
         raise ValueError("unit_override_code must identify a supported linear unit")
 
+    source_entity_count = sum(1 for _ in document.modelspace())
     measurements: list[DxfPathMeasurement] = []
     layer_totals: dict[str, float] = defaultdict(float)
     layer_counts: dict[str, int] = defaultdict(int)
     warnings: set[str] = set()
     total = 0.0
     measured_count = 0
+    expanded_count = 0
 
-    for index, entity in enumerate(document.modelspace()):
-        if index >= max_entities:
-            raise DxfImportError(
-                f"DXF exceeds the configured Modelspace entity limit ({max_entities})"
-            )
+    for entity, source_index, source_handle, layer, instance_path in _iter_modelspace_leaves(
+        document,
+        max_entities=max_entities,
+        max_block_depth=max_block_depth,
+        warnings=warnings,
+    ):
+        expanded_count += 1
         kind = str(entity.dxftype()).upper()
-        layer = str(entity.dxf.get("layer", "0"))
-        handle_value = entity.dxf.get("handle")
-        handle = str(handle_value) if handle_value is not None else None
+        entity_handle = entity.dxf.get("handle")
+        handle = str(entity_handle) if entity_handle is not None else source_handle
         try:
             length, method, used_tolerance, warning = _measure_entity(
                 entity, spline_tolerance
@@ -269,7 +400,7 @@ def measure_modelspace_paths(
         )
         measurements.append(
             DxfPathMeasurement(
-                source_index=index,
+                source_index=source_index,
                 handle=handle,
                 entity_type=kind,
                 layer=layer,
@@ -278,6 +409,7 @@ def measure_modelspace_paths(
                 method=method,
                 tolerance_drawing_units=used_tolerance,
                 warning=warning,
+                instance_path=instance_path,
             )
         )
         if length is not None:
@@ -310,7 +442,8 @@ def measure_modelspace_paths(
     return DxfMeasurementReport(
         file_name=path.name,
         unit=unit,
-        entity_count=len(measurements),
+        entity_count=source_entity_count,
+        expanded_entity_count=expanded_count,
         measured_path_count=measured_count,
         total_length_drawing_units=total,
         total_length_mm=total * unit.millimeters_per_unit if unit.is_resolved else None,
