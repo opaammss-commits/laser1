@@ -6,6 +6,7 @@ It reads document metadata and layer declarations only.
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass
+from math import isfinite
 from pathlib import Path
 from typing import Any
 
@@ -106,7 +107,24 @@ def _vec3_tuple(value: Any) -> tuple[float, float, float] | None:
         return None
     if len(coords) < 3:
         coords = (*coords, *(0.0 for _ in range(3 - len(coords))))
-    return coords[0], coords[1], coords[2]
+    result = coords[0], coords[1], coords[2]
+    return result if all(isfinite(part) for part in result) else None
+
+
+def _valid_extents(
+    minimum: tuple[float, float, float] | None,
+    maximum: tuple[float, float, float] | None,
+) -> tuple[
+    tuple[float, float, float] | None,
+    tuple[float, float, float] | None,
+]:
+    if minimum is None or maximum is None:
+        return None, None
+    if any(low > high for low, high in zip(minimum, maximum)):
+        # Many DXF writers leave the default +/-1e20 sentinel values when
+        # extents have not been calculated.
+        return None, None
+    return minimum, maximum
 
 
 def inspect_dxf(
@@ -164,6 +182,7 @@ def inspect_dxf(
         unit_code = int(document.header.get("$INSUNITS", 0) or 0)
         extmin = _vec3_tuple(document.header.get("$EXTMIN"))
         extmax = _vec3_tuple(document.header.get("$EXTMAX"))
+        extmin, extmax = _valid_extents(extmin, extmax)
         warnings: list[str] = []
         unit = resolve_insunits(unit_code)
         if not unit.is_resolved:
