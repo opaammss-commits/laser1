@@ -68,6 +68,33 @@ class DxfEntityInventoryTests(unittest.TestCase):
             self.assertTrue(inventory.warnings)
             # The block's child LINE is not double-counted in this stage.
 
+    def test_normalizes_arc_and_bulge_polyline_in_source_coordinates(self) -> None:
+        import ezdxf
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "curves.dxf"
+            doc = ezdxf.new("R2013")
+            msp = doc.modelspace()
+            msp.add_arc((5, 5), 2, 30, 120)
+            msp.add_lwpolyline(
+                [(0, 0, 1.0), (10, 0, 0.0)],
+                format="xyb",
+            )
+            doc.saveas(path)
+
+            inventory = inspect_modelspace_entities(path)
+            arc, polyline = inventory.records
+            self.assertEqual(arc.entity_type, "ARC")
+            self.assertEqual(arc.coordinate_system, "OCS")
+            self.assertEqual(arc.geometry["radius"], 2.0)
+            self.assertEqual(arc.geometry["start_angle_degrees"], 30.0)
+            self.assertEqual(arc.geometry["end_angle_degrees"], 120.0)
+            self.assertEqual(polyline.entity_type, "LWPOLYLINE")
+            self.assertEqual(
+                polyline.geometry["vertices_xy_bulge"],
+                ((0.0, 0.0, 1.0), (10.0, 0.0, 0.0)),
+            )
+
     def test_entity_limit_is_enforced(self) -> None:
         import ezdxf
 
