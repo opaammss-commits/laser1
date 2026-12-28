@@ -5,6 +5,13 @@ from lasercalc_engine.dxf.entities import (
     DxfEntityRecord,
     inspect_modelspace_entities,
 )
+from lasercalc_engine.dxf.time_estimation import (
+    DxfOperationTime,
+    DxfPathTimeEstimate,
+    DxfTimeEstimateReport,
+    VectorMachineProfile,
+    estimate_vector_job_time,
+)
 from lasercalc_engine.dxf.operations import (
     DxfClassifiedPath,
     DxfOperationLength,
@@ -37,11 +44,16 @@ __all__ = [
     "DxfLayerMetadata",
     "DxfMeasurementReport",
     "DxfOperationLength",
+    "DxfOperationTime",
     "DxfOperationReport",
     "DxfPathMeasurement",
+    "DxfPathTimeEstimate",
+    "DxfTimeEstimateReport",
     "DxfUnit",
     "OperationType",
+    "VectorMachineProfile",
     "classify_layer_operations",
+    "estimate_vector_job_time",
     "inspect_dxf",
     "inspect_modelspace_entities",
     "measure_modelspace_paths",
