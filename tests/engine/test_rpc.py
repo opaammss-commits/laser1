@@ -115,6 +115,34 @@ class SidecarSubprocessTests(unittest.TestCase):
                     5.0,
                 )
 
+                write_frame(
+                    proc.stdin,
+                    {
+                        "jsonrpc": "2.0",
+                        "id": 10,
+                        "method": "dxf.analyze",
+                        "params": {
+                            "file_path": str(dxf_path),
+                            "layer_mapping": {"0": "cut"},
+                            "vector_machine_profile": {
+                                "operation_speeds_mm_per_min": {"cut": 6000},
+                                "acceleration_mm_per_s2": 1000,
+                                "pierce_delay_seconds": {"cut": 0.5},
+                                "pass_counts": {"cut": 2},
+                                "path_start_overhead_seconds": 0.1,
+                                "calibration_factor": 1.0,
+                            },
+                        },
+                    },
+                )
+                timed_response = read_frame(proc.stdout)
+                assert timed_response is not None
+                self.assertEqual(timed_response["id"], 10)
+                self.assertGreater(
+                    timed_response["result"]["vector_time_estimate"]["total_estimated_seconds"],
+                    1.48,
+                )
+
             write_frame(
                 proc.stdin,
                 {"jsonrpc": "2.0", "id": 8, "method": "dxf.analyze", "params": {}},
