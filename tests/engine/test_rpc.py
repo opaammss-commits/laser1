@@ -10,6 +10,7 @@ import io
 import os
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -60,8 +61,46 @@ class SidecarSubprocessTests(unittest.TestCase):
             self.assertEqual(ping["id"], 1)
             self.assertFalse(ping["result"]["financial_math_enabled"])
             self.assertEqual(ping["result"]["protocol_version"], "1.0")
+            self.assertIn("dxf.analyze", ping["result"]["capabilities"])
 
-            # 2. Demo job completes with progress notifications
+            # 2. DXF analysis returns a compact summary without per-entity payloads.
+            import ezdxf
+
+            with tempfile.TemporaryDirectory() as tmp:
+                dxf_path = Path(tmp) / "rpc-sample.dxf"
+                drawing = ezdxf.new("R2013")
+                drawing.header["$INSUNITS"] = 4
+                drawing.modelspace().add_line((0, 0), (3, 4))
+                drawing.saveas(dxf_path)
+
+                write_frame(
+                    proc.stdin,
+                    {
+                        "jsonrpc": "2.0",
+                        "id": 7,
+                        "method": "dxf.analyze",
+                        "params": {"file_path": str(dxf_path)},
+                    },
+                )
+                dxf_response = read_frame(proc.stdout)
+                assert dxf_response is not None
+                self.assertEqual(dxf_response["id"], 7)
+                self.assertEqual(dxf_response["result"]["analysis_version"], "dxf-analysis-v1")
+                self.assertEqual(dxf_response["result"]["dxf_version"], "AC1027")
+                self.assertEqual(dxf_response["result"]["measured_path_count"], 1)
+                self.assertAlmostEqual(dxf_response["result"]["total_length_mm"], 5.0)
+                self.assertNotIn("measurements", dxf_response["result"])
+
+            write_frame(
+                proc.stdin,
+                {"jsonrpc": "2.0", "id": 8, "method": "dxf.analyze", "params": {}},
+            )
+            invalid_dxf = read_frame(proc.stdout)
+            assert invalid_dxf is not None
+            self.assertEqual(invalid_dxf["id"], 8)
+            self.assertEqual(invalid_dxf["error"]["code"], -32602)
+
+            # 3. Demo job completes with progress notifications
             write_frame(
                 proc.stdin,
                 {"jsonrpc": "2.0", "id": 2, "method": "job.demo", "params": {"steps": 3, "step_delay_ms": 5}},
