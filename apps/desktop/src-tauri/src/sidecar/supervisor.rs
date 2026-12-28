@@ -913,6 +913,19 @@ impl SidecarSupervisor {
 
     /// Analyze a user-selected DXF path through the Python geometry sidecar.
     /// Parsing can be substantially slower than ping, so it uses a dedicated timeout.
+    /// Estimate raster scan time from explicit image dimensions and machine settings.
+    pub fn estimate_raster_time(
+        &self,
+        job: Value,
+        profile: Value,
+    ) -> Result<Value, SidecarError> {
+        self.call(
+            "raster.estimate",
+            json!({ "job": job, "profile": profile }),
+            Duration::from_secs(120),
+        )
+    }
+
     pub fn analyze_dxf(
         &self,
         file_path: String,
