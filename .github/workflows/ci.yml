@@ -51,7 +51,7 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -e "./engine[dev,geometry]"
       - name: Run DXF metadata tests on Windows
-        run: python -m unittest tests/engine/test_dxf_metadata.py tests/engine/test_dxf_entities.py tests/engine/test_dxf_measure.py -v
+        run: python -m unittest tests/engine/test_dxf_metadata.py tests/engine/test_dxf_entities.py tests/engine/test_dxf_measure.py tests/engine/test_dxf_operations.py -v
       - name: Build Python sidecar (--onedir) for Tauri resources
         run: python engine/build_sidecar.py
       - name: Verify bundled Windows sidecar executable and directory
