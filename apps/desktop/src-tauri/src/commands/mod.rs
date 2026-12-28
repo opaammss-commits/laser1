@@ -2,7 +2,7 @@
 
 use crate::config::BootstrapConfig;
 use crate::money::{MoneyAmount, WholeTomanRoundingResult};
-use crate::repository::AppRepository;
+use crate::repository::{AppRepository, PersistentProfile};
 use crate::sidecar::{SidecarPingResult, SidecarStatus, SidecarSupervisor};
 use serde_json::Value;
 use std::sync::Arc;
@@ -121,4 +121,29 @@ pub async fn get_sidecar_status(
     tauri::async_runtime::spawn_blocking(move || sup.status())
         .await
         .map_err(|e| format!("Sidecar status task failed: {e}"))
+}
+
+
+#[tauri::command]
+pub async fn list_profiles(repo: State<'_, Arc<dyn AppRepository>>, category: String) -> Result<Vec<PersistentProfile>, String> {
+    let repo = Arc::clone(repo.inner());
+    tauri::async_runtime::spawn_blocking(move || repo.list_profiles(&category))
+        .await.map_err(|e| format!("List profiles task failed: {e}"))?
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn save_profile(repo: State<'_, Arc<dyn AppRepository>>, profile: PersistentProfile) -> Result<(), String> {
+    let repo = Arc::clone(repo.inner());
+    tauri::async_runtime::spawn_blocking(move || repo.save_profile(&profile))
+        .await.map_err(|e| format!("Save profile task failed: {e}"))?
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn delete_profile(repo: State<'_, Arc<dyn AppRepository>>, category: String, id: String) -> Result<(), String> {
+    let repo = Arc::clone(repo.inner());
+    tauri::async_runtime::spawn_blocking(move || repo.delete_profile(&category, &id))
+        .await.map_err(|e| format!("Delete profile task failed: {e}"))?
+        .map_err(|e| e.to_string())
 }
