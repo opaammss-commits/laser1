@@ -64,7 +64,7 @@ def classify_layer_operations(
             raise ValueError("Layer mapping keys must be non-empty strings")
         try:
             normalized[layer] = OperationType(operation).value
-        except ValueError as exc:
+        except (TypeError, ValueError) as exc:
             allowed = ", ".join(item.value for item in OperationType)
             raise ValueError(
                 f"Invalid operation for layer {layer!r}; expected one of: {allowed}"
