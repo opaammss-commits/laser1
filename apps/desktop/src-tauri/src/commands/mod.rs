@@ -84,10 +84,16 @@ pub async fn analyze_dxf(
     file_path: String,
     unit_override_code: Option<i32>,
     layer_mapping: Option<std::collections::HashMap<String, String>>,
+    vector_machine_profile: Option<Value>,
 ) -> Result<Value, String> {
     let sup = Arc::clone(supervisor.inner());
     tauri::async_runtime::spawn_blocking(move || {
-        sup.analyze_dxf(file_path, unit_override_code, layer_mapping)
+        sup.analyze_dxf(
+            file_path,
+            unit_override_code,
+            layer_mapping,
+            vector_machine_profile,
+        )
     })
     .await
     .map_err(|e| format!("DXF analysis task failed: {e}"))?
