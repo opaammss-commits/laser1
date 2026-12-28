@@ -92,7 +92,7 @@ class DxfPathMeasurementTests(unittest.TestCase):
                 places=5,
             )
 
-    def test_spline_is_bounded_approximation_and_insert_is_not_expanded(self) -> None:
+    def test_spline_is_approximated_and_block_geometry_is_expanded(self) -> None:
         import ezdxf
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -109,8 +109,11 @@ class DxfPathMeasurementTests(unittest.TestCase):
             report = measure_modelspace_paths(path, spline_tolerance=0.001)
             self.assertEqual(report.measurements[0].method, "adaptive_flattening")
             self.assertAlmostEqual(report.measurements[0].length_drawing_units or 0.0, 2.0, places=3)
-            self.assertIsNone(report.measurements[1].length_drawing_units)
-            self.assertTrue(any("Block reference" in warning for warning in report.warnings))
+            self.assertEqual(report.measurements[1].entity_type, "LINE")
+            self.assertAlmostEqual(report.measurements[1].length_drawing_units or 0.0, 10.0)
+            self.assertEqual(report.measurements[1].instance_path, ("PART[0]",))
+            self.assertEqual(report.entity_count, 2)
+            self.assertEqual(report.expanded_entity_count, 2)
 
     def test_nonplanar_line_is_not_measured_as_a_2d_path(self) -> None:
         import ezdxf
