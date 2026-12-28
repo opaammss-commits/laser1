@@ -65,7 +65,7 @@ Material profile example:
 }
 ```
 
-The UI converts material speeds from mm/s to mm/min at the sidecar boundary. Invalid or missing optional payload values are not applied; required estimator inputs remain subject to the estimator's existing validation. Power, thickness, and work-area metadata do not alter the current time model.
+The UI converts material speeds from mm/s to mm/min at the sidecar boundary. Invalid or missing optional payload values are not applied; required estimator inputs remain subject to the estimator's existing validation. Power, thickness, and work-area metadata do not alter the current time model. Switching profiles replaces the corresponding profile-controlled form values (rather than retaining stale values from the previously selected profile); users can then make per-job manual overrides.
 - Use SQLite schema migrations. Never delete or recreate a database on migration failure.
 - Profile deletion must not cascade into historical jobs; jobs will eventually snapshot the selected profile values.
 
