@@ -193,6 +193,30 @@ fn real_python_sidecar_ping_stderr_separation_and_clean_shutdown() {
             .expect("vector estimate should be numeric")
             > 1.48
     );
+    let raster_estimate = sup
+        .estimate_raster_time(
+            serde_json::json!({
+                "width_pixels": 1000,
+                "height_pixels": 10,
+                "dpi_x": 254,
+                "dpi_y": 254
+            }),
+            serde_json::json!({
+                "scan_speed_mm_per_min": 6000,
+                "rapid_speed_mm_per_min": 12000,
+                "acceleration_mm_per_s2": 1000,
+                "overscan_mm": 10,
+                "bidirectional": true,
+                "pass_count": 1,
+                "line_start_overhead_seconds": 0.05,
+                "calibration_factor": 1.0
+            }),
+        )
+        .expect("raster.estimate should return a valid time summary");
+    assert_eq!(
+        raster_estimate["total_estimated_seconds"].as_f64(),
+        Some(13.68)
+    );
     std::fs::remove_dir_all(&temp_dir).expect("remove DXF test directory");
 
     let status1 = sup.status();
