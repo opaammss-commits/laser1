@@ -115,6 +115,79 @@ class DxfPathMeasurementTests(unittest.TestCase):
             self.assertEqual(report.entity_count, 2)
             self.assertEqual(report.expanded_entity_count, 2)
 
+    def test_uniform_scale_minsert_array_and_layer_zero_inheritance(self) -> None:
+        import ezdxf
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "arrays.dxf"
+            doc = ezdxf.new("R2013")
+            doc.header["$INSUNITS"] = 4
+            doc.layers.new("CUT", dxfattribs={"color": 1})
+            block = doc.blocks.new("PART")
+            block.add_line((0, 0), (5, 0), dxfattribs={"layer": "0"})
+
+            scaled = doc.modelspace().add_blockref(
+                "PART",
+                (10, 20),
+                dxfattribs={"layer": "CUT", "xscale": 2.0},
+            )
+            array = doc.modelspace().add_blockref(
+                "PART",
+                (0, 0),
+                dxfattribs={"layer": "CUT"},
+            )
+            array.dxf.row_count = 2
+            array.dxf.column_count = 3
+            array.dxf.row_spacing = 20
+            array.dxf.column_spacing = 30
+            doc.saveas(path)
+
+            report = measure_modelspace_paths(path)
+            self.assertEqual(report.entity_count, 2)
+            self.assertEqual(report.expanded_entity_count, 7)
+            self.assertEqual(report.measured_path_count, 7)
+            self.assertAlmostEqual(report.total_length_drawing_units, 40.0)
+            self.assertEqual({item.layer for item in report.measurements}, {"CUT"})
+            self.assertEqual(
+                sum(1 for item in report.measurements if len(item.instance_path) == 1),
+                7,
+            )
+
+    def test_nested_block_and_nonuniform_circle_transform(self) -> None:
+        import ezdxf
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "nested-blocks.dxf"
+            doc = ezdxf.new("R2013")
+            doc.header["$INSUNITS"] = 4
+            inner = doc.blocks.new("INNER")
+            inner.add_line((0, 0), (5, 0))
+            outer = doc.blocks.new("OUTER")
+            outer.add_blockref("INNER", (2, 0))
+            doc.modelspace().add_blockref(
+                "OUTER",
+                (10, 0),
+                dxfattribs={"xscale": 2.0, "layer": "CUT"},
+            )
+
+            circle_block = doc.blocks.new("CIRCLE_PART")
+            circle_block.add_circle((0, 0), 1.0)
+            doc.modelspace().add_blockref(
+                "CIRCLE_PART",
+                (50, 0),
+                dxfattribs={"xscale": 2.0, "yscale": 1.0, "layer": "ENGRAVE"},
+            )
+            doc.saveas(path)
+
+            report = measure_modelspace_paths(path)
+            self.assertEqual(report.expanded_entity_count, 2)
+            line, ellipse = report.measurements
+            self.assertEqual(line.instance_path, ("OUTER[0]", "INNER[0]"))
+            self.assertAlmostEqual(line.length_drawing_units or 0.0, 10.0)
+            self.assertEqual(ellipse.entity_type, "ELLIPSE")
+            self.assertEqual(ellipse.method, "adaptive_simpson")
+            self.assertAlmostEqual(ellipse.length_drawing_units or 0.0, 9.6884482, places=5)
+
     def test_nonplanar_line_is_not_measured_as_a_2d_path(self) -> None:
         import ezdxf
 
