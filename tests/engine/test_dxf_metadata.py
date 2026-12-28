@@ -67,6 +67,8 @@ class DxfMetadataInspectionTests(unittest.TestCase):
             self.assertEqual(result.unit.name, "mm")
             self.assertEqual(result.unit.millimeters_per_unit, 1.0)
             self.assertEqual(result.modelspace_entity_count, 1)
+            self.assertIsNone(result.extents_min)
+            self.assertIsNone(result.extents_max)
             self.assertIn("CUT_RED", {layer.name for layer in result.layers})
             self.assertFalse(hasattr(result.layers[0], "operation"))
 
