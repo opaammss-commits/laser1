@@ -16,6 +16,11 @@ from lasercalc_engine.dxf.time_estimation import (
     VectorMachineProfile,
     estimate_vector_job_time,
 )
+from lasercalc_engine.dxf.raster_estimation import (
+    RasterJobInput,
+    RasterMachineProfile,
+    estimate_raster_job_time,
+)
 from lasercalc_engine.dxf.metadata import DxfImportError
 from lasercalc_engine.rpc.framing import FrameError, read_frame, write_frame
 from lasercalc_engine.rpc.jobs import JobRegistry
@@ -34,6 +39,7 @@ CAPABILITIES = [
     "job.demo",
     "job.cancel",
     "dxf.analyze",
+    "raster.estimate",
 ]
 
 
@@ -94,6 +100,8 @@ class RpcServer:
                 self._start_demo_job(req_id, params)
             elif method == "dxf.analyze":
                 self._analyze_dxf(req_id, params)
+            elif method == "raster.estimate":
+                self._estimate_raster(req_id, params)
             elif method == "job.cancel":
                 job_id = params.get("job_id")
                 if not isinstance(job_id, str) or not job_id:
@@ -109,6 +117,78 @@ class RpcServer:
         except Exception as exc:  # pragma: no cover - defensive boundary
             logger.exception("Unhandled RPC error for method %s", method)
             self._send_error(req_id, ERR_INTERNAL, str(exc))
+
+    def _estimate_raster(self, req_id: Any, params: dict[str, Any]) -> None:
+        job_data = params.get("job")
+        profile_data = params.get("profile")
+        if not isinstance(job_data, dict) or not isinstance(profile_data, dict):
+            self._send_error(
+                req_id,
+                ERR_INVALID_PARAMS,
+                "job and profile objects are required",
+            )
+            return
+
+        job_fields = {"width_pixels", "height_pixels", "dpi_x", "dpi_y"}
+        profile_fields = {
+            "scan_speed_mm_per_min",
+            "rapid_speed_mm_per_min",
+            "acceleration_mm_per_s2",
+            "overscan_mm",
+            "bidirectional",
+            "pass_count",
+            "line_start_overhead_seconds",
+            "calibration_factor",
+        }
+        if set(job_data) - job_fields or set(profile_data) - profile_fields:
+            self._send_error(
+                req_id,
+                ERR_INVALID_PARAMS,
+                "job or profile contains unsupported fields",
+            )
+            return
+
+        numeric_job_fields = {"dpi_x", "dpi_y"}
+        numeric_profile_fields = {
+            "scan_speed_mm_per_min",
+            "rapid_speed_mm_per_min",
+            "acceleration_mm_per_s2",
+            "overscan_mm",
+            "line_start_overhead_seconds",
+            "calibration_factor",
+        }
+        if (
+            any(
+                isinstance(job_data.get(key), bool)
+                or not isinstance(job_data.get(key), (int, float))
+                for key in numeric_job_fields
+            )
+            or any(
+                isinstance(profile_data.get(key), bool)
+                or not isinstance(profile_data.get(key), (int, float))
+                for key in numeric_profile_fields
+            )
+            or not isinstance(profile_data.get("bidirectional", True), bool)
+            or isinstance(profile_data.get("pass_count", 1), bool)
+            or not isinstance(profile_data.get("pass_count", 1), int)
+        ):
+            self._send_error(
+                req_id,
+                ERR_INVALID_PARAMS,
+                "raster job/profile contains invalid numeric or boolean fields",
+            )
+            return
+
+        try:
+            report = estimate_raster_job_time(
+                RasterJobInput(**job_data),
+                RasterMachineProfile(**profile_data),
+            )
+        except (TypeError, ValueError) as exc:
+            self._send_error(req_id, ERR_INVALID_PARAMS, str(exc))
+            return
+
+        self._send_result(req_id, report.to_dict())
 
     def _analyze_dxf(self, req_id: Any, params: dict[str, Any]) -> None:
         file_path = params.get("file_path")
