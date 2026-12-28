@@ -54,6 +54,13 @@ interface DxfAnalysisSummary {
   operation_summary?: DxfOperationSummary;
 }
 
+const OPERATION_LABELS: Record<string, string> = {
+  cut: 'برش',
+  vector_engrave: 'حکاکی برداری',
+  score: 'خط‌اندازی / مارک',
+  ignore: 'نادیده گرفتن',
+};
+
 const UNIT_OPTIONS = [
   { code: '4', label: 'میلی‌متر (mm)' },
   { code: '5', label: 'سانتی‌متر (cm)' },
@@ -377,11 +384,7 @@ export function DxfAnalysisView() {
                       {report.operation_summary.by_operation.map((item) => (
                         <tr key={item.operation}>
                           <td className="px-5 py-3 text-slate-700 dark:text-slate-300">
-                            {{
-                              cut: 'برش',
-                              vector_engrave: 'حکاکی برداری',
-                              score: 'خط‌اندازی / مارک',
-                            }[item.operation] ?? item.operation}
+                            {OPERATION_LABELS[item.operation] ?? item.operation}
                           </td>
                           <td className="px-5 py-3 text-slate-700 dark:text-slate-300">
                             {formatUiNumber(item.path_count)}
