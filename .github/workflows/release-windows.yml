@@ -23,7 +23,7 @@ jobs:
           python -m pip install -e "./engine[dev]"
       - name: Build Python sidecar (--onedir) for Tauri resources
         run: python engine/build_sidecar.py
-      - name: Verify bundled Windows sidecar executable, contents, and VC++ runtime DLLs
+      - name: Verify bundled Windows sidecar executable, contents, and PE imports
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
@@ -46,37 +46,453 @@ jobs:
           }
           Write-Host "Verified sidecar: $sidecarExe ($exeSize bytes, $($files.Count) total files)"
 
-          $requiredDlls = @("vcruntime140.dll", "vcruntime140_1.dll", "msvcp140.dll")
-          $missingDlls = @()
-          foreach ($dll in $requiredDlls) {
-            $foundDlls = $files | Where-Object { $_.Name -ieq $dll }
-            if ($foundDlls) {
-              foreach ($m in $foundDlls) {
-                Write-Host "  [PRESENT] $dll -> $($m.FullName) ($($m.Length) bytes)"
+          $global:LASTEXITCODE = $null
+          @'
+          import os
+          import re
+          import struct
+          import sys
+          from pathlib import Path
+
+          try:
+              import pefile
+          except ImportError as exc:
+              print(f"ERROR: pefile is required for PE import inspection: {exc}", file=sys.stderr)
+              sys.exit(1)
+
+          if struct.calcsize("P") != 8:
+              print(
+                  "ERROR: PE import inspection requires 64-bit Python on Windows x64 "
+                  "to avoid WOW64 System32 redirection.",
+                  file=sys.stderr,
+              )
+              sys.exit(1)
+
+          # Target OS policy: Windows 10 (1809+) and Windows 11 x64.
+          # Only documented base Win10/11 UCRT and core API-set contracts are accepted
+          # without bundling; unknown api-ms-win-* and all ext-ms-win-* contracts fail.
+          KNOWN_API_SET_PREFIXES = (
+              # Universal CRT (shipped as OS component on Windows 10/11)
+              "api-ms-win-crt-conio-",
+              "api-ms-win-crt-convert-",
+              "api-ms-win-crt-environment-",
+              "api-ms-win-crt-filesystem-",
+              "api-ms-win-crt-heap-",
+              "api-ms-win-crt-locale-",
+              "api-ms-win-crt-math-",
+              "api-ms-win-crt-multibyte-",
+              "api-ms-win-crt-private-",
+              "api-ms-win-crt-process-",
+              "api-ms-win-crt-runtime-",
+              "api-ms-win-crt-stdio-",
+              "api-ms-win-crt-string-",
+              "api-ms-win-crt-time-",
+              "api-ms-win-crt-utility-",
+              # Core Windows 10/11 OS API-sets
+              "api-ms-win-core-apiquery-",
+              "api-ms-win-core-com-",
+              "api-ms-win-core-console-",
+              "api-ms-win-core-datetime-",
+              "api-ms-win-core-debug-",
+              "api-ms-win-core-delayload-",
+              "api-ms-win-core-errorhandling-",
+              "api-ms-win-core-fibers-",
+              "api-ms-win-core-file-",
+              "api-ms-win-core-handle-",
+              "api-ms-win-core-heap-",
+              "api-ms-win-core-interlocked-",
+              "api-ms-win-core-io-",
+              "api-ms-win-core-kernel32-",
+              "api-ms-win-core-libraryloader-",
+              "api-ms-win-core-localization-",
+              "api-ms-win-core-memory-",
+              "api-ms-win-core-namedpipe-",
+              "api-ms-win-core-path-",
+              "api-ms-win-core-processenvironment-",
+              "api-ms-win-core-processthreads-",
+              "api-ms-win-core-profile-",
+              "api-ms-win-core-psapi-",
+              "api-ms-win-core-registry-",
+              "api-ms-win-core-rtlsupport-",
+              "api-ms-win-core-shlwapi-",
+              "api-ms-win-core-string-",
+              "api-ms-win-core-synch-",
+              "api-ms-win-core-sysinfo-",
+              "api-ms-win-core-threadpool-",
+              "api-ms-win-core-timezone-",
+              "api-ms-win-core-util-",
+              "api-ms-win-core-version-",
+              "api-ms-win-core-winrt-",
+              # Other base Win10/11 OS API-sets
+              "api-ms-win-base-",
+              "api-ms-win-devices-",
+              "api-ms-win-downlevel-",
+              "api-ms-win-eventing-",
+              "api-ms-win-security-",
+              "api-ms-win-service-",
+              "api-ms-win-shcore-",
+          )
+          KNOWN_API_SET_RE = re.compile(r"^api-ms-win-[a-z0-9-]+-l\d+-\d+-\d+\.dll$")
+          INVALID_DLL_CHARS_RE = re.compile(r'[\x00-\x1f\x7f/\\:*?"<>|]')
+
+          # Bundling policy: any imported VC++ / OpenMP / MFC runtime DLL must be bundled
+          # with matching architecture inside the sidecar search path. Runner System32
+          # must NOT mask missing redistributables on clean offline Windows 10/11 VMs.
+          VCPP_RUNTIME_PREFIXES = ("vcruntime", "msvcp", "concrt", "vcomp", "mfc")
+
+          MAGIC_PE32 = 0x10B
+          MAGIC_PE32_PLUS = 0x20B
+          IMAGE_FILE_MACHINE_AMD64 = 0x8664
+          EXPECTED_MACHINE = IMAGE_FILE_MACHINE_AMD64
+          EXPECTED_MAGIC = MAGIC_PE32_PLUS
+
+          IMPORT_WARNING_KEYWORDS = (
+              "import",
+              "delay",
+              "thunk",
+              "iat",
+              "ilt",
+              "name table",
+              "descriptor",
+              "data director",
+              "corrupt",
+              "truncated",
+              "beyond",
+              "outside",
+              "offset",
+              "rva",
+              "cannot",
+              "invalid",
+          )
+
+          API_SET_STUB_BENIGN_WARNINGS = frozenset({
+              "SizeOfHeaders is smaller than AddressOfEntryPoint: this file cannot run under Windows 8.",
+              "AddressOfEntryPoint lies outside the sections' boundaries. AddressOfEntryPoint: 0x0",
+          })
+
+          sidecar_dir = Path("apps/desktop/src-tauri/binaries/lasercalc-engine").resolve()
+          internal_dir = (sidecar_dir / "_internal").resolve()
+          pe_exts = {".exe", ".dll", ".pyd"}
+
+          pe_files = sorted(
+              p for p in sidecar_dir.rglob("*") if p.is_file() and p.suffix.lower() in pe_exts
+          )
+          if not pe_files:
+              print(f"ERROR: No PE binaries (.exe/.dll/.pyd) found in {sidecar_dir}", file=sys.stderr)
+              sys.exit(1)
+
+          system_root = Path(os.environ.get("SystemRoot", r"C:\Windows"))
+          sys_dirs_64 = [system_root / "System32", system_root / "System32" / "downlevel", system_root]
+          sys_dirs_32 = [system_root / "SysWOW64", system_root / "SysWOW64" / "downlevel", system_root]
+
+          def list_dir_files(dirs):
+              found = set()
+              for d in dirs:
+                  if d.is_dir():
+                      try:
+                          for p in d.iterdir():
+                              if p.is_file():
+                                  found.add(p.name.lower())
+                      except OSError as exc:
+                          print(f"ERROR: Failed to enumerate system DLL directory {d}: {exc}", file=sys.stderr)
+                          sys.exit(1)
+              return found
+
+          sys_files_64 = list_dir_files(sys_dirs_64)
+          sys_files_32 = list_dir_files(sys_dirs_32)
+          if not sys_files_64:
+              print(
+                  f"ERROR: No system DLLs found under System32 directories ({sys_dirs_64}).",
+                  file=sys.stderr,
+              )
+              sys.exit(1)
+
+          def parse_dll_name(raw, kind, index, rel, errors):
+              if raw is None:
+                  errors.append((str(rel), f"{kind} import descriptor #{index} has dll=None"))
+                  return None
+              if isinstance(raw, bytes):
+                  if b"\x00" in raw:
+                      errors.append((str(rel), f"{kind} import descriptor #{index} contains embedded NUL: {raw!r}"))
+                      return None
+                  try:
+                      name = raw.decode("ascii")
+                  except UnicodeDecodeError as exc:
+                      errors.append((str(rel), f"{kind} import descriptor #{index} is not valid ASCII ({exc}): {raw!r}"))
+                      return None
+              elif isinstance(raw, str):
+                  name = raw
+              else:
+                  errors.append((str(rel), f"{kind} import descriptor #{index} has invalid dll type {type(raw).__name__}"))
+                  return None
+
+              normalized = name.strip().lower()
+              if not normalized:
+                  errors.append((str(rel), f"{kind} import descriptor #{index} has empty dll name"))
+                  return None
+              if INVALID_DLL_CHARS_RE.search(normalized):
+                  errors.append((str(rel), f"{kind} import descriptor #{index} has invalid dll name: {name!r}"))
+                  return None
+              return normalized
+
+          def is_known_api_set(name: str) -> bool:
+              return bool(KNOWN_API_SET_RE.match(name)) and name.startswith(KNOWN_API_SET_PREFIXES)
+
+          def search_dirs_for(pe_path: Path):
+              ordered = [pe_path.parent.resolve(), sidecar_dir]
+              if internal_dir.is_dir():
+                  ordered.append(internal_dir)
+              unique = []
+              seen_dirs = set()
+              for d in ordered:
+                  if d not in seen_dirs:
+                      seen_dirs.add(d)
+                      unique.append(d)
+              return unique
+
+          parse_errors = []
+          arch_errors = []
+          parsed_binaries = []
+          # Map only valid PE binaries (.exe/.dll/.pyd) keyed by (parent_dir, filename_lower)
+          bundled_pe_map = {}
+          all_bundled_locations = {}
+
+          print("Target Windows policy: Windows 10 (1809+) and Windows 11 x64 (PE32+ / AMD64)")
+          print("VC++ runtime policy  : vcruntime*, msvcp*, concrt*, vcomp*, mfc* MUST be bundled (System32 fallback disallowed)")
+          print(f"Pass 1: Parsing {len(pe_files)} PE binaries in {sidecar_dir}:")
+
+          for pe_path in pe_files:
+              rel = pe_path.relative_to(sidecar_dir)
+              pe = None
+              try:
+                  pe = pefile.PE(str(pe_path), fast_load=True)
+                  machine = pe.FILE_HEADER.Machine
+                  magic = pe.OPTIONAL_HEADER.Magic
+
+                  if magic == MAGIC_PE32:
+                      arch = "PE32"
+                  elif magic == MAGIC_PE32_PLUS:
+                      arch = "PE32+"
+                  else:
+                      parse_errors.append(
+                          (str(rel), f"unsupported OPTIONAL_HEADER.Magic=0x{magic:04X} (expected 0x10B or 0x20B)")
+                      )
+                      print(f"  [ERROR] {rel}: unsupported OPTIONAL_HEADER.Magic=0x{magic:04X}")
+                      continue
+
+                  if machine != EXPECTED_MACHINE or magic != EXPECTED_MAGIC:
+                      arch_errors.append(
+                          (str(rel), f"unexpected architecture Machine=0x{machine:04X}, Magic=0x{magic:04X} ({arch}); expected AMD64 (0x8664) / PE32+ (0x20B)")
+                      )
+                      print(
+                          f"  [ERROR] {rel}: unexpected architecture Machine=0x{machine:04X}, Magic=0x{magic:04X} ({arch})"
+                      )
+
+                  pe.parse_data_directories(
+                      directories=[
+                          pefile.DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_IMPORT"],
+                          pefile.DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_DELAY_IMPORT"],
+                      ]
+                  )
+
+                  entry_point = pe.OPTIONAL_HEADER.AddressOfEntryPoint
+                  is_api_set_stub = (
+                      pe_path.suffix.lower() == ".dll"
+                      and is_known_api_set(pe_path.name.lower())
+                      and entry_point == 0
+                  )
+
+                  warnings = list(pe.get_warnings() or [])
+                  suppressed_warnings = []
+                  fatal_warnings = []
+                  for w in warnings:
+                      if is_api_set_stub and w in API_SET_STUB_BENIGN_WARNINGS:
+                          suppressed_warnings.append(w)
+                      else:
+                          fatal_warnings.append(w)
+
+                  for w in suppressed_warnings:
+                      print(f"  [PE-WARN-SUPPRESSED] {rel}: allowlisted API-set stub (AddressOfEntryPoint=0x0): {w}")
+
+                  if fatal_warnings:
+                      for w in fatal_warnings:
+                          parse_errors.append((str(rel), f"pefile warning: {w}"))
+                          print(f"  [ERROR] {rel}: pefile warning: {w}")
+                      continue
+
+                  normal_imports = []
+                  for idx, entry in enumerate(getattr(pe, "DIRECTORY_ENTRY_IMPORT", [])):
+                      dll = parse_dll_name(getattr(entry, "dll", None), "normal", idx, rel, parse_errors)
+                      if dll is not None:
+                          normal_imports.append(dll)
+
+                  delay_imports = []
+                  for idx, entry in enumerate(getattr(pe, "DIRECTORY_ENTRY_DELAY_IMPORT", [])):
+                      dll = parse_dll_name(getattr(entry, "dll", None), "delay", idx, rel, parse_errors)
+                      if dll is not None:
+                          delay_imports.append(dll)
+              except Exception as exc:
+                  parse_errors.append((str(rel), f"failed to parse PE: {exc}"))
+                  print(f"  [ERROR] {rel}: failed to parse PE ({exc})")
+                  continue
+              finally:
+                  if pe is not None:
+                      pe.close()
+
+              parent_dir = pe_path.parent.resolve()
+              name_lower = pe_path.name.lower()
+              bundled_pe_map[(parent_dir, name_lower)] = {
+                  "arch": arch,
+                  "machine": machine,
+                  "rel": str(rel),
               }
-            } else {
-              Write-Host "  [MISSING] $dll"
-              $missingDlls += $dll
-            }
-          }
-          if ($missingDlls.Count -gt 0) {
-            throw "Required VC++ runtime DLL(s) missing from sidecar bundle: $($missingDlls -join ', ')"
+              all_bundled_locations.setdefault(name_lower, []).append(str(rel))
+              parsed_binaries.append((pe_path, rel, arch, normal_imports, delay_imports))
+
+          unresolved = []
+          arch_mismatches = []
+          unknown_api_sets = []
+          unbundled_vcpp = []
+
+          print(f"Pass 2: Resolving imports for {len(parsed_binaries)} parsed PE binaries:")
+          for pe_path, rel, arch, normal_imports, delay_imports in parsed_binaries:
+              sdirs = search_dirs_for(pe_path)
+              sys_pool = sys_files_64 if arch == "PE32+" else sys_files_32
+              all_imports = [(name, "normal") for name in normal_imports] + [
+                  (name, "delay") for name in delay_imports
+              ]
+              seen = {}
+
+              for dll_name, kind in all_imports:
+                  matched_meta = None
+                  for sdir in sdirs:
+                      candidate = bundled_pe_map.get((sdir, dll_name))
+                      if candidate is not None:
+                          matched_meta = candidate
+                          break
+
+                  if matched_meta is not None:
+                      if matched_meta["arch"] == arch:
+                          status = "bundled"
+                          detail = f"bundled:{matched_meta['rel']}"
+                      else:
+                          status = "arch-mismatch"
+                          detail = f"arch-mismatch:{matched_meta['rel']}({matched_meta['arch']}!={arch})"
+                          arch_mismatches.append((str(rel), dll_name, kind, arch, matched_meta["rel"], matched_meta["arch"]))
+                  elif dll_name.startswith(("api-ms-win-", "ext-ms-win-")):
+                      if is_known_api_set(dll_name):
+                          status = "api-set-known"
+                          detail = "api-set:known-win10-11"
+                      else:
+                          status = "api-set-unknown"
+                          detail = "api-set:unknown-contract"
+                          unknown_api_sets.append((str(rel), dll_name, kind, arch))
+                  elif dll_name.startswith(VCPP_RUNTIME_PREFIXES):
+                      if dll_name in sys_pool:
+                          status = "system-vcpp-unbundled"
+                          detail = "system:vcpp-unbundled-FAIL"
+                          unbundled_vcpp.append((str(rel), dll_name, kind, arch))
+                      else:
+                          status = "unresolved"
+                          detail = "unresolved:vcpp-missing"
+                          unresolved.append((str(rel), dll_name, kind, arch, "VC++ runtime DLL missing from bundle and system dirs"))
+                  elif dll_name in sys_pool:
+                      status = "system"
+                      detail = "system:os"
+                  else:
+                      status = "unresolved"
+                      unsearched = all_bundled_locations.get(dll_name)
+                      if unsearched:
+                          detail = f"unresolved:unsearched-subdir({','.join(unsearched)})"
+                          reason = f"found only outside loader search path: {', '.join(unsearched)}"
+                      else:
+                          detail = "unresolved:missing"
+                          reason = "not found in bundle search path or Windows system directories"
+                      unresolved.append((str(rel), dll_name, kind, arch, reason))
+
+                  seen[(dll_name, kind)] = detail
+
+              formatted = ", ".join(
+                  f"{dll}[{kind}:{detail}]" for (dll, kind), detail in sorted(seen.items())
+              )
+              print(f"  [PE] {rel} ({arch}, normal={len(normal_imports)}, delay={len(delay_imports)}): {formatted or '(none)'}")
+
+          # Deduplicate failure records while keeping deterministic ordering
+          unresolved = sorted(set(unresolved))
+          arch_mismatches = sorted(set(arch_mismatches))
+          unknown_api_sets = sorted(set(unknown_api_sets))
+          unbundled_vcpp = sorted(set(unbundled_vcpp))
+
+          print("=== PE Import Validation Summary ===")
+          print(f"Discovered PE binaries : {len(pe_files)}")
+          print(f"Parsed PE binaries     : {len(parsed_binaries)}")
+          print(f"Parse/header errors    : {len(parse_errors)}")
+          print(f"Architecture errors    : {len(arch_errors)}")
+          print(f"Import arch mismatches : {len(arch_mismatches)}")
+          print(f"Unknown API-set DLLs   : {len(unknown_api_sets)}")
+          print(f"Unbundled VC++ DLLs    : {len(unbundled_vcpp)}")
+          print(f"Unresolved imports     : {len(unresolved)}")
+
+          if parse_errors:
+              print("ERROR: PE parse/header/import-table errors detected:", file=sys.stderr)
+              for rel, msg in parse_errors:
+                  print(f"  {rel}: {msg}", file=sys.stderr)
+
+          if arch_errors:
+              print("ERROR: Bundled PE binaries do not match expected Windows x64 (AMD64 / PE32+) target:", file=sys.stderr)
+              for rel, msg in arch_errors:
+                  print(f"  {rel}: {msg}", file=sys.stderr)
+
+          if arch_mismatches:
+              print("ERROR: Bundled import architecture mismatch detected:", file=sys.stderr)
+              for rel, dll, kind, imp_arch, tgt_rel, tgt_arch in arch_mismatches:
+                  print(f"  {rel} ({imp_arch}) -> {dll} ({kind}) matched {tgt_rel} ({tgt_arch})", file=sys.stderr)
+
+          if unknown_api_sets:
+              print("ERROR: Unknown or extension API-set contract(s) not in Win10/11 base allowlist:", file=sys.stderr)
+              for rel, dll, kind, arch in unknown_api_sets:
+                  print(f"  {rel} ({arch}) -> {dll} ({kind})", file=sys.stderr)
+
+          if unbundled_vcpp:
+              print("ERROR: VC++/OpenMP/MFC runtime DLL(s) resolved only from runner System32/SysWOW64 (must be bundled):", file=sys.stderr)
+              for rel, dll, kind, arch in unbundled_vcpp:
+                  print(f"  {rel} ({arch}) -> {dll} ({kind})", file=sys.stderr)
+
+          if unresolved:
+              print("ERROR: Unresolved PE imported DLL(s) detected:", file=sys.stderr)
+              for rel, dll, kind, arch, reason in unresolved:
+                  print(f"  {rel} ({arch}) -> {dll} ({kind}): {reason}", file=sys.stderr)
+
+          if parse_errors or arch_errors or arch_mismatches or unknown_api_sets or unbundled_vcpp or unresolved:
+              sys.exit(1)
+
+          print("All normal and delay-load PE imports passed static validation for Windows 10 (1809+) / 11 x64.")
+          '@ | python -
+          if ($null -eq $LASTEXITCODE -or $LASTEXITCODE -ne 0) {
+            throw "Sidecar PE import verification failed with exit code $LASTEXITCODE"
           }
       - name: Build offline WebView2 NSIS installer (uses tauri.conf.json beforeBuildCommand)
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
+          $global:LASTEXITCODE = $null
           npm install --no-save @tauri-apps/cli@2
-          if ($LASTEXITCODE -ne 0) {
+          if ($null -eq $LASTEXITCODE -or $LASTEXITCODE -ne 0) {
             throw "Failed to install @tauri-apps/cli@2 (exit code $LASTEXITCODE)"
           }
           $buildLog = Join-Path $env:RUNNER_TEMP "tauri-build.log"
           $prevEap = $ErrorActionPreference
-          $ErrorActionPreference = "Continue"
-          npx tauri build --verbose --config apps/desktop/src-tauri/tauri.conf.json 2>&1 | Tee-Object -FilePath $buildLog
-          $tauriExit = $LASTEXITCODE
-          $ErrorActionPreference = $prevEap
-          if ($tauriExit -ne 0) {
+          $tauriExit = $null
+          try {
+            $global:LASTEXITCODE = $null
+            $ErrorActionPreference = "Continue"
+            npx tauri build --verbose --config apps/desktop/src-tauri/tauri.conf.json 2>&1 | Tee-Object -FilePath $buildLog
+            $tauriExit = $LASTEXITCODE
+          }
+          finally {
+            $ErrorActionPreference = $prevEap
+          }
+          if ($null -eq $tauriExit -or $tauriExit -ne 0) {
             throw "Tauri NSIS build failed with exit code $tauriExit"
           }
       - name: Verify NSIS installer artifact (size and SHA-256)
