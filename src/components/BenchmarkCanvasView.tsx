@@ -38,7 +38,7 @@ interface BenchmarkCanvasViewProps {
 
 interface BenchmarkRunReport {
   runTimestampUtc: string;
-  environmentType: 'browser_preview_non_official';
+  environmentType: 'tauri_webview2' | 'browser_preview_non_official';
   benchmarkScope: 'synthetic_canvas_rendering_only_not_dxf_import';
   entityCount: number;
   seed: number;
@@ -72,7 +72,7 @@ interface HardwareMetadata {
 
 const INITIAL_REPORT: BenchmarkRunReport = {
   runTimestampUtc: '',
-  environmentType: 'browser_preview_non_official',
+  environmentType: detectRuntimeEnvironment(),
   benchmarkScope: 'synthetic_canvas_rendering_only_not_dxf_import',
   entityCount: OFFICIAL_ENTITY_COUNT,
   seed: DEFAULT_BENCHMARK_SEED,
@@ -94,6 +94,13 @@ const INITIAL_REPORT: BenchmarkRunReport = {
   geometryBufferBytes: 0,
   rendererRssMb: null,
 };
+
+function detectRuntimeEnvironment(): BenchmarkRunReport['environmentType'] {
+  if (typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window) {
+    return 'tauri_webview2';
+  }
+  return 'browser_preview_non_official';
+}
 
 function comparisonLabel(cmp: ThresholdComparison): string {
   if (cmp === 'within_limit') return 'زیر آستانه (پیش‌نمایش)';
@@ -430,7 +437,7 @@ export function BenchmarkCanvasView({ theme }: BenchmarkCanvasViewProps) {
         }
         setReport({
           runTimestampUtc: new Date().toISOString(),
-          environmentType: 'browser_preview_non_official',
+          environmentType: detectRuntimeEnvironment(),
           benchmarkScope: 'synthetic_canvas_rendering_only_not_dxf_import',
           entityCount,
           seed: DEFAULT_BENCHMARK_SEED,
