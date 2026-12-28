@@ -36,6 +36,21 @@ interface DxfOperationSummary {
   }>;
 }
 
+interface DxfVectorTimeEstimate {
+  model: string;
+  total_classified_paths: number;
+  estimated_paths: number;
+  total_motion_seconds: number;
+  total_overhead_seconds: number;
+  total_estimated_seconds: number;
+  by_operation: Array<{
+    operation: string;
+    path_count: number;
+    total_seconds: number;
+  }>;
+  warnings: string[];
+}
+
 interface DxfAnalysisSummary {
   analysis_version: string;
   file_name: string;
@@ -52,6 +67,7 @@ interface DxfAnalysisSummary {
   by_layer: DxfLayerLengthSummary[];
   warnings: string[];
   operation_summary?: DxfOperationSummary;
+  vector_time_estimate?: DxfVectorTimeEstimate;
 }
 
 const OPERATION_LABELS: Record<string, string> = {
@@ -81,6 +97,12 @@ export function DxfAnalysisView() {
   const [report, setReport] = useState<DxfAnalysisSummary | null>(null);
   const [unitOverrideCode, setUnitOverrideCode] = useState('4');
   const [layerMapping, setLayerMapping] = useState<Record<string, string>>({});
+  const [vectorSpeeds, setVectorSpeeds] = useState<Record<string, string>>({});
+  const [passCounts, setPassCounts] = useState<Record<string, string>>({});
+  const [pierceDelays, setPierceDelays] = useState<Record<string, string>>({});
+  const [acceleration, setAcceleration] = useState('');
+  const [pathStartOverhead, setPathStartOverhead] = useState('0');
+  const [calibrationFactor, setCalibrationFactor] = useState('1');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -88,6 +110,7 @@ export function DxfAnalysisView() {
     path: string,
     overrideCode?: number,
     mapping?: Record<string, string>,
+    vectorProfile?: Record<string, unknown>,
   ) {
     setBusy(true);
     setError(null);
@@ -96,10 +119,23 @@ export function DxfAnalysisView() {
       const args: Record<string, unknown> = { filePath: path };
       if (overrideCode !== undefined) args.unitOverrideCode = overrideCode;
       if (mapping !== undefined) args.layerMapping = mapping;
+      if (vectorProfile !== undefined) args.vectorMachineProfile = vectorProfile;
       const result = await invoke<DxfAnalysisSummary>('analyze_dxf', args);
       setReport(result);
       if (result.operation_summary) {
         setLayerMapping(result.operation_summary.layer_mapping);
+        setPassCounts((current) => Object.fromEntries(
+          result.operation_summary!.by_operation.map((item) => [
+            item.operation,
+            current[item.operation] ?? '1',
+          ]),
+        ));
+        setPierceDelays((current) => Object.fromEntries(
+          result.operation_summary!.by_operation.map((item) => [
+            item.operation,
+            current[item.operation] ?? '0',
+          ]),
+        ));
       }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
@@ -119,6 +155,12 @@ export function DxfAnalysisView() {
       setFilePath(selectedPath);
       setReport(null);
       setLayerMapping({});
+      setVectorSpeeds({});
+      setPassCounts({});
+      setPierceDelays({});
+      setAcceleration('');
+      setPathStartOverhead('0');
+      setCalibrationFactor('1');
       await analyze(selectedPath);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
