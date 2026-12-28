@@ -437,3 +437,42 @@ fn rejects_invalid_profile_category_payload_and_missing_ids() {
     assert!(matches!(repo.list_profiles("device"), Err(RepoError::InvalidConfig(_))));
     repo.close().expect("close failed");
 }
+
+
+#[test]
+fn upgrades_existing_v1_database_to_v2_without_losing_bootstrap_settings() {
+    let root = TempDataRoot::new("v1-to-v2");
+    let repo = SqliteLocalRepository::open_in_data_root(root.path()).expect("initial open failed");
+    let mut expected = repo.load_bootstrap_config().expect("load config");
+    expected.preferred_calendar = "gregorian".into();
+    expected.preferred_currency = "IRR".into();
+    expected.preferred_theme = "light".into();
+    repo.save_bootstrap_config(&expected).expect("save custom config");
+    let db_path = repo.db_path().to_path_buf();
+    repo.close().expect("close failed");
+
+    // Reconstruct a valid v1 state from the freshly initialized database.
+    {
+        let raw = Connection::open(&db_path).expect("raw open failed");
+        raw.execute_batch(
+            "DROP TABLE profiles;
+             DROP INDEX IF EXISTS idx_profiles_category_name;
+             DROP INDEX IF EXISTS idx_profiles_one_default_per_category;
+             DELETE FROM schema_migrations WHERE version = 2;
+             PRAGMA user_version = 1;",
+        ).expect("reconstruct v1 schema failed");
+        raw.close().expect("raw close failed");
+    }
+
+    let upgraded = SqliteLocalRepository::open_in_data_root(root.path()).expect("v1 migration failed");
+    assert_eq!(upgraded.load_bootstrap_config().expect("load after migration"), expected);
+    let db_path = upgraded.db_path().to_path_buf();
+    upgraded.close().expect("close upgraded failed");
+    let raw = Connection::open(db_path).expect("raw reopen failed");
+    let version: i64 = raw.query_row("PRAGMA user_version", [], |row| row.get(0)).unwrap();
+    assert_eq!(version, 2);
+    let migration_name: String = raw.query_row(
+        "SELECT name FROM schema_migrations WHERE version = 2", [], |row| row.get(0)
+    ).unwrap();
+    assert_eq!(migration_name, "persistent_machine_material_profiles");
+}
