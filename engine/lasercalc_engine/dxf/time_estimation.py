@@ -123,7 +123,7 @@ def estimate_vector_job_time(
         "Simplified estimate: assumes each measured entity starts and stops independently; "
         "excludes inter-path rapid travel, controller look-ahead/cornering, raster motion, "
         "and job setup. Calibrate against real machine jobs. Per-operation calibration "
-        "factors override the global factor when supplied."
+        "multipliers are applied in addition to the global calibration factor."
     )
     total_motion = 0.0
     total_overhead = 0.0
@@ -173,10 +173,10 @@ def estimate_vector_job_time(
             acceleration,
         )
         operation_calibration = _positive_finite(
-            profile.operation_calibration_factors.get(operation, calibration),
+            profile.operation_calibration_factors.get(operation, 1.0),
             f"operation_calibration_factors[{operation!r}]",
         )
-        motion_seconds = one_pass_motion * passes * operation_calibration
+        motion_seconds = one_pass_motion * passes * calibration * operation_calibration
         overhead_seconds = (pierce_delay + path_start_overhead) * passes
         total_seconds = motion_seconds + overhead_seconds
 
