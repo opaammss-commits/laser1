@@ -767,6 +767,138 @@ export function DxfAnalysisView() {
           )}
         </>
       )}
+      <section className="space-y-5 rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
+        <div>
+          <p className="text-xs font-medium text-orange-700 dark:text-orange-400">محاسبه مستقل · Raster</p>
+          <h2 className="mt-1 text-lg font-semibold text-slate-900 dark:text-slate-100">
+            برآورد زمان حکاکی رستری
+          </h2>
+          <p className="mt-1 text-xs leading-6 text-slate-500 dark:text-slate-400">
+            ابعاد پیکسلی و DPI تصویر را وارد کن. این ابزار زمان اسکن را تخمین می‌زند؛ خود تصویر،
+            شدت پیکسل‌ها، dithering و مدولاسیون توان را تحلیل نمی‌کند.
+          </p>
+        </div>
+
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          {[
+            { label: 'عرض تصویر (px)', value: rasterWidthPixels, set: setRasterWidthPixels },
+            { label: 'ارتفاع تصویر (px)', value: rasterHeightPixels, set: setRasterHeightPixels },
+            { label: 'DPI افقی', value: rasterDpiX, set: setRasterDpiX },
+            { label: 'DPI عمودی', value: rasterDpiY, set: setRasterDpiY },
+          ].map((field) => (
+            <label key={field.label} className="space-y-1 text-xs text-slate-600 dark:text-slate-400">
+              {field.label}
+              <input
+                type="number"
+                min="1"
+                step="1"
+                value={field.value}
+                onChange={(event) => {
+                  field.set(event.target.value);
+                  setRasterEstimate(null);
+                }}
+                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+              />
+            </label>
+          ))}
+        </div>
+
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          {[
+            { label: 'سرعت اسکن (mm/s)', value: rasterScanSpeed, set: setRasterScanSpeed },
+            { label: 'سرعت حرکت سریع (mm/s)', value: rasterRapidSpeed, set: setRasterRapidSpeed },
+            { label: 'شتاب (mm/s²)', value: rasterAcceleration, set: setRasterAcceleration },
+            { label: 'Overscan (mm)', value: rasterOverscan, set: setRasterOverscan },
+            { label: 'تعداد پاس', value: rasterPassCount, set: setRasterPassCount },
+            { label: 'تأخیر هر خط (s)', value: rasterLineOverhead, set: setRasterLineOverhead },
+            { label: 'ضریب کالیبراسیون', value: rasterCalibration, set: setRasterCalibration },
+          ].map((field) => (
+            <label key={field.label} className="space-y-1 text-xs text-slate-600 dark:text-slate-400">
+              {field.label}
+              <input
+                type="number"
+                min="0"
+                step="any"
+                value={field.value}
+                onChange={(event) => {
+                  field.set(event.target.value);
+                  setRasterEstimate(null);
+                }}
+                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+              />
+            </label>
+          ))}
+          <label className="flex items-center gap-2 self-end rounded-lg border border-slate-200 px-3 py-3 text-xs text-slate-700 dark:border-slate-800 dark:text-slate-300">
+            <input
+              type="checkbox"
+              checked={rasterBidirectional}
+              onChange={(event) => {
+                setRasterBidirectional(event.target.checked);
+                setRasterEstimate(null);
+              }}
+              className="h-4 w-4 accent-orange-600"
+            />
+            اسکن دوطرفه
+          </label>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            سرعت‌ها را مطابق تنظیم واقعی کنترلر وارد کن؛ در ارسال به موتور به mm/min تبدیل می‌شوند.
+          </p>
+          <button
+            type="button"
+            disabled={rasterBusy || !canEstimateRasterTime}
+            onClick={estimateRaster}
+            className="rounded-lg bg-orange-600 px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-orange-500 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {rasterBusy ? 'در حال محاسبه…' : 'محاسبه زمان رستری'}
+          </button>
+        </div>
+
+        {rasterError && (
+          <p role="alert" className="rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300">
+            {rasterError}
+          </p>
+        )}
+
+        {rasterEstimate && (
+          <div className="space-y-3 rounded-lg border border-orange-200 bg-orange-50/70 p-4 dark:border-orange-900 dark:bg-orange-950/20">
+            <div className="flex flex-wrap items-end justify-between gap-3">
+              <div>
+                <p className="text-xs text-orange-800 dark:text-orange-300">زمان تخمینی رستری</p>
+                <p className="mt-1 text-2xl font-bold text-slate-900 dark:text-slate-100">
+                  {formatUiNumber(rasterEstimate.total_estimated_seconds)} ثانیه
+                </p>
+              </div>
+              <p className="text-xs text-slate-600 dark:text-slate-400">
+                {formatUiNumber(rasterEstimate.width_mm)} × {formatUiNumber(rasterEstimate.height_mm)} mm
+              </p>
+            </div>
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              {[
+                { label: 'تعداد خطوط اسکن', value: rasterEstimate.scan_line_count },
+                { label: 'فاصله خطوط', value: `${formatUiNumber(rasterEstimate.line_interval_mm)} mm` },
+                { label: 'حرکت اسکن', value: `${formatUiNumber(rasterEstimate.scan_motion_seconds)} s` },
+                { label: 'حرکت برگشت', value: `${formatUiNumber(rasterEstimate.return_motion_seconds)} s` },
+                { label: 'حرکت بین خطوط', value: `${formatUiNumber(rasterEstimate.line_step_seconds)} s` },
+                { label: 'سربار خطوط', value: `${formatUiNumber(rasterEstimate.overhead_seconds)} s` },
+              ].map((metric) => (
+                <div key={metric.label} className="rounded-md bg-white/70 p-3 dark:bg-slate-900/70">
+                  <p className="text-xs text-slate-500 dark:text-slate-400">{metric.label}</p>
+                  <p className="mt-1 text-sm font-semibold text-slate-800 dark:text-slate-200">
+                    {typeof metric.value === 'number' ? formatUiNumber(metric.value) : metric.value}
+                  </p>
+                </div>
+              ))}
+            </div>
+            <ul className="list-inside list-disc space-y-1 text-xs leading-5 text-amber-800 dark:text-amber-300">
+              {rasterEstimate.warnings.map((warning, index) => <li key={index}>{warning}</li>)}
+            </ul>
+          </div>
+        )}
+      </section>
+
     </div>
   );
 }
