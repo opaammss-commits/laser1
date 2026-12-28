@@ -1,7 +1,7 @@
 [project]
 name = "lasercalc-engine"
 version = "0.1.0"
-description = "LaserCalc engineering compute sidecar (geometry, raster, nesting, kinematics — NO financial math)."
+description = "LaserCalc engineering compute sidecar (geometry, raster, kinematics — NO financial math)."
 requires-python = ">=3.11"
 # Phase 0 uses Python standard library only so RPC/contract tests run anywhere.
 dependencies = []
