@@ -200,6 +200,38 @@ export function DxfAnalysisView() {
     }
   }
 
+  async function estimateRaster() {
+    setRasterBusy(true);
+    setRasterError(null);
+    try {
+      const invoke = getInvoke();
+      const result = await invoke<RasterTimeEstimateSummary>('estimate_raster_time', {
+        job: {
+          width_pixels: Number(rasterWidthPixels),
+          height_pixels: Number(rasterHeightPixels),
+          dpi_x: Number(rasterDpiX),
+          dpi_y: Number(rasterDpiY),
+        },
+        profile: {
+          scan_speed_mm_per_min: Number(rasterScanSpeed) * 60,
+          rapid_speed_mm_per_min: Number(rasterRapidSpeed) * 60,
+          acceleration_mm_per_s2: Number(rasterAcceleration),
+          overscan_mm: Number(rasterOverscan),
+          bidirectional: rasterBidirectional,
+          pass_count: Number(rasterPassCount),
+          line_start_overhead_seconds: Number(rasterLineOverhead),
+          calibration_factor: Number(rasterCalibration),
+        },
+      });
+      setRasterEstimate(result);
+    } catch (cause) {
+      setRasterError(cause instanceof Error ? cause.message : String(cause));
+      setRasterEstimate(null);
+    } finally {
+      setRasterBusy(false);
+    }
+  }
+
   const unitLabel = report?.unit.is_resolved
     ? report.unit.name ?? 'واحد مشخص'
     : 'واحد نامشخص';
