@@ -911,6 +911,20 @@ impl SidecarSupervisor {
         Ok(ping)
     }
 
+    /// Analyze a user-selected DXF path through the Python geometry sidecar.
+    /// Parsing can be substantially slower than ping, so it uses a dedicated timeout.
+    pub fn analyze_dxf(
+        &self,
+        file_path: String,
+        unit_override_code: Option<i32>,
+    ) -> Result<Value, SidecarError> {
+        let mut params = json!({ "file_path": file_path });
+        if let Some(code) = unit_override_code {
+            params["unit_override_code"] = json!(code);
+        }
+        self.call("dxf.analyze", params, Duration::from_secs(120))
+    }
+
     pub fn status(&self) -> SidecarStatus {
         let guard = self.active.lock().unwrap();
         if let Some(active) = guard.as_ref() {
