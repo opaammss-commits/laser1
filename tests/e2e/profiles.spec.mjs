@@ -28,7 +28,7 @@ describe('LaserCalc Windows WebView2 profile workflow', () => {
     await $(byTestId('profile-save')).click();
     await $('[role="status"]').waitForDisplayed();
 
-    await $('button*=تحلیل فایل DXF').click();
+    await $('//button[contains(normalize-space(.), "تحلیل فایل DXF")]').click();
     const fixturePath = path.resolve('tests/e2e/fixtures/profile-smoke.dxf');
     await browser.execute((selectedPath) => {
       const core = window.__TAURI__?.core;
@@ -40,11 +40,11 @@ describe('LaserCalc Windows WebView2 profile workflow', () => {
         : originalInvoke(command, args);
     }, fixturePath);
     await $(byTestId('choose-dxf-button')).click();
-    await $('*=profile-smoke.dxf').waitForDisplayed({ timeout: 30000 });
+    await browser.waitUntil(async () => (await $('body').getText()).includes('profile-smoke.dxf'), { timeout: 30000, timeoutMsg: 'First DXF was not loaded into the analysis view' });
     const layerOperation = await $('select[aria-label="نوع عملیات لایه CUT_RED"]');
     await layerOperation.waitForDisplayed();
     await layerOperation.selectByAttribute('value', 'cut');
-    await $('button*=اعمال نگاشت و محاسبه عملیات').click();
+    await $('//button[contains(normalize-space(.), "اعمال نگاشت و محاسبه عملیات")]').click();
 
     const machine = $(byTestId('machine-profile-select'));
     const material = $(byTestId('material-profile-select'));
