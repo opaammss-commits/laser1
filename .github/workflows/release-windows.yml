@@ -476,7 +476,7 @@ jobs:
         run: |
           $ErrorActionPreference = "Stop"
           $global:LASTEXITCODE = $null
-          npm install --no-save @tauri-apps/cli@2
+          npm install --no-save @tauri-apps/cli@2 @wdio/tauri-plugin@1.5.0
           if ($null -eq $LASTEXITCODE -or $LASTEXITCODE -ne 0) {
             throw "Failed to install @tauri-apps/cli@2 (exit code $LASTEXITCODE)"
           }
