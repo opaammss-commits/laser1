@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 
 const byTestId = (id) => `[data-testid="${id}"]`;
-let pickDxfMock;
 
 const saveProfileAndAssert = async () => {
   await $(byTestId('profile-save')).click();
@@ -23,18 +22,16 @@ const saveProfileAndAssert = async () => {
 
 const loadAndMapFixture = async (fixtureName) => {
   const fixturePath = path.resolve(`tests/e2e/fixtures/${fixtureName}`);
-  await pickDxfMock.mockResolvedValue(fixturePath);
+  await browser.execute((path) => {
+    window.__LASERCALC_E2E__ = { consumeDxfPath: () => path };
+  }, fixturePath);
   await $(byTestId('choose-dxf-button')).click();
 
   await browser.waitUntil(async () => {
-    await pickDxfMock.update();
-    const calls = pickDxfMock.mock?.calls ?? [];
     const bodyText = await $('body').getText();
-    return calls.length > 0 && (
-      bodyText.includes(fixtureName)
+    return bodyText.includes(fixtureName)
       || bodyText.includes('خطا')
-      || bodyText.includes('Error')
-    );
+      || bodyText.includes('Error');
   }, {
     timeout: 30000,
     timeoutMsg: `pick_dxf_file mock was not invoked or ${fixtureName} produced no UI result`,
@@ -54,13 +51,6 @@ const loadAndMapFixture = async (fixtureName) => {
 
 describe('LaserCalc Windows WebView2 profile workflow', () => {
   it('creates profiles, applies them, and preserves their values when another DXF is loaded', async () => {
-    // Ensure the frontend invoke interceptor is fully installed before registering mocks.
-    await browser.tauri.execute(async () => {
-      await window.wdioTauri.waitForInit();
-      return true;
-    });
-    pickDxfMock = await browser.tauri.mock('pick_dxf_file');
-
     // The app intentionally starts on the overview tab; enter profile management first.
     await $(byTestId('nav-profiles-tab')).waitForDisplayed();
     await $(byTestId('nav-profiles-tab')).click();
