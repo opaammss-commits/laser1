@@ -62,6 +62,35 @@ class DxfVectorTimeEstimationTests(unittest.TestCase):
             self.assertAlmostEqual(report.total_estimated_seconds, 3.4)
             self.assertEqual(report.by_operation[0].operation, "cut")
 
+    def test_operation_specific_calibration_overrides_global_factor(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            operations = self._operation_report(tmp)
+            report = estimate_vector_job_time(
+                operations,
+                VectorMachineProfile(
+                    operation_speeds_mm_per_min={"cut": 6000},
+                    acceleration_mm_per_s2=1000,
+                    calibration_factor=2.0,
+                    operation_calibration_factors={"cut": 1.25},
+                ),
+            )
+            # 100 mm at 100 mm/s with 1000 mm/s²: 1.1 s per pass.
+            self.assertAlmostEqual(report.total_motion_seconds, 1.375)
+            self.assertAlmostEqual(report.total_estimated_seconds, 1.375)
+
+    def test_invalid_operation_calibration_factor_is_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            operations = self._operation_report(tmp)
+            with self.assertRaisesRegex(ValueError, "operation_calibration_factors"):
+                estimate_vector_job_time(
+                    operations,
+                    VectorMachineProfile(
+                        operation_speeds_mm_per_min={"cut": 6000},
+                        acceleration_mm_per_s2=1000,
+                        operation_calibration_factors={"cut": 0.0},
+                    ),
+                )
+
     def test_short_path_uses_triangular_acceleration_profile(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             operations = self._operation_report(tmp, length=1.0)
