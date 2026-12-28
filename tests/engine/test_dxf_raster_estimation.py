@@ -102,6 +102,16 @@ class RasterTimeEstimationTests(unittest.TestCase):
                     pass_count=1.5,
                 ),
             )
+        with self.assertRaisesRegex(ValueError, "bidirectional"):
+            estimate_raster_job_time(
+                RasterJobInput(100, 10, 254, 254),
+                RasterMachineProfile(
+                    scan_speed_mm_per_min=6000,
+                    rapid_speed_mm_per_min=12000,
+                    acceleration_mm_per_s2=1000,
+                    bidirectional="yes",  # type: ignore[arg-type]
+                ),
+            )
 
 
 if __name__ == "__main__":
