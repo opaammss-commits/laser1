@@ -193,7 +193,7 @@ fn rejects_unsupported_future_schema_version_without_modifying_file() {
             err,
             RepoError::UnsupportedSchemaVersion {
                 found: 99,
-                supported: 1
+                supported: 2
             }
         ),
         "unexpected error: {err:?}"
@@ -337,7 +337,7 @@ fn schema_contains_no_floating_point_columns() {
     repo.close().expect("close failed");
 
     let conn = Connection::open(&db_path).expect("raw open failed");
-    for table in ["bootstrap_config", "schema_migrations"] {
+    for table in ["bootstrap_config", "schema_migrations", "profiles"] {
         let pragma = format!("PRAGMA table_info({table});");
         let mut stmt = conn.prepare(&pragma).expect("prepare table_info failed");
         let types: Vec<String> = stmt
@@ -355,4 +355,85 @@ fn schema_contains_no_floating_point_columns() {
             );
         }
     }
+}
+
+
+#[test]
+fn machine_and_material_profiles_are_isolated_defaulted_and_persistent() {
+    use lasercalc_desktop::repository::PersistentProfile;
+    let root = TempDataRoot::new("profiles");
+    let repo = SqliteLocalRepository::open_in_data_root(root.path()).expect("open failed");
+
+    let machine_a = PersistentProfile {
+        id: "machine-co2-main".into(),
+        category: "machine".into(),
+        name: "CO2 Workshop".into(),
+        payload: serde_json::json!({
+            "work_area_width_mm": 900,
+            "work_area_height_mm": 600,
+            "controller": "Ruida",
+            "cut_speed_mm_s": 22.5,
+            "acceleration_mm_s2": 1000,
+            "calibration_factor": 1.0
+        }),
+        is_default: true,
+    };
+    let machine_b = PersistentProfile {
+        id: "machine-co2-backup".into(),
+        category: "machine".into(),
+        name: "Backup CO2".into(),
+        payload: serde_json::json!({"work_area_width_mm": 600, "work_area_height_mm": 400}),
+        is_default: true,
+    };
+    let material = PersistentProfile {
+        id: "material-mdf-3".into(),
+        category: "material".into(),
+        name: "MDF 3 mm".into(),
+        payload: serde_json::json!({
+            "material_code": "mdf",
+            "thickness_mm": 3,
+            "operations": {"cut": {"speed_mm_s": 22, "power_percent": 53, "pass_count": 1}}
+        }),
+        is_default: true,
+    };
+
+    repo.save_profile(&machine_a).expect("save machine A");
+    repo.save_profile(&machine_b).expect("save machine B");
+    repo.save_profile(&material).expect("save material");
+    let machines = repo.list_profiles("machine").expect("list machines");
+    assert_eq!(machines.len(), 2);
+    assert!(!machines.iter().find(|p| p.id == machine_a.id).unwrap().is_default);
+    assert!(machines.iter().find(|p| p.id == machine_b.id).unwrap().is_default);
+    let materials = repo.list_profiles("material").expect("list materials");
+    assert_eq!(materials.len(), 1);
+    assert!(materials[0].is_default);
+
+    let db_path = repo.db_path().to_path_buf();
+    repo.close().expect("close failed");
+    let reopened = SqliteLocalRepository::open_at_path(&db_path, root.path()).expect("reopen failed");
+    assert_eq!(reopened.list_profiles("machine").unwrap().len(), 2);
+    assert_eq!(reopened.list_profiles("material").unwrap()[0].payload["thickness_mm"], 3);
+    reopened.delete_profile("material", "material-mdf-3").expect("delete material");
+    assert!(reopened.list_profiles("material").unwrap().is_empty());
+    reopened.close().expect("close reopened");
+}
+
+#[test]
+fn rejects_invalid_profile_category_payload_and_missing_ids() {
+    use lasercalc_desktop::repository::PersistentProfile;
+    let root = TempDataRoot::new("invalid-profile");
+    let repo = SqliteLocalRepository::open_in_data_root(root.path()).expect("open failed");
+    let bad_category = PersistentProfile {
+        id: "x".into(), category: "device".into(), name: "Bad".into(),
+        payload: serde_json::json!({}), is_default: false,
+    };
+    assert!(matches!(repo.save_profile(&bad_category), Err(RepoError::InvalidConfig(_))));
+    let bad_payload = PersistentProfile {
+        id: "x".into(), category: "machine".into(), name: "Bad".into(),
+        payload: serde_json::json!([]), is_default: false,
+    };
+    assert!(matches!(repo.save_profile(&bad_payload), Err(RepoError::InvalidConfig(_))));
+    assert!(matches!(repo.delete_profile("machine", "missing"), Err(RepoError::InvalidConfig(_))));
+    assert!(matches!(repo.list_profiles("device"), Err(RepoError::InvalidConfig(_))));
+    repo.close().expect("close failed");
 }
