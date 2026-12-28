@@ -38,6 +38,29 @@ jobs:
         shell: pwsh
         run: |
           npm install --no-save --package-lock=false @tauri-apps/cli@2 @wdio/cli@^9 @wdio/local-runner@^9 @wdio/mocha-framework@^9 @wdio/spec-reporter@^9 @wdio/globals@^9 @wdio/tauri-service@^2
+      # Debug Tauri builds load build.devUrl (localhost:3000), not frontendDist.
+      # Keep Vite running while WebDriver launches the app.
+      - name: Start Vite dev server for the Tauri debug build
+        shell: pwsh
+        run: |
+          $server = Start-Process -FilePath "cmd.exe" -ArgumentList @("/c", "npm run dev -- --host 127.0.0.1 > vite-e2e.log 2>&1") -PassThru -WindowStyle Hidden
+          $ready = $false
+          for ($attempt = 0; $attempt -lt 30; $attempt++) {
+            if ($server.HasExited) {
+              Get-Content vite-e2e.log -ErrorAction SilentlyContinue
+              throw "Vite dev server exited before becoming ready."
+            }
+            try {
+              $response = Invoke-WebRequest -Uri "http://127.0.0.1:3000" -UseBasicParsing -TimeoutSec 2
+              if ($response.StatusCode -eq 200) { $ready = $true; break }
+            } catch {}
+            Start-Sleep -Seconds 1
+          }
+          if (-not $ready) {
+            Get-Content vite-e2e.log -ErrorAction SilentlyContinue
+            throw "Vite dev server did not become ready on port 3000."
+          }
+          Write-Host "Vite dev server is ready (PID $($server.Id))."
       - name: Build LaserCalc desktop app for WebView2 automation
         run: cargo build --manifest-path apps/desktop/src-tauri/Cargo.toml
       - name: Generate DXF fixture for WebView2 file-import flow
