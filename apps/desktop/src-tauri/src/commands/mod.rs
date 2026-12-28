@@ -56,6 +56,29 @@ pub async fn ping_sidecar(
 }
 
 #[tauri::command]
+pub async fn pick_dxf_file(app: tauri::AppHandle) -> Result<Option<String>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        use tauri_plugin_dialog::DialogExt;
+
+        let selected = app
+            .dialog()
+            .file()
+            .add_filter("DXF", &["dxf"])
+            .blocking_pick_file();
+
+        let Some(selected) = selected else {
+            return Ok(None);
+        };
+        let path = selected
+            .into_path()
+            .map_err(|error| format!("Could not resolve selected DXF path: {error}"))?;
+        Ok(Some(path.to_string_lossy().into_owned()))
+    })
+    .await
+    .map_err(|error| format!("DXF file picker task failed: {error}"))?
+}
+
+#[tauri::command]
 pub async fn analyze_dxf(
     supervisor: State<'_, Arc<SidecarSupervisor>>,
     file_path: String,
