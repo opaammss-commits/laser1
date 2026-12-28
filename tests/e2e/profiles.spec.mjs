@@ -79,16 +79,21 @@ describe('LaserCalc Windows WebView2 profile workflow', () => {
 
     const machine = $(byTestId('machine-profile-select'));
     const material = $(byTestId('material-profile-select'));
-    const findOption = async (select, name) => {
-      const options = await select.$$('option');
-      const rows = await Promise.all(options.map(async (option) => ({
-        value: await option.getAttribute('value'),
-        text: await option.getText(),
-      })));
+    const findOption = async (testId, name) => {
+      // Read native <option> data in one browser-side operation. WDIO's
+      // element collection is not a plain JS array in this Tauri driver.
+      const rows = await browser.execute((id) => {
+        const selectElement = document.querySelector(`[data-testid="${id}"]`);
+        if (!(selectElement instanceof HTMLSelectElement)) return [];
+        return Array.from(selectElement.options, (option) => ({
+          value: option.value,
+          text: option.textContent ?? '',
+        }));
+      }, testId);
       return rows.find((row) => row.text.includes(name));
     };
-    const machineOption = await findOption(machine, 'E2E CO2 Machine');
-    const materialOption = await findOption(material, 'E2E MDF 3mm');
+    const machineOption = await findOption('machine-profile-select', 'E2E CO2 Machine');
+    const materialOption = await findOption('material-profile-select', 'E2E MDF 3mm');
     assert.ok(machineOption?.value, 'machine profile should be loaded from SQLite');
     assert.ok(materialOption?.value, 'material profile should be loaded from SQLite');
 
