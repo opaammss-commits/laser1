@@ -26,6 +26,7 @@ class VectorMachineProfile:
     pass_counts: Mapping[str, int] = field(default_factory=dict)
     path_start_overhead_seconds: float = 0.0
     calibration_factor: float = 1.0
+    operation_calibration_factors: Mapping[str, float] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -121,7 +122,8 @@ def estimate_vector_job_time(
     warnings.add(
         "Simplified estimate: assumes each measured entity starts and stops independently; "
         "excludes inter-path rapid travel, controller look-ahead/cornering, raster motion, "
-        "and job setup. Calibrate against real machine jobs."
+        "and job setup. Calibrate against real machine jobs. Per-operation calibration "
+        "factors override the global factor when supplied."
     )
     total_motion = 0.0
     total_overhead = 0.0
@@ -170,7 +172,11 @@ def estimate_vector_job_time(
             speed_mm_per_second,
             acceleration,
         )
-        motion_seconds = one_pass_motion * passes * calibration
+        operation_calibration = _positive_finite(
+            profile.operation_calibration_factors.get(operation, calibration),
+            f"operation_calibration_factors[{operation!r}]",
+        )
+        motion_seconds = one_pass_motion * passes * operation_calibration
         overhead_seconds = (pierce_delay + path_start_overhead) * passes
         total_seconds = motion_seconds + overhead_seconds
 
