@@ -9,6 +9,8 @@ import uuid
 from typing import Any, BinaryIO
 
 from lasercalc_engine import PROTOCOL_VERSION, __version__
+from lasercalc_engine.dxf.measure import measure_modelspace_paths
+from lasercalc_engine.dxf.metadata import DxfImportError
 from lasercalc_engine.rpc.framing import FrameError, read_frame, write_frame
 from lasercalc_engine.rpc.jobs import JobRegistry
 
@@ -25,6 +27,7 @@ CAPABILITIES = [
     "engine.ping",
     "job.demo",
     "job.cancel",
+    "dxf.analyze",
 ]
 
 
@@ -83,6 +86,8 @@ class RpcServer:
                 self._send_result(req_id, result)
             elif method == "job.demo":
                 self._start_demo_job(req_id, params)
+            elif method == "dxf.analyze":
+                self._analyze_dxf(req_id, params)
             elif method == "job.cancel":
                 job_id = params.get("job_id")
                 if not isinstance(job_id, str) or not job_id:
@@ -98,6 +103,39 @@ class RpcServer:
         except Exception as exc:  # pragma: no cover - defensive boundary
             logger.exception("Unhandled RPC error for method %s", method)
             self._send_error(req_id, ERR_INTERNAL, str(exc))
+
+    def _analyze_dxf(self, req_id: Any, params: dict[str, Any]) -> None:
+        file_path = params.get("file_path")
+        if not isinstance(file_path, str) or not file_path.strip():
+            self._send_error(req_id, ERR_INVALID_PARAMS, "file_path string is required")
+            return
+
+        unit_override_code = params.get("unit_override_code")
+        if unit_override_code is not None and (
+            isinstance(unit_override_code, bool) or not isinstance(unit_override_code, int)
+        ):
+            self._send_error(
+                req_id,
+                ERR_INVALID_PARAMS,
+                "unit_override_code must be an integer when provided",
+            )
+            return
+
+        try:
+            report = measure_modelspace_paths(
+                file_path,
+                unit_override_code=unit_override_code,
+            )
+        except (DxfImportError, ValueError) as exc:
+            self._send_error(req_id, ERR_INVALID_PARAMS, str(exc))
+            return
+
+        result = report.to_dict()
+        # Per-entity records can exceed the 16 MiB RPC frame limit. The UI receives
+        # compact document/layer/type/path summaries; detailed records stay in-engine.
+        result.pop("measurements", None)
+        result["analysis_version"] = "dxf-analysis-v1"
+        self._send_result(req_id, result)
 
     def _start_demo_job(self, req_id: Any, params: dict[str, Any]) -> None:
         steps = params.get("steps", 5)
