@@ -193,35 +193,15 @@ export function DxfAnalysisView() {
 
   function applyMachineProfile(profile: PersistentProfile) {
     const payload = profile.payload;
-    if (typeof payload.acceleration_mm_per_s2 === 'number') setAcceleration(String(payload.acceleration_mm_per_s2));
-    if (typeof payload.path_start_overhead_seconds === 'number') setPathStartOverhead(String(payload.path_start_overhead_seconds));
-    if (typeof payload.calibration_factor === 'number') setCalibrationFactor(String(payload.calibration_factor));
-    if (payload.operation_speeds_mm_s && typeof payload.operation_speeds_mm_s === 'object') {
-      setVectorSpeeds(Object.fromEntries(Object.entries(payload.operation_speeds_mm_s as Record<string, unknown>)
-        .filter(([, value]) => typeof value === 'number' && Number.isFinite(value))
-        .map(([key, value]) => [key, String(value)])));
-    }
-    if (payload.pass_counts && typeof payload.pass_counts === 'object') {
-      setPassCounts((current) => ({ ...current, ...Object.fromEntries(
-        Object.entries(payload.pass_counts as Record<string, unknown>)
-          .filter(([, value]) => Number.isInteger(value) && Number(value) > 0)
-          .map(([key, value]) => [key, String(value)]),
-      ) }));
-    }
-    if (payload.pierce_delay_seconds && typeof payload.pierce_delay_seconds === 'object') {
-      setPierceDelays((current) => ({ ...current, ...Object.fromEntries(
-        Object.entries(payload.pierce_delay_seconds as Record<string, unknown>)
-          .filter(([, value]) => typeof value === 'number' && Number.isFinite(value) && value >= 0)
-          .map(([key, value]) => [key, String(value)]),
-      ) }));
-    }
+    if (typeof payload.acceleration_mm_per_s2 === 'number' && payload.acceleration_mm_per_s2 > 0) setAcceleration(String(payload.acceleration_mm_per_s2));
+    if (typeof payload.path_start_overhead_seconds === 'number' && payload.path_start_overhead_seconds >= 0) setPathStartOverhead(String(payload.path_start_overhead_seconds));
+    if (typeof payload.calibration_factor === 'number' && payload.calibration_factor > 0) setCalibrationFactor(String(payload.calibration_factor));
     if (payload.operation_calibration_factors && typeof payload.operation_calibration_factors === 'object') {
       setOperationCalibration(Object.fromEntries(Object.entries(payload.operation_calibration_factors as Record<string, unknown>)
         .filter(([, value]) => typeof value === 'number' && Number.isFinite(value) && value > 0)
         .map(([key, value]) => [key, String(value)])));
     }
   }
-
   function applyMaterialProfile(profile: PersistentProfile) {
     const payload = profile.payload;
     if (payload.operation_speeds_mm_s && typeof payload.operation_speeds_mm_s === 'object') {
