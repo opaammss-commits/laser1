@@ -51,6 +51,22 @@ interface DxfVectorTimeEstimate {
   warnings: string[];
 }
 
+interface RasterTimeEstimateSummary {
+  model: string;
+  width_mm: number;
+  height_mm: number;
+  line_interval_mm: number;
+  scan_line_count: number;
+  scan_distance_mm: number;
+  return_distance_mm: number;
+  scan_motion_seconds: number;
+  return_motion_seconds: number;
+  line_step_seconds: number;
+  overhead_seconds: number;
+  total_estimated_seconds: number;
+  warnings: string[];
+}
+
 interface DxfAnalysisSummary {
   analysis_version: string;
   file_name: string;
@@ -103,6 +119,21 @@ export function DxfAnalysisView() {
   const [acceleration, setAcceleration] = useState('');
   const [pathStartOverhead, setPathStartOverhead] = useState('0');
   const [calibrationFactor, setCalibrationFactor] = useState('1');
+  const [rasterWidthPixels, setRasterWidthPixels] = useState('');
+  const [rasterHeightPixels, setRasterHeightPixels] = useState('');
+  const [rasterDpiX, setRasterDpiX] = useState('');
+  const [rasterDpiY, setRasterDpiY] = useState('');
+  const [rasterScanSpeed, setRasterScanSpeed] = useState('');
+  const [rasterRapidSpeed, setRasterRapidSpeed] = useState('');
+  const [rasterAcceleration, setRasterAcceleration] = useState('');
+  const [rasterOverscan, setRasterOverscan] = useState('0');
+  const [rasterBidirectional, setRasterBidirectional] = useState(true);
+  const [rasterPassCount, setRasterPassCount] = useState('1');
+  const [rasterLineOverhead, setRasterLineOverhead] = useState('0');
+  const [rasterCalibration, setRasterCalibration] = useState('1');
+  const [rasterEstimate, setRasterEstimate] = useState<RasterTimeEstimateSummary | null>(null);
+  const [rasterBusy, setRasterBusy] = useState(false);
+  const [rasterError, setRasterError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -173,6 +204,30 @@ export function DxfAnalysisView() {
     ? report.unit.name ?? 'واحد مشخص'
     : 'واحد نامشخص';
   const mappedOperations = report?.operation_summary?.by_operation ?? [];
+  const canEstimateRasterTime = Boolean(
+    Number.isInteger(Number(rasterWidthPixels))
+    && Number(rasterWidthPixels) > 0
+    && Number.isInteger(Number(rasterHeightPixels))
+    && Number(rasterHeightPixels) > 0
+    && Number.isFinite(Number(rasterDpiX))
+    && Number(rasterDpiX) > 0
+    && Number.isFinite(Number(rasterDpiY))
+    && Number(rasterDpiY) > 0
+    && Number.isFinite(Number(rasterScanSpeed))
+    && Number(rasterScanSpeed) > 0
+    && Number.isFinite(Number(rasterRapidSpeed))
+    && Number(rasterRapidSpeed) > 0
+    && Number.isFinite(Number(rasterAcceleration))
+    && Number(rasterAcceleration) > 0
+    && Number.isFinite(Number(rasterOverscan))
+    && Number(rasterOverscan) >= 0
+    && Number.isInteger(Number(rasterPassCount))
+    && Number(rasterPassCount) > 0
+    && Number.isFinite(Number(rasterLineOverhead))
+    && Number(rasterLineOverhead) >= 0
+    && Number.isFinite(Number(rasterCalibration))
+    && Number(rasterCalibration) > 0
+  );
   const canEstimateVectorTime = Boolean(
     filePath
     && report?.unit.is_resolved
