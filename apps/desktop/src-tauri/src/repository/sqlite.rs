@@ -245,12 +245,18 @@ impl AppRepository for SqliteLocalRepository {
             tx.execute("UPDATE profiles SET is_default = 0, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE category = ?1 AND is_default = 1", [profile.category.as_str()])
                 .map_err(|e| map_sqlite_error(&self.db_path, e))?;
         }
-        tx.execute(
+        let affected = tx.execute(
             "INSERT INTO profiles (id, category, name, payload_json, is_default, created_at, updated_at)
              VALUES (?1, ?2, ?3, ?4, ?5, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
-             ON CONFLICT(id) DO UPDATE SET category=excluded.category, name=excluded.name, payload_json=excluded.payload_json, is_default=excluded.is_default, updated_at=excluded.updated_at",
+             ON CONFLICT(id) DO UPDATE SET name=excluded.name, payload_json=excluded.payload_json, is_default=excluded.is_default, updated_at=excluded.updated_at
+             WHERE profiles.category = excluded.category",
             params![profile.id, profile.category, profile.name.trim(), payload, if profile.is_default { 1i64 } else { 0i64 }],
         ).map_err(|e| map_sqlite_error(&self.db_path, e))?;
+        if affected != 1 {
+            return Err(RepoError::InvalidConfig(
+                "Profile id already belongs to a different category".into(),
+            ));
+        }
         tx.commit().map_err(|e| map_sqlite_error(&self.db_path, e))
     }
 
