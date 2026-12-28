@@ -42,8 +42,17 @@ fn log_shutdown_error(message: &str) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let app = tauri::Builder::default()
-        .plugin(tauri_plugin_dialog::init())
+    let mut builder = tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init());
+
+    // WebDriver's arbitrary-JavaScript bridge is available only in debug/test builds.
+    // Release builds do not register this plugin.
+    #[cfg(debug_assertions)]
+    {
+        builder = builder.plugin(tauri_plugin_wdio::init());
+    }
+
+    let app = builder
         .setup(|app| {
             // Fail startup explicitly on corrupt/inaccessible storage rather than silently
             // replacing user data with defaults.
