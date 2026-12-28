@@ -51,7 +51,20 @@ class DxfEntityInventoryTests(unittest.TestCase):
             )
             self.assertEqual(inventory.records[0].handle, line.dxf.handle)
             self.assertEqual(inventory.records[0].source_index, 0)
+            self.assertEqual(inventory.records[0].coordinate_system, "WCS")
+            self.assertEqual(
+                inventory.records[0].geometry["start"],
+                (0.0, 0.0, 0.0),
+            )
+            self.assertEqual(
+                inventory.records[1].geometry["radius"],
+                5.0,
+            )
             self.assertEqual(inventory.records[2].entity_type, "INSERT")
+            self.assertEqual(
+                inventory.records[2].geometry["block_name"],
+                "PART",
+            )
             self.assertTrue(inventory.warnings)
             # The block's child LINE is not double-counted in this stage.
 
