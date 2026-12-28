@@ -43,6 +43,7 @@ fn log_shutdown_error(message: &str) {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let app = tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             // Fail startup explicitly on corrupt/inaccessible storage rather than silently
             // replacing user data with defaults.
