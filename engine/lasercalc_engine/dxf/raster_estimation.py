@@ -105,6 +105,8 @@ def estimate_raster_job_time(
         profile.acceleration_mm_per_s2,
         "acceleration_mm_per_s2",
     )
+    if not isinstance(profile.bidirectional, bool):
+        raise ValueError("bidirectional must be a boolean")
     overscan = _nonnegative(profile.overscan_mm, "overscan_mm")
     line_overhead = _nonnegative(
         profile.line_start_overhead_seconds,
