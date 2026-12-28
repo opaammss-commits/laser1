@@ -67,16 +67,17 @@ jobs:
         run: python tests/e2e/create_fixture.py
       - name: Run interactive Windows WebView2 end-to-end tests
         shell: pwsh
-        run: npx wdio run wdio.conf.mjs
+        run: |
+          New-Item -ItemType Directory -Force -Path test-results | Out-Null
+          npx wdio run wdio.conf.mjs 2>&1 | Tee-Object -FilePath test-results/webview2-e2e.log
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Upload WebView2 end-to-end logs
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: lasercalc-webview2-e2e-logs
-          path: |
-            logs/
-            test-results/
-          if-no-files-found: ignore
+          path: test-results/webview2-e2e.log
+          if-no-files-found: error
           retention-days: 14
   contracts-frontend-python:
     runs-on: ubuntu-latest
