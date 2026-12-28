@@ -12,6 +12,10 @@ from typing import Any, BinaryIO
 from lasercalc_engine import PROTOCOL_VERSION, __version__
 from lasercalc_engine.dxf.measure import measure_modelspace_paths
 from lasercalc_engine.dxf.operations import classify_layer_operations
+from lasercalc_engine.dxf.time_estimation import (
+    VectorMachineProfile,
+    estimate_vector_job_time,
+)
 from lasercalc_engine.dxf.metadata import DxfImportError
 from lasercalc_engine.rpc.framing import FrameError, read_frame, write_frame
 from lasercalc_engine.rpc.jobs import JobRegistry
@@ -124,6 +128,7 @@ class RpcServer:
             return
 
         layer_mapping = params.get("layer_mapping")
+        vector_profile = params.get("vector_machine_profile")
         if layer_mapping is not None and (
             not isinstance(layer_mapping, dict)
             or any(
@@ -138,6 +143,56 @@ class RpcServer:
             )
             return
 
+        if vector_profile is not None and layer_mapping is None:
+            self._send_error(
+                req_id,
+                ERR_INVALID_PARAMS,
+                "vector_machine_profile requires an explicit layer_mapping",
+            )
+            return
+        if vector_profile is not None:
+            if not isinstance(vector_profile, dict):
+                self._send_error(
+                    req_id,
+                    ERR_INVALID_PARAMS,
+                    "vector_machine_profile must be an object",
+                )
+                return
+            allowed_profile_keys = {
+                "operation_speeds_mm_per_min",
+                "acceleration_mm_per_s2",
+                "pierce_delay_seconds",
+                "pass_counts",
+                "path_start_overhead_seconds",
+                "calibration_factor",
+            }
+            if set(vector_profile) - allowed_profile_keys:
+                self._send_error(
+                    req_id,
+                    ERR_INVALID_PARAMS,
+                    "vector_machine_profile contains unsupported fields",
+                )
+                return
+            speeds = vector_profile.get("operation_speeds_mm_per_min")
+            acceleration = vector_profile.get("acceleration_mm_per_s2")
+            if (
+                not isinstance(speeds, dict)
+                or any(
+                    not isinstance(key, str)
+                    or isinstance(value, bool)
+                    or not isinstance(value, (int, float))
+                    for key, value in speeds.items()
+                )
+                or isinstance(acceleration, bool)
+                or not isinstance(acceleration, (int, float))
+            ):
+                self._send_error(
+                    req_id,
+                    ERR_INVALID_PARAMS,
+                    "vector_machine_profile requires numeric operation speeds and acceleration",
+                )
+                return
+
         try:
             report = measure_modelspace_paths(
                 file_path,
@@ -149,7 +204,15 @@ class RpcServer:
                 if layer_mapping is not None
                 else None
             )
-        except (DxfImportError, ValueError) as exc:
+            time_report = (
+                estimate_vector_job_time(
+                    operation_report,
+                    VectorMachineProfile(**vector_profile),
+                )
+                if vector_profile is not None and operation_report is not None
+                else None
+            )
+        except (DxfImportError, TypeError, ValueError) as exc:
             self._send_error(req_id, ERR_INVALID_PARAMS, str(exc))
             return
 
@@ -179,6 +242,17 @@ class RpcServer:
                 "assigned_layers": list(operation_report.assigned_layers),
                 "unassigned_layers": list(operation_report.unassigned_layers),
                 "by_operation": [asdict(item) for item in operation_report.by_operation],
+            }
+        if time_report is not None:
+            result["vector_time_estimate"] = {
+                "model": time_report.model,
+                "total_classified_paths": time_report.total_classified_paths,
+                "estimated_paths": time_report.estimated_paths,
+                "total_motion_seconds": time_report.total_motion_seconds,
+                "total_overhead_seconds": time_report.total_overhead_seconds,
+                "total_estimated_seconds": time_report.total_estimated_seconds,
+                "by_operation": [asdict(item) for item in time_report.by_operation],
+                "warnings": list(time_report.warnings),
             }
         self._send_result(req_id, result)
 
