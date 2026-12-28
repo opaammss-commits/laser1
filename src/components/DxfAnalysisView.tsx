@@ -1,0 +1,283 @@
+import { useState } from 'react';
+import { AlertTriangle, CheckCircle2, FileCode2, FolderOpen, RefreshCw } from 'lucide-react';
+import { formatUiNumber } from '../lib/formatters';
+
+interface DxfUnitSummary {
+  code: number;
+  name: string | null;
+  millimeters_per_unit: number | null;
+  is_resolved: boolean;
+}
+
+interface DxfLayerSummary {
+  name: string;
+  color: number;
+  is_off: boolean;
+  is_frozen: boolean;
+  is_locked: boolean;
+}
+
+interface DxfLayerLengthSummary {
+  layer: string;
+  path_count: number;
+  total_length_drawing_units: number;
+  total_length_mm: number | null;
+}
+
+interface DxfAnalysisSummary {
+  analysis_version: string;
+  file_name: string;
+  dxf_version: string;
+  unit: DxfUnitSummary;
+  layers: DxfLayerSummary[];
+  entity_count: number;
+  source_entity_type_counts: Record<string, number>;
+  expanded_entity_count: number;
+  expanded_entity_type_counts: Record<string, number>;
+  measured_path_count: number;
+  total_length_drawing_units: number;
+  total_length_mm: number | null;
+  by_layer: DxfLayerLengthSummary[];
+  warnings: string[];
+}
+
+const UNIT_OPTIONS = [
+  { code: '4', label: 'میلی‌متر (mm)' },
+  { code: '5', label: 'سانتی‌متر (cm)' },
+  { code: '6', label: 'متر (m)' },
+  { code: '1', label: 'اینچ (in)' },
+];
+
+function getInvoke() {
+  const invoke = window.__TAURI__?.core?.invoke;
+  if (!invoke) {
+    throw new Error('ارتباط با محیط دسکتاپ Tauri در دسترس نیست.');
+  }
+  return invoke;
+}
+
+export function DxfAnalysisView() {
+  const [filePath, setFilePath] = useState<string | null>(null);
+  const [report, setReport] = useState<DxfAnalysisSummary | null>(null);
+  const [unitOverrideCode, setUnitOverrideCode] = useState('4');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function analyze(path: string, overrideCode?: number) {
+    setBusy(true);
+    setError(null);
+    try {
+      const invoke = getInvoke();
+      const args: Record<string, unknown> = { filePath: path };
+      if (overrideCode !== undefined) args.unitOverrideCode = overrideCode;
+      const result = await invoke<DxfAnalysisSummary>('analyze_dxf', args);
+      setReport(result);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+      setReport(null);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function chooseFile() {
+    setBusy(true);
+    setError(null);
+    try {
+      const invoke = getInvoke();
+      const selectedPath = await invoke<string | null>('pick_dxf_file');
+      if (!selectedPath) return;
+      setFilePath(selectedPath);
+      setReport(null);
+      await analyze(selectedPath);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const unitLabel = report?.unit.is_resolved
+    ? report.unit.name ?? 'واحد مشخص'
+    : 'واحد نامشخص';
+
+  return (
+    <div className="space-y-6" dir="rtl">
+      <section className="space-y-2">
+        <p className="text-xs font-medium text-orange-700 dark:text-orange-400">
+          موتور تحلیل هندسی · DXF
+        </p>
+        <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
+          تحلیل فایل برش و حکاکی
+        </h1>
+        <p className="max-w-3xl text-sm leading-7 text-slate-600 dark:text-slate-400">
+          فایل DXF آماده‌شده در نرم‌افزار طراحی را وارد کن. مختصات و چیدمان اصلی دست‌نخورده
+          می‌مانند؛ این بخش فقط هندسه، لایه‌ها و طول مسیرها را تحلیل می‌کند.
+        </p>
+      </section>
+
+      <section className="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex min-w-0 items-center gap-3">
+            <div className="rounded-lg bg-orange-600/10 p-3 text-orange-700 dark:text-orange-400">
+              <FileCode2 className="h-5 w-5" aria-hidden="true" />
+            </div>
+            <div className="min-w-0">
+              <h2 className="font-semibold text-slate-900 dark:text-slate-100">فایل ورودی</h2>
+              <p className="mt-1 truncate text-xs text-slate-500 dark:text-slate-400" title={filePath ?? undefined}>
+                {filePath ?? 'هنوز فایلی انتخاب نشده است'}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={chooseFile}
+            disabled={busy}
+            className="inline-flex shrink-0 items-center justify-center gap-2 rounded-lg bg-orange-600 px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-orange-500 disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            <FolderOpen className="h-4 w-4" aria-hidden="true" />
+            {busy ? 'در حال پردازش…' : 'انتخاب فایل DXF'}
+          </button>
+        </div>
+      </section>
+
+      {error && (
+        <div role="alert" className="flex items-start gap-3 rounded-xl border border-red-300 bg-red-50 p-4 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+          <span>{error}</span>
+        </div>
+      )}
+
+      {busy && (
+        <div className="flex items-center gap-3 rounded-xl border border-slate-200 bg-white p-5 text-sm text-slate-600 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300">
+          <RefreshCw className="h-4 w-4 animate-spin" aria-hidden="true" />
+          فایل در حال خواندن و محاسبه مسیرهاست…
+        </div>
+      )}
+
+      {report && !busy && (
+        <>
+          <section className="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <div className="flex items-center gap-2">
+                  <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+                  <h2 className="font-semibold text-slate-900 dark:text-slate-100">{report.file_name}</h2>
+                </div>
+                <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                  DXF {report.dxf_version} · {report.layers.length} لایه · {unitLabel}
+                </p>
+              </div>
+              <span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-medium text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-400">
+                تحلیل انجام شد
+              </span>
+            </div>
+
+            {!report.unit.is_resolved && (
+              <div className="mt-5 rounded-lg border border-amber-300 bg-amber-50 p-4 dark:border-amber-900 dark:bg-amber-950/30">
+                <div className="flex items-start gap-2 text-sm text-amber-900 dark:text-amber-200">
+                  <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                  <p>
+                    واحد فایل مشخص نیست. طول‌ها فعلاً بر اساس واحد خام نقشه هستند؛ برای تبدیل صحیح
+                    به میلی‌متر، واحد واقعی فایل را تعیین کن.
+                  </p>
+                </div>
+                <div className="mt-3 flex flex-wrap items-center gap-3">
+                  <select
+                    value={unitOverrideCode}
+                    onChange={(event) => setUnitOverrideCode(event.target.value)}
+                    className="rounded-lg border border-amber-400 bg-white px-3 py-2 text-sm text-slate-900 dark:border-amber-800 dark:bg-slate-900 dark:text-slate-100"
+                  >
+                    {UNIT_OPTIONS.map((option) => (
+                      <option key={option.code} value={option.code}>{option.label}</option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    disabled={busy || !filePath}
+                    onClick={() => filePath && analyze(filePath, Number(unitOverrideCode))}
+                    className="rounded-lg bg-amber-700 px-4 py-2 text-sm font-medium text-white hover:bg-amber-600 disabled:opacity-60"
+                  >
+                    اعمال واحد و محاسبه مجدد
+                  </button>
+                </div>
+              </div>
+            )}
+          </section>
+
+          <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            {[
+              { label: 'موجودیت‌های اصلی', value: report.entity_count },
+              { label: 'موجودیت پس از بازکردن Blockها', value: report.expanded_entity_count },
+              { label: 'مسیرهای اندازه‌گیری‌شده', value: report.measured_path_count },
+              {
+                label: 'مجموع طول مسیر',
+                value: report.total_length_mm === null
+                  ? `${formatUiNumber(report.total_length_drawing_units)} واحد نقشه`
+                  : `${formatUiNumber(report.total_length_mm)} mm`,
+              },
+            ].map((metric) => (
+              <div key={metric.label} className="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
+                <p className="text-xs text-slate-500 dark:text-slate-400">{metric.label}</p>
+                <p className="mt-2 text-xl font-semibold text-slate-900 dark:text-slate-100">
+                  {typeof metric.value === 'number' ? formatUiNumber(metric.value) : metric.value}
+                </p>
+              </div>
+            ))}
+          </section>
+
+          <section className="overflow-hidden rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
+            <div className="border-b border-slate-200 px-5 py-4 dark:border-slate-800">
+              <h2 className="font-semibold text-slate-900 dark:text-slate-100">طول مسیر به تفکیک لایه</h2>
+              <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                هنوز هیچ نوع عملیات از روی نام یا رنگ لایه حدس زده نشده است.
+              </p>
+            </div>
+            {report.by_layer.length === 0 ? (
+              <p className="p-5 text-sm text-slate-500 dark:text-slate-400">
+                مسیر برداری قابل اندازه‌گیری در Modelspace پیدا نشد.
+              </p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-start text-sm">
+                  <thead className="bg-slate-50 text-xs text-slate-500 dark:bg-slate-950/60 dark:text-slate-400">
+                    <tr>
+                      <th className="px-5 py-3 text-start font-medium">لایه</th>
+                      <th className="px-5 py-3 text-start font-medium">تعداد مسیر</th>
+                      <th className="px-5 py-3 text-start font-medium">مجموع طول</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+                    {report.by_layer.map((layer) => (
+                      <tr key={layer.layer}>
+                        <td className="px-5 py-3 font-eng text-xs text-slate-700 dark:text-slate-300">{layer.layer}</td>
+                        <td className="px-5 py-3 text-slate-700 dark:text-slate-300">{formatUiNumber(layer.path_count)}</td>
+                        <td className="px-5 py-3 font-eng text-xs text-slate-700 dark:text-slate-300">
+                          {layer.total_length_mm === null
+                            ? `${formatUiNumber(layer.total_length_drawing_units)} drawing units`
+                            : `${formatUiNumber(layer.total_length_mm)} mm`}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+
+          {report.warnings.length > 0 && (
+            <section className="rounded-xl border border-amber-300 bg-amber-50 p-5 dark:border-amber-900 dark:bg-amber-950/30">
+              <h2 className="flex items-center gap-2 font-semibold text-amber-900 dark:text-amber-200">
+                <AlertTriangle className="h-4 w-4" aria-hidden="true" />
+                هشدارهای تحلیل
+              </h2>
+              <ul className="mt-3 list-inside list-disc space-y-2 text-sm leading-6 text-amber-900 dark:text-amber-200">
+                {report.warnings.map((warning, index) => <li key={index}>{warning}</li>)}
+              </ul>
+            </section>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
