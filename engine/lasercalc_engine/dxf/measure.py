@@ -177,9 +177,9 @@ def _measure_entity(entity: Any, tolerance: float) -> tuple[float | None, str | 
     if kind == "ARC" and geometry is not None:
         sweep = (geometry["end_angle_degrees"] - geometry["start_angle_degrees"]) % 360.0
         return geometry["radius"] * sweep * pi / 180.0, "exact", None, None
+    if kind == "POLYLINE" and not bool(entity.is_2d_polyline):
+        return None, None, None, "3D POLYLINE is not supported for 2D laser path totals"
     if kind in {"LWPOLYLINE", "POLYLINE"} and geometry is not None:
-        if kind == "POLYLINE" and not bool(entity.is_2d_polyline):
-            return None, None, None, "3D POLYLINE is not supported for 2D laser path totals"
         vertices = geometry["vertices_xy_bulge"]
         return (
             _polyline_length(vertices, bool(geometry["closed"])),
