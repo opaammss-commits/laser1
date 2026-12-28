@@ -352,6 +352,7 @@ def measure_modelspace_paths(
     max_block_depth: int = DEFAULT_MAX_BLOCK_DEPTH,
     spline_tolerance: float = DEFAULT_SPLINE_TOLERANCE,
     unit_override_code: int | None = None,
+    include_measurements: bool = True,
 ) -> DxfMeasurementReport:
     """Measure supported Modelspace paths, including transformed block contents."""
     if max_entities <= 0:
@@ -360,6 +361,8 @@ def measure_modelspace_paths(
         raise ValueError("max_block_depth must be greater than zero")
     if spline_tolerance <= 0.0:
         raise ValueError("spline_tolerance must be greater than zero")
+    if not isinstance(include_measurements, bool):
+        raise ValueError("include_measurements must be a boolean")
 
     path, _size, document = _load_document(file_path, max_file_bytes)
     source_unit = resolve_insunits(int(document.header.get("$INSUNITS", 0) or 0))
@@ -418,8 +421,9 @@ def measure_modelspace_paths(
             if length is not None and unit.is_resolved
             else None
         )
-        measurements.append(
-            DxfPathMeasurement(
+        if include_measurements:
+            measurements.append(
+                DxfPathMeasurement(
                 source_index=source_index,
                 handle=handle,
                 entity_type=kind,
@@ -429,9 +433,9 @@ def measure_modelspace_paths(
                 method=method,
                 tolerance_drawing_units=used_tolerance,
                 warning=warning,
-                instance_path=instance_path,
+                    instance_path=instance_path,
+                )
             )
-        )
         if length is not None:
             total += length
             measured_count += 1
