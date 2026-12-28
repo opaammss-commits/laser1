@@ -27,6 +27,8 @@ jobs:
           python-version: "3.11"
       - uses: dtolnay/rust-toolchain@stable
       - run: npm ci
+      - name: Build frontend assets for the embedded Tauri WebView
+        run: npm run build
       - name: Install Python engine dependencies and build the sidecar
         run: |
           python -m pip install --upgrade pip
