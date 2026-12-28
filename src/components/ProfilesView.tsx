@@ -164,10 +164,27 @@ export function ProfilesView() {
             <input type="checkbox" checked={isDefault} onChange={(event) => setIsDefault(event.target.checked)} />
             پروفایل پیش‌فرض این دسته باشد
           </label>
-          <p className="text-xs leading-6 text-slate-500">
-            واحدها باید در نام کلید مشخص باشند؛ مانند work_area_width_mm، cut_speed_mm_s، thickness_mm و power_percent.
-            این ویرایشگر فعلاً ساختار JSON را ذخیره می‌کند و هنوز تنظیمات را به موتور تخمین متصل نمی‌کند.
-          </p>
+          <div className="rounded-lg bg-slate-50 p-3 text-xs leading-6 text-slate-600 dark:bg-slate-950 dark:text-slate-400">
+            {category === 'machine' ? (
+              <>
+                کلیدهای قابل اعمال در تخمین برداری:
+                <code className="mx-1">acceleration_mm_per_s2</code>،
+                <code className="mx-1">path_start_overhead_seconds</code>،
+                <code className="mx-1">calibration_factor</code> و
+                <code className="mx-1">operation_calibration_factors</code>.
+                کلید عملیات: cut، vector_engrave و score.
+              </>
+            ) : (
+              <>
+                کلیدهای قابل اعمال در تخمین برداری:
+                <code className="mx-1">operation_speeds_mm_s</code>،
+                <code className="mx-1">pass_counts</code> و
+                <code className="mx-1">pierce_delay_seconds</code>.
+                سرعت‌ها بر حسب mm/s و با کلیدهای cut، vector_engrave و score ذخیره می‌شوند.
+                ضخامت و توان ذخیره می‌شوند اما در مدل زمان فعلی دخالت ندارند.
+              </>
+            )}
+          </div>
           <button type="button" disabled={busy || !name.trim()} onClick={() => void save()}
             className="rounded-lg bg-orange-600 px-5 py-2.5 text-sm font-medium text-white hover:bg-orange-500 disabled:cursor-not-allowed disabled:opacity-50">
             {busy ? 'در حال ذخیره…' : 'ذخیره پروفایل'}
