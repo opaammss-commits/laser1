@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import path from 'node:path';
 
 const byTestId = (id) => `[data-testid="${id}"]`;
 
@@ -28,6 +29,22 @@ describe('LaserCalc Windows WebView2 profile workflow', () => {
     await $('[role="status"]').waitForDisplayed();
 
     await $('button*=تحلیل فایل DXF').click();
+    const fixturePath = path.resolve('tests/e2e/fixtures/profile-smoke.dxf');
+    await browser.execute((selectedPath) => {
+      const core = window.__TAURI__?.core;
+      if (!core?.invoke) throw new Error('Tauri invoke API is unavailable');
+      const originalInvoke = core.invoke.bind(core);
+      core.invoke = (command, args) => command === 'pick_dxf_file'
+        ? Promise.resolve(selectedPath)
+        : originalInvoke(command, args);
+    }, fixturePath);
+    await $(byTestId('choose-dxf-button')).click();
+    await $('*=profile-smoke.dxf').waitForDisplayed({ timeout: 30000 });
+    const layerOperation = await $('select[aria-label="نوع عملیات لایه CUT_RED"]');
+    await layerOperation.waitForDisplayed();
+    await layerOperation.selectByAttribute('value', 'cut');
+    await $('button*=اعمال نگاشت و محاسبه عملیات').click();
+
     const machine = $(byTestId('machine-profile-select'));
     const material = $(byTestId('material-profile-select'));
     await machine.waitForDisplayed();
@@ -49,7 +66,12 @@ describe('LaserCalc Windows WebView2 profile workflow', () => {
     await machine.selectByAttribute('value', machineOption.value);
     await material.selectByAttribute('value', materialOption.value);
 
-    const numericInputs = await $$('input[type="number"]');
+    await machine.selectByAttribute('value', '');
+    assert.equal(await machine.getValue(), '', 'clearing a profile should be possible');
+    await machine.selectByAttribute('value', machineOption.value);
+    await material.selectByAttribute('value', materialOption.value);
+
+    const numericInputs = await $('input[type="number"]');
     assert.ok(numericInputs.length >= 5, 'DXF estimator numeric controls should be rendered');
     assert.equal(await numericInputs[0].getValue(), '1250');
     assert.equal(await numericInputs[1].getValue(), '0.4');
