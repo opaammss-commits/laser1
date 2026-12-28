@@ -439,6 +439,43 @@ fn rejects_invalid_profile_category_payload_and_missing_ids() {
 }
 
 
+
+#[test]
+fn profile_ids_cannot_be_reassigned_across_categories() {
+    use lasercalc_desktop::repository::PersistentProfile;
+
+    let root = TempDataRoot::new("profile-category-immutability");
+    let repo = SqliteLocalRepository::open_in_data_root(root.path()).expect("open failed");
+    let machine = PersistentProfile {
+        id: "shared-profile-id".into(),
+        category: "machine".into(),
+        name: "Primary machine".into(),
+        payload: serde_json::json!({"work_area_width_mm": 900}),
+        is_default: true,
+    };
+    repo.save_profile(&machine).expect("save machine");
+
+    let attempted_move = PersistentProfile {
+        id: machine.id.clone(),
+        category: "material".into(),
+        name: "MDF 3 mm".into(),
+        payload: serde_json::json!({"thickness_mm": 3}),
+        is_default: true,
+    };
+    assert!(matches!(
+        repo.save_profile(&attempted_move),
+        Err(RepoError::InvalidConfig(message))
+            if message.contains("different category")
+    ));
+
+    let machines = repo.list_profiles("machine").expect("list machines");
+    assert_eq!(machines.len(), 1);
+    assert_eq!(machines[0].name, "Primary machine");
+    assert!(machines[0].is_default);
+    assert!(repo.list_profiles("material").expect("list materials").is_empty());
+    repo.close().expect("close failed");
+}
+
 #[test]
 fn upgrades_existing_v1_database_to_v2_without_losing_bootstrap_settings() {
     let root = TempDataRoot::new("v1-to-v2");
