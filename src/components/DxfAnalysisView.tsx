@@ -172,6 +172,26 @@ export function DxfAnalysisView() {
   const unitLabel = report?.unit.is_resolved
     ? report.unit.name ?? 'واحد مشخص'
     : 'واحد نامشخص';
+  const mappedOperations = report?.operation_summary?.by_operation ?? [];
+  const canEstimateVectorTime = Boolean(
+    filePath
+    && report?.unit.is_resolved
+    && mappedOperations.length > 0
+    && Number.isFinite(Number(acceleration))
+    && Number(acceleration) > 0
+    && Number.isFinite(Number(pathStartOverhead))
+    && Number(pathStartOverhead) >= 0
+    && Number.isFinite(Number(calibrationFactor))
+    && Number(calibrationFactor) > 0
+    && mappedOperations.every((item) => (
+      Number.isFinite(Number(vectorSpeeds[item.operation]))
+      && Number(vectorSpeeds[item.operation]) > 0
+      && Number.isInteger(Number(passCounts[item.operation]))
+      && Number(passCounts[item.operation]) > 0
+      && Number.isFinite(Number(pierceDelays[item.operation]))
+      && Number(pierceDelays[item.operation]) >= 0
+    ))
+  );
 
   return (
     <div className="space-y-6" dir="rtl">
