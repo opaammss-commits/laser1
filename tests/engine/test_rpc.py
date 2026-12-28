@@ -91,6 +91,30 @@ class SidecarSubprocessTests(unittest.TestCase):
                 self.assertAlmostEqual(dxf_response["result"]["total_length_mm"], 5.0)
                 self.assertNotIn("measurements", dxf_response["result"])
 
+                write_frame(
+                    proc.stdin,
+                    {
+                        "jsonrpc": "2.0",
+                        "id": 9,
+                        "method": "dxf.analyze",
+                        "params": {
+                            "file_path": str(dxf_path),
+                            "layer_mapping": {"0": "cut"},
+                        },
+                    },
+                )
+                mapped_response = read_frame(proc.stdout)
+                assert mapped_response is not None
+                self.assertEqual(mapped_response["id"], 9)
+                operation_summary = mapped_response["result"]["operation_summary"]
+                self.assertEqual(operation_summary["assigned_layers"], ["0"])
+                self.assertEqual(operation_summary["unassigned_layers"], [])
+                self.assertEqual(operation_summary["by_operation"][0]["operation"], "cut")
+                self.assertAlmostEqual(
+                    operation_summary["by_operation"][0]["total_length_mm"],
+                    5.0,
+                )
+
             write_frame(
                 proc.stdin,
                 {"jsonrpc": "2.0", "id": 8, "method": "dxf.analyze", "params": {}},
