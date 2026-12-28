@@ -2,20 +2,28 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 
 const byTestId = (id) => `[data-testid="${id}"]`;
+let pickDxfMock;
+
+const saveProfileAndAssert = async () => {
+  await $(byTestId('profile-save')).click();
+  await browser.waitUntil(async () => (
+    await $('[role="status"]').isDisplayed()
+    || await $('[role="alert"]').isDisplayed()
+  ), {
+    timeout: 15000,
+    timeoutMsg: 'Profile save produced neither a success status nor an error alert',
+  });
+
+  const alert = await $('[role="alert"]');
+  if (await alert.isDisplayed()) {
+    throw new Error(`Profile save failed: ${await alert.getText()}`);
+  }
+  assert.equal(await $('[role="status"]').getText(), 'پروفایل ذخیره شد.');
+};
+
 const loadAndMapFixture = async (fixtureName) => {
   const fixturePath = path.resolve(`tests/e2e/fixtures/${fixtureName}`);
-  await browser.execute((selectedPath) => {
-    const core = window.__TAURI__?.core;
-    if (!core?.invoke) throw new Error('Tauri invoke API is unavailable');
-    if (!window.__LASERCALC_E2E_ORIGINAL_INVOKE) {
-      window.__LASERCALC_E2E_ORIGINAL_INVOKE = core.invoke.bind(core);
-      core.invoke = (command, args) => command === 'pick_dxf_file'
-        ? Promise.resolve(window.__LASERCALC_E2E_DXF_PATH)
-        : window.__LASERCALC_E2E_ORIGINAL_INVOKE(command, args);
-    }
-    window.__LASERCALC_E2E_DXF_PATH = selectedPath;
-  }, fixturePath);
-
+  await pickDxfMock.mockReturnValue(fixturePath);
   await $(byTestId('choose-dxf-button')).click();
   await browser.waitUntil(
     async () => (await $('body').getText()).includes(fixtureName),
@@ -30,6 +38,8 @@ const loadAndMapFixture = async (fixtureName) => {
 
 describe('LaserCalc Windows WebView2 profile workflow', () => {
   it('creates profiles, applies them, and preserves their values when another DXF is loaded', async () => {
+    pickDxfMock = await browser.tauri.mock('pick_dxf_file');
+
     // The app intentionally starts on the overview tab; enter profile management first.
     await $(byTestId('nav-profiles-tab')).waitForDisplayed();
     await $(byTestId('nav-profiles-tab')).click();
@@ -42,8 +52,7 @@ describe('LaserCalc Windows WebView2 profile workflow', () => {
       calibration_factor: 1.1,
       operation_calibration_factors: { cut: 1.2 },
     }));
-    await $(byTestId('profile-save')).click();
-    await $('[role="status"]').waitForDisplayed();
+    await saveProfileAndAssert();
 
     await $(byTestId('profile-category-material')).click();
     await $(byTestId('profile-name')).setValue('E2E MDF 3mm');
@@ -52,8 +61,7 @@ describe('LaserCalc Windows WebView2 profile workflow', () => {
       pass_counts: { cut: 2, vector_engrave: 1, score: 1 },
       pierce_delay_seconds: { cut: 0.15 },
     }));
-    await $(byTestId('profile-save')).click();
-    await $('[role="status"]').waitForDisplayed();
+    await saveProfileAndAssert();
 
     await $(byTestId('nav-dxf-tab')).click();
     await loadAndMapFixture('profile-smoke.dxf');
