@@ -1,5 +1,11 @@
 """DXF import and analysis primitives."""
 
+from lasercalc_engine.dxf.raster_estimation import (
+    RasterJobInput,
+    RasterMachineProfile,
+    RasterTimeEstimateReport,
+    estimate_raster_job_time,
+)
 from lasercalc_engine.dxf.entities import (
     DxfEntityInventory,
     DxfEntityRecord,
@@ -51,8 +57,12 @@ __all__ = [
     "DxfTimeEstimateReport",
     "DxfUnit",
     "OperationType",
+    "RasterJobInput",
+    "RasterMachineProfile",
+    "RasterTimeEstimateReport",
     "VectorMachineProfile",
     "classify_layer_operations",
+    "estimate_raster_job_time",
     "estimate_vector_job_time",
     "inspect_dxf",
     "inspect_modelspace_entities",
