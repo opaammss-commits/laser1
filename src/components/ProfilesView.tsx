@@ -12,8 +12,12 @@ const EMPTY_PAYLOAD = '{\n  \n}';
 
 async function invoke<T>(command: string, args?: Record<string, unknown>): Promise<T> {
   const api = window.__TAURI__?.core;
-  if (!api) throw new Error('این بخش فقط در نسخه دسکتاپ قابل استفاده است.');
-  return api.invoke<T>(command, args);
+  if (!api?.invoke) throw new Error('این بخش فقط در نسخه دسکتاپ قابل استفاده است.');
+  const typedInvoke = api.invoke.bind(api) as <R>(
+    command: string,
+    args?: Record<string, unknown>,
+  ) => Promise<R>;
+  return typedInvoke<T>(command, args);
 }
 
 export function ProfilesView() {
