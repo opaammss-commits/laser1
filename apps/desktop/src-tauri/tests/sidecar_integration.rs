@@ -153,7 +153,7 @@ fn real_python_sidecar_ping_stderr_separation_and_clean_shutdown() {
 
     let (temp_dir, dxf_path) = write_simple_dxf_fixture("dev");
     let analysis = sup
-        .analyze_dxf(dxf_path.to_string_lossy().into_owned(), None)
+        .analyze_dxf(dxf_path.to_string_lossy().into_owned(), None, None)
         .expect("dxf.analyze should return a valid compact analysis summary");
     assert_eq!(analysis["analysis_version"], "dxf-analysis-v1");
     assert_eq!(analysis["dxf_version"], "AC1027");
@@ -208,7 +208,7 @@ fn packaged_windows_sidecar_ping_and_shutdown() {
 
     let (temp_dir, dxf_path) = write_simple_dxf_fixture("packaged");
     let analysis = sup
-        .analyze_dxf(dxf_path.to_string_lossy().into_owned(), None)
+        .analyze_dxf(dxf_path.to_string_lossy().into_owned(), None, None)
         .expect("packaged sidecar must analyze a DXF file");
     assert_eq!(analysis["analysis_version"], "dxf-analysis-v1");
     assert_eq!(analysis["measured_path_count"], 1);
