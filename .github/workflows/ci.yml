@@ -11,6 +11,43 @@ on:
     branches: [main]
 
 jobs:
+  windows-webview2-e2e:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: dtolnay/rust-toolchain@stable
+      - run: npm ci
+      - name: Install Python engine dependencies and build the sidecar
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e "./engine[dev,geometry]"
+          python engine/build_sidecar.py
+      - name: Install WebView2 end-to-end test runner
+        shell: pwsh
+        run: |
+          npm install --no-save --package-lock=false @tauri-apps/cli@2 @wdio/cli@^9 @wdio/local-runner@^9 @wdio/mocha-framework@^9 @wdio/spec-reporter@^9 @wdio/globals@^9 @wdio/tauri-service@^2
+      - name: Build LaserCalc desktop app for WebView2 automation
+        run: cargo build --manifest-path apps/desktop/src-tauri/Cargo.toml
+      - name: Run interactive Windows WebView2 end-to-end tests
+        shell: pwsh
+        run: npx wdio run wdio.conf.mjs
+      - name: Upload WebView2 end-to-end logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lasercalc-webview2-e2e-logs
+          path: |
+            logs/
+            test-results/
+          if-no-files-found: ignore
+          retention-days: 14
   contracts-frontend-python:
     runs-on: ubuntu-latest
     steps:
