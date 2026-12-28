@@ -153,7 +153,7 @@ fn real_python_sidecar_ping_stderr_separation_and_clean_shutdown() {
 
     let (temp_dir, dxf_path) = write_simple_dxf_fixture("dev");
     let analysis = sup
-        .analyze_dxf(dxf_path.to_string_lossy().into_owned(), None, None)
+        .analyze_dxf(dxf_path.to_string_lossy().into_owned(), None, None, None)
         .expect("dxf.analyze should return a valid compact analysis summary");
     assert_eq!(analysis["analysis_version"], "dxf-analysis-v1");
     assert_eq!(analysis["dxf_version"], "AC1027");
@@ -169,6 +169,14 @@ fn real_python_sidecar_ping_stderr_separation_and_clean_shutdown() {
                 "0".to_string(),
                 "cut".to_string(),
             )])),
+            Some(serde_json::json!({
+                "operation_speeds_mm_per_min": { "cut": 6000 },
+                "acceleration_mm_per_s2": 1000,
+                "pierce_delay_seconds": { "cut": 0.5 },
+                "pass_counts": { "cut": 2 },
+                "path_start_overhead_seconds": 0.1,
+                "calibration_factor": 1.0
+            })),
         )
         .expect("dxf.analyze should apply explicit layer mapping");
     assert_eq!(
@@ -178,6 +186,12 @@ fn real_python_sidecar_ping_stderr_separation_and_clean_shutdown() {
     assert_eq!(
         mapped_analysis["operation_summary"]["by_operation"][0]["total_length_mm"].as_f64(),
         Some(5.0)
+    );
+    assert!(
+        mapped_analysis["vector_time_estimate"]["total_estimated_seconds"]
+            .as_f64()
+            .expect("vector estimate should be numeric")
+            > 1.48
     );
     std::fs::remove_dir_all(&temp_dir).expect("remove DXF test directory");
 
@@ -227,7 +241,7 @@ fn packaged_windows_sidecar_ping_and_shutdown() {
 
     let (temp_dir, dxf_path) = write_simple_dxf_fixture("packaged");
     let analysis = sup
-        .analyze_dxf(dxf_path.to_string_lossy().into_owned(), None, None)
+        .analyze_dxf(dxf_path.to_string_lossy().into_owned(), None, None, None)
         .expect("packaged sidecar must analyze a DXF file");
     assert_eq!(analysis["analysis_version"], "dxf-analysis-v1");
     assert_eq!(analysis["measured_path_count"], 1);
