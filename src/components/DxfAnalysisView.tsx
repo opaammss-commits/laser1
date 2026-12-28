@@ -242,7 +242,12 @@ export function DxfAnalysisView() {
     setError(null);
     try {
       const invoke = getInvoke();
-      const selectedPath = await invoke<string | null>('pick_dxf_file');
+      // The debug-only hook keeps WebView2 E2E tests independent from native file dialogs.
+      // Vite replaces import.meta.env.DEV with false in production builds.
+      const testPath = import.meta.env.DEV
+        ? window.__LASERCALC_E2E__?.consumeDxfPath?.()
+        : null;
+      const selectedPath = testPath ?? await invoke<string | null>('pick_dxf_file');
       if (!selectedPath) return;
       setFilePath(selectedPath);
       setReport(null);
