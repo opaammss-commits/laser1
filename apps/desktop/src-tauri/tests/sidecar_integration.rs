@@ -160,6 +160,25 @@ fn real_python_sidecar_ping_stderr_separation_and_clean_shutdown() {
     assert_eq!(analysis["measured_path_count"], 1);
     assert_eq!(analysis["total_length_mm"].as_f64(), Some(5.0));
     assert!(analysis.get("measurements").is_none());
+
+    let mapped_analysis = sup
+        .analyze_dxf(
+            dxf_path.to_string_lossy().into_owned(),
+            None,
+            Some(std::collections::HashMap::from([(
+                "0".to_string(),
+                "cut".to_string(),
+            )])),
+        )
+        .expect("dxf.analyze should apply explicit layer mapping");
+    assert_eq!(
+        mapped_analysis["operation_summary"]["by_operation"][0]["operation"],
+        "cut"
+    );
+    assert_eq!(
+        mapped_analysis["operation_summary"]["by_operation"][0]["total_length_mm"].as_f64(),
+        Some(5.0)
+    );
     std::fs::remove_dir_all(&temp_dir).expect("remove DXF test directory");
 
     let status1 = sup.status();
