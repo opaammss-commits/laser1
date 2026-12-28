@@ -12,7 +12,10 @@ on:
 
 jobs:
   windows-webview2-e2e:
-    runs-on: windows-latest
+    # windows-latest currently resolves to a Windows Server 2025 WebView2
+    # environment affected by DevToolsActivePort session startup failures.
+    # Keep E2E on the known-working Windows Server 2022 runner image.
+    runs-on: windows-2022
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
