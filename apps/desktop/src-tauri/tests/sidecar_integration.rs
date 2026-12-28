@@ -91,6 +91,29 @@ fn real_python_sidecar_ping_stderr_separation_and_clean_shutdown() {
     assert_eq!(ping1.engine_version, "0.1.0");
     assert!(!ping1.financial_math_enabled);
     assert!(ping1.capabilities.iter().any(|c| c == "engine.ping"));
+    assert!(ping1.capabilities.iter().any(|c| c == "dxf.analyze"));
+
+    let unique = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("system clock must be after UNIX epoch")
+        .as_nanos();
+    let temp_dir = std::env::temp_dir().join(format!(
+        "lasercalc-dxf-rpc-{}-{unique}",
+        std::process::id()
+    ));
+    std::fs::create_dir_all(&temp_dir).expect("create DXF RPC test directory");
+    let dxf_path = temp_dir.join("simple-line.dxf");
+    let dxf_fixture = "0\\nSECTION\\n2\\nHEADER\\n9\\n$ACADVER\\n1\\nAC1027\\n9\\n$INSUNITS\\n70\\n4\\n0\\nENDSEC\\n0\\nSECTION\\n2\\nENTITIES\\n0\\nLINE\\n5\\n10\\n100\\n0\\n10\\n0\\n20\\n0\\n30\\n0\\n11\\n3\\n21\\n4\\n31\\n0\\n0\\nENDSEC\\n0\\nEOF\\n";
+    std::fs::write(&dxf_path, dxf_fixture).expect("write DXF RPC fixture");
+    let analysis = sup
+        .analyze_dxf(dxf_path.to_string_lossy().into_owned(), None)
+        .expect("dxf.analyze should return a valid compact analysis summary");
+    assert_eq!(analysis["analysis_version"], "dxf-analysis-v1");
+    assert_eq!(analysis["dxf_version"], "AC1027");
+    assert_eq!(analysis["measured_path_count"], 1);
+    assert_eq!(analysis["total_length_mm"].as_f64(), Some(5.0));
+    assert!(analysis.get("measurements").is_none());
+    std::fs::remove_dir_all(&temp_dir).expect("remove DXF RPC test directory");
 
     let status1 = sup.status();
     assert!(status1.running);
