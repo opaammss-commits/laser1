@@ -292,6 +292,119 @@ export function DxfAnalysisView() {
             )}
           </section>
 
+          <section className="overflow-hidden rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
+            <div className="border-b border-slate-200 px-5 py-4 dark:border-slate-800">
+              <h2 className="font-semibold text-slate-900 dark:text-slate-100">تعیین نوع عملیات هر لایه</h2>
+              <p className="mt-1 text-xs leading-6 text-slate-500 dark:text-slate-400">
+                نوع عملیات فقط با انتخاب صریح تو تعیین می‌شود؛ رنگ و نام لایه مبنای حدس‌زدن نیست.
+              </p>
+            </div>
+            <div className="divide-y divide-slate-200 dark:divide-slate-800">
+              {report.layers.map((layer) => (
+                <div key={layer.name} className="flex flex-col gap-3 px-5 py-3 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="min-w-0">
+                    <p className="font-eng text-sm font-medium text-slate-800 dark:text-slate-200">{layer.name}</p>
+                    <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                      ACI {layer.color}
+                      {layer.is_off ? ' · خاموش' : ''}
+                      {layer.is_frozen ? ' · فریز' : ''}
+                      {layer.is_locked ? ' · قفل' : ''}
+                    </p>
+                  </div>
+                  <select
+                    aria-label={`نوع عملیات لایه ${layer.name}`}
+                    value={layerMapping[layer.name] ?? ''}
+                    onChange={(event) => setLayerMapping((current) => ({
+                      ...current,
+                      [layer.name]: event.target.value,
+                    }))}
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 sm:w-56"
+                  >
+                    <option value="">بدون تخصیص</option>
+                    <option value="cut">برش</option>
+                    <option value="vector_engrave">حکاکی برداری</option>
+                    <option value="score">خط‌اندازی / مارک</option>
+                    <option value="ignore">نادیده گرفتن</option>
+                  </select>
+                </div>
+              ))}
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 px-5 py-4 dark:border-slate-800">
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                لایه‌های بدون تخصیص در محاسبات عملیات وارد نمی‌شوند.
+              </p>
+              <button
+                type="button"
+                disabled={busy || !filePath || !Object.values(layerMapping).some(Boolean)}
+                onClick={() => {
+                  if (!filePath) return;
+                  const mapping = Object.fromEntries(
+                    Object.entries(layerMapping).filter(([, operation]) => operation),
+                  );
+                  analyze(
+                    filePath,
+                    report.unit.is_resolved ? report.unit.code : undefined,
+                    mapping,
+                  );
+                }}
+                className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-slate-100 dark:text-slate-900 dark:hover:bg-white"
+              >
+                اعمال نگاشت و محاسبه عملیات
+              </button>
+            </div>
+          </section>
+
+          {report.operation_summary && (
+            <section className="overflow-hidden rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
+              <div className="border-b border-slate-200 px-5 py-4 dark:border-slate-800">
+                <h2 className="font-semibold text-slate-900 dark:text-slate-100">خلاصه عملیات تخصیص‌یافته</h2>
+              </div>
+              {report.operation_summary.by_operation.length === 0 ? (
+                <p className="p-5 text-sm text-slate-500 dark:text-slate-400">
+                  مسیر قابل محاسبه‌ای به عملیات برش، حکاکی یا مارک تخصیص داده نشده است.
+                </p>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-start text-sm">
+                    <thead className="bg-slate-50 text-xs text-slate-500 dark:bg-slate-950/60 dark:text-slate-400">
+                      <tr>
+                        <th className="px-5 py-3 text-start font-medium">عملیات</th>
+                        <th className="px-5 py-3 text-start font-medium">تعداد مسیر</th>
+                        <th className="px-5 py-3 text-start font-medium">مجموع طول</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+                      {report.operation_summary.by_operation.map((item) => (
+                        <tr key={item.operation}>
+                          <td className="px-5 py-3 text-slate-700 dark:text-slate-300">
+                            {{
+                              cut: 'برش',
+                              vector_engrave: 'حکاکی برداری',
+                              score: 'خط‌اندازی / مارک',
+                            }[item.operation] ?? item.operation}
+                          </td>
+                          <td className="px-5 py-3 text-slate-700 dark:text-slate-300">
+                            {formatUiNumber(item.path_count)}
+                          </td>
+                          <td className="px-5 py-3 font-eng text-xs text-slate-700 dark:text-slate-300">
+                            {item.total_length_mm === null
+                              ? `${formatUiNumber(item.total_length_drawing_units)} drawing units`
+                              : `${formatUiNumber(item.total_length_mm)} mm`}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+              {report.operation_summary.unassigned_layers.length > 0 && (
+                <p className="border-t border-slate-200 px-5 py-3 text-xs text-amber-700 dark:border-slate-800 dark:text-amber-400">
+                  لایه‌های بدون تخصیص: {report.operation_summary.unassigned_layers.join('، ')}
+                </p>
+              )}
+            </section>
+          )}
+
           {report.warnings.length > 0 && (
             <section className="rounded-xl border border-amber-300 bg-amber-50 p-5 dark:border-amber-900 dark:bg-amber-950/30">
               <h2 className="flex items-center gap-2 font-semibold text-amber-900 dark:text-amber-200">
