@@ -11,6 +11,7 @@ from typing import Any, BinaryIO
 
 from lasercalc_engine import PROTOCOL_VERSION, __version__
 from lasercalc_engine.dxf.measure import measure_modelspace_paths
+from lasercalc_engine.dxf.operations import classify_layer_operations
 from lasercalc_engine.dxf.metadata import DxfImportError
 from lasercalc_engine.rpc.framing import FrameError, read_frame, write_frame
 from lasercalc_engine.rpc.jobs import JobRegistry
@@ -122,11 +123,31 @@ class RpcServer:
             )
             return
 
+        layer_mapping = params.get("layer_mapping")
+        if layer_mapping is not None and (
+            not isinstance(layer_mapping, dict)
+            or any(
+                not isinstance(layer, str) or not isinstance(operation, str)
+                for layer, operation in layer_mapping.items()
+            )
+        ):
+            self._send_error(
+                req_id,
+                ERR_INVALID_PARAMS,
+                "layer_mapping must be an object of layer-name to operation strings",
+            )
+            return
+
         try:
             report = measure_modelspace_paths(
                 file_path,
                 unit_override_code=unit_override_code,
-                include_measurements=False,
+                include_measurements=layer_mapping is not None,
+            )
+            operation_report = (
+                classify_layer_operations(report, layer_mapping)
+                if layer_mapping is not None
+                else None
             )
         except (DxfImportError, ValueError) as exc:
             self._send_error(req_id, ERR_INVALID_PARAMS, str(exc))
@@ -148,8 +169,17 @@ class RpcServer:
             "total_length_drawing_units": report.total_length_drawing_units,
             "total_length_mm": report.total_length_mm,
             "by_layer": [asdict(item) for item in report.by_layer],
-            "warnings": list(report.warnings),
+            "warnings": list(
+                operation_report.warnings if operation_report is not None else report.warnings
+            ),
         }
+        if operation_report is not None:
+            result["operation_summary"] = {
+                "layer_mapping": dict(operation_report.layer_mapping),
+                "assigned_layers": list(operation_report.assigned_layers),
+                "unassigned_layers": list(operation_report.unassigned_layers),
+                "by_operation": [asdict(item) for item in operation_report.by_operation],
+            }
         self._send_result(req_id, result)
 
     def _start_demo_job(self, req_id: Any, params: dict[str, Any]) -> None:
