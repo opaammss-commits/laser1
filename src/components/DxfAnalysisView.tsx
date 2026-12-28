@@ -24,6 +24,18 @@ interface DxfLayerLengthSummary {
   total_length_mm: number | null;
 }
 
+interface DxfOperationSummary {
+  layer_mapping: Record<string, string>;
+  assigned_layers: string[];
+  unassigned_layers: string[];
+  by_operation: Array<{
+    operation: string;
+    path_count: number;
+    total_length_drawing_units: number;
+    total_length_mm: number | null;
+  }>;
+}
+
 interface DxfAnalysisSummary {
   analysis_version: string;
   file_name: string;
@@ -39,6 +51,7 @@ interface DxfAnalysisSummary {
   total_length_mm: number | null;
   by_layer: DxfLayerLengthSummary[];
   warnings: string[];
+  operation_summary?: DxfOperationSummary;
 }
 
 const UNIT_OPTIONS = [
@@ -60,18 +73,27 @@ export function DxfAnalysisView() {
   const [filePath, setFilePath] = useState<string | null>(null);
   const [report, setReport] = useState<DxfAnalysisSummary | null>(null);
   const [unitOverrideCode, setUnitOverrideCode] = useState('4');
+  const [layerMapping, setLayerMapping] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  async function analyze(path: string, overrideCode?: number) {
+  async function analyze(
+    path: string,
+    overrideCode?: number,
+    mapping?: Record<string, string>,
+  ) {
     setBusy(true);
     setError(null);
     try {
       const invoke = getInvoke();
       const args: Record<string, unknown> = { filePath: path };
       if (overrideCode !== undefined) args.unitOverrideCode = overrideCode;
+      if (mapping !== undefined) args.layerMapping = mapping;
       const result = await invoke<DxfAnalysisSummary>('analyze_dxf', args);
       setReport(result);
+      if (result.operation_summary) {
+        setLayerMapping(result.operation_summary.layer_mapping);
+      }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
       setReport(null);
@@ -89,6 +111,7 @@ export function DxfAnalysisView() {
       if (!selectedPath) return;
       setFilePath(selectedPath);
       setReport(null);
+      setLayerMapping({});
       await analyze(selectedPath);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
@@ -195,7 +218,11 @@ export function DxfAnalysisView() {
                   <button
                     type="button"
                     disabled={busy || !filePath}
-                    onClick={() => filePath && analyze(filePath, Number(unitOverrideCode))}
+                    onClick={() => filePath && analyze(
+                      filePath,
+                      Number(unitOverrideCode),
+                      Object.fromEntries(Object.entries(layerMapping).filter(([, value]) => value)),
+                    )}
                     className="rounded-lg bg-amber-700 px-4 py-2 text-sm font-medium text-white hover:bg-amber-600 disabled:opacity-60"
                   >
                     اعمال واحد و محاسبه مجدد
