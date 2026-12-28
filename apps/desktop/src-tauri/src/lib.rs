@@ -62,6 +62,7 @@ pub fn run() {
             commands::save_bootstrap_info,
             commands::convert_rial_to_toman,
             commands::ping_sidecar,
+            commands::analyze_dxf,
             commands::get_sidecar_status,
         ])
         .build(tauri::generate_context!())
