@@ -247,6 +247,12 @@ jobs:
               ordered = [pe_path.parent.resolve(), sidecar_dir]
               if internal_dir.is_dir():
                   ordered.append(internal_dir)
+                  # NumPy wheels place private OpenBLAS and hashed VC++ runtime
+                  # DLLs in numpy.libs. NumPy registers this directory with
+                  # os.add_dll_directory during package initialization.
+                  numpy_libs_dir = (internal_dir / "numpy.libs").resolve()
+                  if numpy_libs_dir.is_dir():
+                      ordered.append(numpy_libs_dir)
               unique = []
               seen_dirs = set()
               for d in ordered:
