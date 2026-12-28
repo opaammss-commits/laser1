@@ -7,7 +7,7 @@ without rearranging or rewriting the drawing.
 """
 from __future__ import annotations
 
-from collections import defaultdict
+from collections import Counter, defaultdict
 from dataclasses import asdict, dataclass
 from math import atan, cos, hypot, pi, sin, sqrt
 from pathlib import Path
@@ -17,6 +17,7 @@ from lasercalc_engine.dxf.entities import _entity_geometry
 from lasercalc_engine.dxf.metadata import (
     DEFAULT_MAX_FILE_BYTES,
     DxfImportError,
+    DxfLayerMetadata,
     DxfUnit,
     _load_document,
     resolve_insunits,
@@ -52,9 +53,13 @@ class DxfLayerLength:
 @dataclass(frozen=True)
 class DxfMeasurementReport:
     file_name: str
+    dxf_version: str
     unit: DxfUnit
+    layers: tuple[DxfLayerMetadata, ...]
     entity_count: int
+    source_entity_type_counts: tuple[tuple[str, int], ...]
     expanded_entity_count: int
+    expanded_entity_type_counts: tuple[tuple[str, int], ...]
     measured_path_count: int
     total_length_drawing_units: float
     total_length_mm: float | None
@@ -366,7 +371,21 @@ def measure_modelspace_paths(
     if unit_override_code is not None and not unit.is_resolved:
         raise ValueError("unit_override_code must identify a supported linear unit")
 
-    source_entity_count = sum(1 for _ in document.modelspace())
+    source_type_counts = Counter(
+        str(entity.dxftype()).upper() for entity in document.modelspace()
+    )
+    source_entity_count = sum(source_type_counts.values())
+    layers = tuple(
+        DxfLayerMetadata(
+            name=str(layer.dxf.name),
+            color=int(layer.dxf.color),
+            is_off=bool(layer.is_off()),
+            is_frozen=bool(layer.is_frozen()),
+            is_locked=bool(layer.is_locked()),
+        )
+        for layer in document.layers
+    )
+    expanded_type_counts: Counter[str] = Counter()
     measurements: list[DxfPathMeasurement] = []
     layer_totals: dict[str, float] = defaultdict(float)
     layer_counts: dict[str, int] = defaultdict(int)
@@ -383,6 +402,7 @@ def measure_modelspace_paths(
     ):
         expanded_count += 1
         kind = str(entity.dxftype()).upper()
+        expanded_type_counts[kind] += 1
         entity_handle = entity.dxf.get("handle")
         handle = str(entity_handle) if entity_handle is not None else source_handle
         try:
@@ -441,9 +461,13 @@ def measure_modelspace_paths(
 
     return DxfMeasurementReport(
         file_name=path.name,
+        dxf_version=str(document.dxfversion),
         unit=unit,
+        layers=layers,
         entity_count=source_entity_count,
+        source_entity_type_counts=tuple(sorted(source_type_counts.items())),
         expanded_entity_count=expanded_count,
+        expanded_entity_type_counts=tuple(sorted(expanded_type_counts.items())),
         measured_path_count=measured_count,
         total_length_drawing_units=total,
         total_length_mm=total * unit.millimeters_per_unit if unit.is_resolved else None,
