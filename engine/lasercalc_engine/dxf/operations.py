@@ -29,6 +29,7 @@ class DxfClassifiedPath:
     length_drawing_units: float | None
     length_mm: float | None
     instance_path: tuple[str, ...]
+    warning: str | None
 
 
 @dataclass(frozen=True)
@@ -90,6 +91,7 @@ def classify_layer_operations(
                 length_drawing_units=path.length_drawing_units,
                 length_mm=path.length_mm,
                 instance_path=path.instance_path,
+                warning=path.warning,
             )
         )
         if (
