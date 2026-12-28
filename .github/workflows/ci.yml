@@ -69,8 +69,37 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path test-results | Out-Null
+          Remove-Item test-results/stop-runtime-sampler -Force -ErrorAction SilentlyContinue
+          $sampler = Start-Process -FilePath "pwsh" -ArgumentList @(
+            "-NoProfile", "-ExecutionPolicy", "Bypass",
+            "-File", "scripts/e2e/collect_windows_runtime_metadata.ps1",
+            "-OutputPath", "test-results/windows-runtime-metadata.json",
+            "-StopFile", "test-results/stop-runtime-sampler",
+            "-DurationSeconds", "180"
+          ) -PassThru -WindowStyle Hidden
           npx wdio run wdio.conf.mjs 2>&1 | Tee-Object -FilePath test-results/webview2-e2e.log
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $testExit = $LASTEXITCODE
+          New-Item -ItemType File -Force -Path test-results/stop-runtime-sampler | Out-Null
+          try { Wait-Process -Id $sampler.Id -Timeout 20 -ErrorAction Stop } catch {
+            Stop-Process -Id $sampler.Id -Force -ErrorAction SilentlyContinue
+          }
+          if ($testExit -ne 0) { exit $testExit }
+      - name: Validate Windows WebView2 runtime memory capture
+        if: always()
+        shell: pwsh
+        run: |
+          $reportPath = "test-results/windows-runtime-metadata.json"
+          if (-not (Test-Path $reportPath)) { throw "Windows runtime metadata report was not created." }
+          $report = Get-Content $reportPath -Raw | ConvertFrom-Json
+          if ($report.sampleCount -lt 1) { throw "No runtime samples were captured." }
+          if ($report.rendererProcessPeakCount -lt 1) { throw "No WebView2 renderer process was found under LaserCalc." }
+          if ($null -eq $report.rendererRssPeakMb) { throw "Renderer working-set measurement is missing." }
+          Write-Host "CPU: $($report.cpu)"
+          Write-Host "RAM: $($report.ramGb) GB"
+          Write-Host "GPU: $($report.gpu)"
+          Write-Host "Windows: $($report.windowsCaption) $($report.windowsVersion) (build $($report.windowsBuild))"
+          Write-Host "WebView2: $($report.webView2Version)"
+          Write-Host "Renderer peak working set: $($report.rendererRssPeakMb) MB across $($report.rendererProcessPeakCount) process(es)"
       - name: Upload WebView2 end-to-end logs
         if: always()
         uses: actions/upload-artifact@v4
