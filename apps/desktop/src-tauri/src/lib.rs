@@ -67,6 +67,9 @@ pub fn run() {
             commands::estimate_raster_time,
             commands::pick_dxf_file,
             commands::get_sidecar_status,
+            commands::list_profiles,
+            commands::save_profile,
+            commands::delete_profile,
         ])
         .build(tauri::generate_context!())
         .expect("error while building LaserCalc desktop application");
