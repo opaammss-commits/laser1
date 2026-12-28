@@ -118,6 +118,11 @@ def estimate_vector_job_time(
     operation_totals: dict[str, float] = defaultdict(float)
     operation_counts: dict[str, int] = defaultdict(int)
     warnings = set(operation_report.warnings)
+    warnings.add(
+        "Simplified estimate: assumes each measured entity starts and stops independently; "
+        "excludes inter-path rapid travel, controller look-ahead/cornering, raster motion, "
+        "and job setup. Calibrate against real machine jobs."
+    )
     total_motion = 0.0
     total_overhead = 0.0
     classified_path_count = 0
@@ -151,9 +156,10 @@ def estimate_vector_job_time(
         )
         speed_mm_per_second = speed_mm_per_min / 60.0
 
-        passes = int(profile.pass_counts.get(operation, 1))
-        if passes <= 0:
-            raise ValueError(f"Pass count for operation {operation!r} must be positive")
+        raw_passes = profile.pass_counts.get(operation, 1)
+        if isinstance(raw_passes, bool) or not isinstance(raw_passes, int) or raw_passes <= 0:
+            raise ValueError(f"Pass count for operation {operation!r} must be a positive integer")
+        passes = raw_passes
         pierce_delay = _nonnegative_finite(
             profile.pierce_delay_seconds.get(operation, 0.0),
             f"pierce_delay_seconds[{operation!r}]",
