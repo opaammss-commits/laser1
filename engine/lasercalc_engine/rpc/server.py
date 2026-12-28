@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import logging
 import platform
+from dataclasses import asdict
 import threading
 import time
 import uuid
@@ -125,16 +126,30 @@ class RpcServer:
             report = measure_modelspace_paths(
                 file_path,
                 unit_override_code=unit_override_code,
+                include_measurements=False,
             )
         except (DxfImportError, ValueError) as exc:
             self._send_error(req_id, ERR_INVALID_PARAMS, str(exc))
             return
 
-        result = report.to_dict()
-        # Per-entity records can exceed the 16 MiB RPC frame limit. The UI receives
-        # compact document/layer/type/path summaries; detailed records stay in-engine.
-        result.pop("measurements", None)
-        result["analysis_version"] = "dxf-analysis-v1"
+        # Keep the RPC payload compact. Per-entity records are intentionally not
+        # materialized for this summary endpoint, avoiding large JSON frames.
+        result = {
+            "analysis_version": "dxf-analysis-v1",
+            "file_name": report.file_name,
+            "dxf_version": report.dxf_version,
+            "unit": asdict(report.unit),
+            "layers": [asdict(layer) for layer in report.layers],
+            "entity_count": report.entity_count,
+            "source_entity_type_counts": dict(report.source_entity_type_counts),
+            "expanded_entity_count": report.expanded_entity_count,
+            "expanded_entity_type_counts": dict(report.expanded_entity_type_counts),
+            "measured_path_count": report.measured_path_count,
+            "total_length_drawing_units": report.total_length_drawing_units,
+            "total_length_mm": report.total_length_mm,
+            "by_layer": [asdict(item) for item in report.by_layer],
+            "warnings": list(report.warnings),
+        }
         self._send_result(req_id, result)
 
     def _start_demo_job(self, req_id: Any, params: dict[str, Any]) -> None:
