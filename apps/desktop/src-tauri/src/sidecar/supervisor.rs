@@ -918,6 +918,7 @@ impl SidecarSupervisor {
         file_path: String,
         unit_override_code: Option<i32>,
         layer_mapping: Option<std::collections::HashMap<String, String>>,
+        vector_machine_profile: Option<Value>,
     ) -> Result<Value, SidecarError> {
         let mut params = json!({ "file_path": file_path });
         if let Some(code) = unit_override_code {
@@ -925,6 +926,9 @@ impl SidecarSupervisor {
         }
         if let Some(mapping) = layer_mapping {
             params["layer_mapping"] = json!(mapping);
+        }
+        if let Some(profile) = vector_machine_profile {
+            params["vector_machine_profile"] = profile;
         }
         self.call("dxf.analyze", params, Duration::from_secs(120))
     }
