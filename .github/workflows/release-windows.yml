@@ -20,7 +20,7 @@ jobs:
       - name: Install Python engine build dependencies from engine/pyproject.toml
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -e "./engine[dev]"
+          python -m pip install -e "./engine[dev,geometry]"
       - name: Build Python sidecar (--onedir) for Tauri resources
         run: python engine/build_sidecar.py
       - name: Verify bundled Windows sidecar executable, contents, and PE imports
