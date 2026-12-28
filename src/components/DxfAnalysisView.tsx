@@ -116,6 +116,7 @@ export function DxfAnalysisView() {
   const [vectorSpeeds, setVectorSpeeds] = useState<Record<string, string>>({});
   const [passCounts, setPassCounts] = useState<Record<string, string>>({});
   const [pierceDelays, setPierceDelays] = useState<Record<string, string>>({});
+  const [operationCalibration, setOperationCalibration] = useState<Record<string, string>>({});
   const [acceleration, setAcceleration] = useState('');
   const [pathStartOverhead, setPathStartOverhead] = useState('0');
   const [calibrationFactor, setCalibrationFactor] = useState('1');
@@ -189,6 +190,7 @@ export function DxfAnalysisView() {
       setVectorSpeeds({});
       setPassCounts({});
       setPierceDelays({});
+      setOperationCalibration({});
       setAcceleration('');
       setPathStartOverhead('0');
       setCalibrationFactor('1');
@@ -277,6 +279,8 @@ export function DxfAnalysisView() {
       && Number(passCounts[item.operation]) > 0
       && Number.isFinite(Number(pierceDelays[item.operation]))
       && Number(pierceDelays[item.operation]) >= 0
+      && Number.isFinite(Number(operationCalibration[item.operation] ?? '1'))
+      && Number(operationCalibration[item.operation] ?? '1') > 0
     ))
   );
 
@@ -615,7 +619,7 @@ export function DxfAnalysisView() {
                     <h3 className="mb-3 text-sm font-semibold text-slate-800 dark:text-slate-200">
                       {OPERATION_LABELS[item.operation] ?? item.operation}
                     </h3>
-                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
                       <label className="space-y-1 text-xs text-slate-600 dark:text-slate-400">
                         سرعت (mm/s)
                         <input
@@ -639,6 +643,20 @@ export function DxfAnalysisView() {
                           step="1"
                           value={passCounts[item.operation] ?? '1'}
                           onChange={(event) => setPassCounts((current) => ({
+                            ...current,
+                            [item.operation]: event.target.value,
+                          }))}
+                          className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                        />
+                      </label>
+                      <label className="space-y-1 text-xs text-slate-600 dark:text-slate-400">
+                        ضریب کالیبراسیون این عملیات
+                        <input
+                          type="number"
+                          min="0.01"
+                          step="any"
+                          value={operationCalibration[item.operation] ?? '1'}
+                          onChange={(event) => setOperationCalibration((current) => ({
                             ...current,
                             [item.operation]: event.target.value,
                           }))}
@@ -688,6 +706,12 @@ export function DxfAnalysisView() {
                         Number(passCounts[item.operation] ?? '1'),
                       ]),
                     );
+                    const operationCalibrationFactors = Object.fromEntries(
+                      mappedOperations.map((item) => [
+                        item.operation,
+                        Number(operationCalibration[item.operation] ?? '1'),
+                      ]),
+                    );
                     const operationDelays = Object.fromEntries(
                       mappedOperations.map((item) => [
                         item.operation,
@@ -701,6 +725,7 @@ export function DxfAnalysisView() {
                       pierce_delay_seconds: operationDelays,
                       path_start_overhead_seconds: Number(pathStartOverhead),
                       calibration_factor: Number(calibrationFactor),
+                      operation_calibration_factors: operationCalibrationFactors,
                     });
                   }}
                   className="rounded-lg bg-orange-600 px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-orange-500 disabled:cursor-not-allowed disabled:opacity-50"
