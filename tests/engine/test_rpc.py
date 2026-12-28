@@ -62,6 +62,7 @@ class SidecarSubprocessTests(unittest.TestCase):
             self.assertFalse(ping["result"]["financial_math_enabled"])
             self.assertEqual(ping["result"]["protocol_version"], "1.0")
             self.assertIn("dxf.analyze", ping["result"]["capabilities"])
+            self.assertIn("raster.estimate", ping["result"]["capabilities"])
 
             # 2. DXF analysis returns a compact summary without per-entity payloads.
             import ezdxf
@@ -141,6 +142,40 @@ class SidecarSubprocessTests(unittest.TestCase):
                 self.assertGreater(
                     timed_response["result"]["vector_time_estimate"]["total_estimated_seconds"],
                     1.48,
+                )
+
+                write_frame(
+                    proc.stdin,
+                    {
+                        "jsonrpc": "2.0",
+                        "id": 11,
+                        "method": "raster.estimate",
+                        "params": {
+                            "job": {
+                                "width_pixels": 1000,
+                                "height_pixels": 10,
+                                "dpi_x": 254,
+                                "dpi_y": 254,
+                            },
+                            "profile": {
+                                "scan_speed_mm_per_min": 6000,
+                                "rapid_speed_mm_per_min": 12000,
+                                "acceleration_mm_per_s2": 1000,
+                                "overscan_mm": 10,
+                                "bidirectional": True,
+                                "pass_count": 1,
+                                "line_start_overhead_seconds": 0.05,
+                                "calibration_factor": 1.0,
+                            },
+                        },
+                    },
+                )
+                raster_response = read_frame(proc.stdout)
+                assert raster_response is not None
+                self.assertEqual(raster_response["id"], 11)
+                self.assertAlmostEqual(
+                    raster_response["result"]["total_estimated_seconds"],
+                    13.68,
                 )
 
             write_frame(
