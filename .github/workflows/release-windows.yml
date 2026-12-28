@@ -165,6 +165,11 @@ jobs:
               "invalid",
           )
 
+          API_SET_STUB_BENIGN_WARNINGS = frozenset({
+              "SizeOfHeaders is smaller than AddressOfEntryPoint: this file cannot run under Windows 8.",
+              "AddressOfEntryPoint lies outside the sections' boundaries. AddressOfEntryPoint: 0x0",
+          })
+
           sidecar_dir = Path("apps/desktop/src-tauri/binaries/lasercalc-engine").resolve()
           internal_dir = (sidecar_dir / "_internal").resolve()
           pe_exts = {".exe", ".dll", ".pyd"}
@@ -290,17 +295,29 @@ jobs:
                       ]
                   )
 
+                  entry_point = pe.OPTIONAL_HEADER.AddressOfEntryPoint
+                  is_api_set_stub = (
+                      pe_path.suffix.lower() == ".dll"
+                      and is_known_api_set(pe_path.name.lower())
+                      and entry_point == 0
+                  )
+
                   warnings = list(pe.get_warnings() or [])
-                  fatal_warnings = [
-                      w for w in warnings if any(kw in w.lower() for kw in IMPORT_WARNING_KEYWORDS)
-                  ]
-                  other_warnings = [w for w in warnings if w not in fatal_warnings]
-                  for w in other_warnings:
-                      print(f"  [PE-WARN] {rel}: {w}")
+                  suppressed_warnings = []
+                  fatal_warnings = []
+                  for w in warnings:
+                      if is_api_set_stub and w in API_SET_STUB_BENIGN_WARNINGS:
+                          suppressed_warnings.append(w)
+                      else:
+                          fatal_warnings.append(w)
+
+                  for w in suppressed_warnings:
+                      print(f"  [PE-WARN-SUPPRESSED] {rel}: allowlisted API-set stub (AddressOfEntryPoint=0x0): {w}")
+
                   if fatal_warnings:
                       for w in fatal_warnings:
                           parse_errors.append((str(rel), f"pefile warning: {w}"))
-                          print(f"  [ERROR] {rel}: pefile warning indicates malformed/incomplete imports: {w}")
+                          print(f"  [ERROR] {rel}: pefile warning: {w}")
                       continue
 
                   normal_imports = []
