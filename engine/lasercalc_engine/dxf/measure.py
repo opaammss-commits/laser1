@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from collections import defaultdict
 from dataclasses import asdict, dataclass
-from math import atan, hypot, pi, sin, sqrt
+from math import atan, cos, hypot, pi, sin, sqrt
 from pathlib import Path
 from typing import Any, Callable, Iterator
 
@@ -155,7 +155,7 @@ def _ellipse_length(geometry: dict[str, Any], tolerance: float) -> float:
         end += 2.0 * pi
     if end - start > 2.0 * pi + 1e-9:
         raise ValueError("Ellipse parameter interval exceeds one revolution")
-    speed = lambda angle: sqrt((a * sin(angle)) ** 2 + (b * __import__("math").cos(angle)) ** 2)
+    speed = lambda angle: sqrt((a * sin(angle)) ** 2 + (b * cos(angle)) ** 2)
     return _adaptive_simpson(speed, start, end, tolerance)
 
 
