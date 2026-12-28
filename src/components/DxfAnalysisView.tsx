@@ -1,6 +1,14 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { AlertTriangle, CheckCircle2, FileCode2, FolderOpen, RefreshCw } from 'lucide-react';
 import { formatUiNumber } from '../lib/formatters';
+
+interface PersistentProfile {
+  id: string;
+  category: 'machine' | 'material';
+  name: string;
+  payload: Record<string, unknown>;
+  isDefault: boolean;
+}
 
 interface DxfUnitSummary {
   code: number;
@@ -110,6 +118,12 @@ function getInvoke() {
 
 export function DxfAnalysisView() {
   const [filePath, setFilePath] = useState<string | null>(null);
+  const [machineProfiles, setMachineProfiles] = useState<PersistentProfile[]>([]);
+  const [materialProfiles, setMaterialProfiles] = useState<PersistentProfile[]>([]);
+  const [selectedMachineProfileId, setSelectedMachineProfileId] = useState('');
+  const [selectedMaterialProfileId, setSelectedMaterialProfileId] = useState('');
+  const [profilesLoading, setProfilesLoading] = useState(true);
+  const [profilesError, setProfilesError] = useState<string | null>(null);
   const [report, setReport] = useState<DxfAnalysisSummary | null>(null);
   const [unitOverrideCode, setUnitOverrideCode] = useState('4');
   const [layerMapping, setLayerMapping] = useState<Record<string, string>>({});
@@ -176,6 +190,90 @@ export function DxfAnalysisView() {
       setBusy(false);
     }
   }
+
+  function applyMachineProfile(profile: PersistentProfile) {
+    const payload = profile.payload;
+    if (typeof payload.acceleration_mm_per_s2 === 'number') setAcceleration(String(payload.acceleration_mm_per_s2));
+    if (typeof payload.path_start_overhead_seconds === 'number') setPathStartOverhead(String(payload.path_start_overhead_seconds));
+    if (typeof payload.calibration_factor === 'number') setCalibrationFactor(String(payload.calibration_factor));
+    if (payload.operation_speeds_mm_s && typeof payload.operation_speeds_mm_s === 'object') {
+      setVectorSpeeds(Object.fromEntries(Object.entries(payload.operation_speeds_mm_s as Record<string, unknown>)
+        .filter(([, value]) => typeof value === 'number' && Number.isFinite(value))
+        .map(([key, value]) => [key, String(value)])));
+    }
+    if (payload.pass_counts && typeof payload.pass_counts === 'object') {
+      setPassCounts((current) => ({ ...current, ...Object.fromEntries(
+        Object.entries(payload.pass_counts as Record<string, unknown>)
+          .filter(([, value]) => Number.isInteger(value) && Number(value) > 0)
+          .map(([key, value]) => [key, String(value)]),
+      ) }));
+    }
+    if (payload.pierce_delay_seconds && typeof payload.pierce_delay_seconds === 'object') {
+      setPierceDelays((current) => ({ ...current, ...Object.fromEntries(
+        Object.entries(payload.pierce_delay_seconds as Record<string, unknown>)
+          .filter(([, value]) => typeof value === 'number' && Number.isFinite(value) && value >= 0)
+          .map(([key, value]) => [key, String(value)]),
+      ) }));
+    }
+    if (payload.operation_calibration_factors && typeof payload.operation_calibration_factors === 'object') {
+      setOperationCalibration(Object.fromEntries(Object.entries(payload.operation_calibration_factors as Record<string, unknown>)
+        .filter(([, value]) => typeof value === 'number' && Number.isFinite(value) && value > 0)
+        .map(([key, value]) => [key, String(value)])));
+    }
+  }
+
+  function applyMaterialProfile(profile: PersistentProfile) {
+    const payload = profile.payload;
+    if (payload.operation_speeds_mm_s && typeof payload.operation_speeds_mm_s === 'object') {
+      setVectorSpeeds((current) => ({ ...current, ...Object.fromEntries(
+        Object.entries(payload.operation_speeds_mm_s as Record<string, unknown>)
+          .filter(([, value]) => typeof value === 'number' && Number.isFinite(value) && value > 0)
+          .map(([key, value]) => [key, String(value)]),
+      ) }));
+    }
+    if (payload.pass_counts && typeof payload.pass_counts === 'object') {
+      setPassCounts((current) => ({ ...current, ...Object.fromEntries(
+        Object.entries(payload.pass_counts as Record<string, unknown>)
+          .filter(([, value]) => Number.isInteger(value) && Number(value) > 0)
+          .map(([key, value]) => [key, String(value)]),
+      ) }));
+    }
+    if (payload.pierce_delay_seconds && typeof payload.pierce_delay_seconds === 'object') {
+      setPierceDelays((current) => ({ ...current, ...Object.fromEntries(
+        Object.entries(payload.pierce_delay_seconds as Record<string, unknown>)
+          .filter(([, value]) => typeof value === 'number' && Number.isFinite(value) && value >= 0)
+          .map(([key, value]) => [key, String(value)]),
+      ) }));
+    }
+  }
+
+  useEffect(() => {
+    let active = true;
+    setProfilesLoading(true);
+    Promise.all([
+      getInvoke()<PersistentProfile[]>('list_profiles', { category: 'machine' }),
+      getInvoke()<PersistentProfile[]>('list_profiles', { category: 'material' }),
+    ]).then(([machines, materials]) => {
+      if (!active) return;
+      setMachineProfiles(machines);
+      setMaterialProfiles(materials);
+      const machine = machines.find((item) => item.isDefault) ?? machines[0];
+      const material = materials.find((item) => item.isDefault) ?? materials[0];
+      if (machine) {
+        setSelectedMachineProfileId(machine.id);
+        applyMachineProfile(machine);
+      }
+      if (material) {
+        setSelectedMaterialProfileId(material.id);
+        applyMaterialProfile(material);
+      }
+    }).catch((cause: unknown) => {
+      if (active) setProfilesError(cause instanceof Error ? cause.message : String(cause));
+    }).finally(() => {
+      if (active) setProfilesLoading(false);
+    });
+    return () => { active = false; };
+  }, []);
 
   async function chooseFile() {
     setBusy(true);
@@ -574,6 +672,39 @@ export function DxfAnalysisView() {
                 <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-800 dark:bg-amber-950/30 dark:text-amber-300">
                   برای تخمین زمان فیزیکی، ابتدا واحد نقشه را مشخص و به میلی‌متر تبدیل کن.
                 </p>
+              )}
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <label className="space-y-1 text-xs text-slate-600 dark:text-slate-400">
+                  پروفایل دستگاه
+                  <select value={selectedMachineProfileId} disabled={profilesLoading || machineProfiles.length === 0}
+                    onChange={(event) => {
+                      const selected = machineProfiles.find((item) => item.id === event.target.value);
+                      setSelectedMachineProfileId(event.target.value);
+                      if (selected) applyMachineProfile(selected);
+                    }}
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100">
+                    <option value="">بدون پروفایل دستگاه</option>
+                    {machineProfiles.map((profile) => <option key={profile.id} value={profile.id}>{profile.name}{profile.isDefault ? ' · پیش‌فرض' : ''}</option>)}
+                  </select>
+                </label>
+                <label className="space-y-1 text-xs text-slate-600 dark:text-slate-400">
+                  پروفایل ماده و ضخامت
+                  <select value={selectedMaterialProfileId} disabled={profilesLoading || materialProfiles.length === 0}
+                    onChange={(event) => {
+                      const selected = materialProfiles.find((item) => item.id === event.target.value);
+                      setSelectedMaterialProfileId(event.target.value);
+                      if (selected) applyMaterialProfile(selected);
+                    }}
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100">
+                    <option value="">بدون پروفایل ماده</option>
+                    {materialProfiles.map((profile) => <option key={profile.id} value={profile.id}>{profile.name}{profile.isDefault ? ' · پیش‌فرض' : ''}</option>)}
+                  </select>
+                </label>
+              </div>
+              {profilesError && <p role="alert" className="text-xs text-amber-700 dark:text-amber-400">بارگذاری پروفایل‌ها ناموفق بود: {profilesError}</p>}
+              {!profilesLoading && machineProfiles.length === 0 && materialProfiles.length === 0 && (
+                <p className="text-xs text-slate-500 dark:text-slate-400">هنوز پروفایلی ذخیره نشده است؛ مقادیر را دستی وارد کن.</p>
               )}
 
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
