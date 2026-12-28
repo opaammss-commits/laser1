@@ -175,6 +175,10 @@ class RpcServer:
                 return
             speeds = vector_profile.get("operation_speeds_mm_per_min")
             acceleration = vector_profile.get("acceleration_mm_per_s2")
+            delays = vector_profile.get("pierce_delay_seconds", {})
+            passes = vector_profile.get("pass_counts", {})
+            path_overhead = vector_profile.get("path_start_overhead_seconds", 0.0)
+            calibration = vector_profile.get("calibration_factor", 1.0)
             if (
                 not isinstance(speeds, dict)
                 or any(
@@ -185,6 +189,24 @@ class RpcServer:
                 )
                 or isinstance(acceleration, bool)
                 or not isinstance(acceleration, (int, float))
+                or not isinstance(delays, dict)
+                or any(
+                    not isinstance(key, str)
+                    or isinstance(value, bool)
+                    or not isinstance(value, (int, float))
+                    for key, value in delays.items()
+                )
+                or not isinstance(passes, dict)
+                or any(
+                    not isinstance(key, str)
+                    or isinstance(value, bool)
+                    or not isinstance(value, int)
+                    for key, value in passes.items()
+                )
+                or isinstance(path_overhead, bool)
+                or not isinstance(path_overhead, (int, float))
+                or isinstance(calibration, bool)
+                or not isinstance(calibration, (int, float))
             ):
                 self._send_error(
                     req_id,
