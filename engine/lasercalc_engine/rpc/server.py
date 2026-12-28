@@ -257,6 +257,7 @@ class RpcServer:
                 "pass_counts",
                 "path_start_overhead_seconds",
                 "calibration_factor",
+                "operation_calibration_factors",
             }
             if set(vector_profile) - allowed_profile_keys:
                 self._send_error(
@@ -271,6 +272,7 @@ class RpcServer:
             passes = vector_profile.get("pass_counts", {})
             path_overhead = vector_profile.get("path_start_overhead_seconds", 0.0)
             calibration = vector_profile.get("calibration_factor", 1.0)
+            operation_calibration = vector_profile.get("operation_calibration_factors", {})
             if (
                 not isinstance(speeds, dict)
                 or any(
@@ -299,6 +301,13 @@ class RpcServer:
                 or not isinstance(path_overhead, (int, float))
                 or isinstance(calibration, bool)
                 or not isinstance(calibration, (int, float))
+                or not isinstance(operation_calibration, dict)
+                or any(
+                    not isinstance(key, str)
+                    or isinstance(value, bool)
+                    or not isinstance(value, (int, float))
+                    for key, value in operation_calibration.items()
+                )
             ):
                 self._send_error(
                     req_id,
