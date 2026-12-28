@@ -30,6 +30,9 @@ const loadAndMapFixture = async (fixtureName) => {
 
 describe('LaserCalc Windows WebView2 profile workflow', () => {
   it('creates profiles, applies them, and preserves their values when another DXF is loaded', async () => {
+    // The app intentionally starts on the overview tab; enter profile management first.
+    await $(byTestId('nav-profiles-tab')).waitForDisplayed();
+    await $(byTestId('nav-profiles-tab')).click();
     await $(byTestId('profile-category-machine')).waitForDisplayed();
     await $(byTestId('profile-category-machine')).click();
     await $(byTestId('profile-name')).setValue('E2E CO2 Machine');
@@ -52,7 +55,7 @@ describe('LaserCalc Windows WebView2 profile workflow', () => {
     await $(byTestId('profile-save')).click();
     await $('[role="status"]').waitForDisplayed();
 
-    await $('//button[contains(normalize-space(.), "تحلیل فایل DXF")]').click();
+    await $(byTestId('nav-dxf-tab')).click();
     await loadAndMapFixture('profile-smoke.dxf');
 
     const machine = $(byTestId('machine-profile-select'));
