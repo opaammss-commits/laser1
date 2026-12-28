@@ -424,15 +424,15 @@ def measure_modelspace_paths(
         if include_measurements:
             measurements.append(
                 DxfPathMeasurement(
-                source_index=source_index,
-                handle=handle,
-                entity_type=kind,
-                layer=layer,
-                length_drawing_units=length,
-                length_mm=length_mm,
-                method=method,
-                tolerance_drawing_units=used_tolerance,
-                warning=warning,
+                    source_index=source_index,
+                    handle=handle,
+                    entity_type=kind,
+                    layer=layer,
+                    length_drawing_units=length,
+                    length_mm=length_mm,
+                    method=method,
+                    tolerance_drawing_units=used_tolerance,
+                    warning=warning,
                     instance_path=instance_path,
                 )
             )
