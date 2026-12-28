@@ -4,10 +4,10 @@ declare global {
   interface Window {
     __TAURI__?: {
       core?: {
-        invoke<T>(
+        invoke(
           command: string,
           args?: Record<string, unknown>,
-        ): Promise<T>;
+        ): Promise<unknown>;
       };
     };
   }
