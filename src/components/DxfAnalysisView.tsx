@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { AlertTriangle, CheckCircle2, FileCode2, FolderOpen, RefreshCw } from 'lucide-react';
 import { formatUiNumber } from '../lib/formatters';
+import { mapMachineProfilePayload, mapMaterialProfilePayload } from '../lib/dxfProfiles';
 
 interface PersistentProfile {
   id: string;
@@ -192,37 +193,18 @@ export function DxfAnalysisView() {
   }
 
   function applyMachineProfile(profile: PersistentProfile) {
-    const payload = profile.payload;
-    setAcceleration(typeof payload.acceleration_mm_per_s2 === 'number' && payload.acceleration_mm_per_s2 > 0
-      ? String(payload.acceleration_mm_per_s2) : '');
-    setPathStartOverhead(typeof payload.path_start_overhead_seconds === 'number' && payload.path_start_overhead_seconds >= 0
-      ? String(payload.path_start_overhead_seconds) : '0');
-    setCalibrationFactor(typeof payload.calibration_factor === 'number' && payload.calibration_factor > 0
-      ? String(payload.calibration_factor) : '1');
-    const factors = payload.operation_calibration_factors && typeof payload.operation_calibration_factors === 'object'
-      ? payload.operation_calibration_factors as Record<string, unknown> : {};
-    setOperationCalibration(Object.fromEntries(Object.entries(factors)
-      .filter(([, value]) => typeof value === 'number' && Number.isFinite(value) && value > 0)
-      .map(([key, value]) => [key, String(value)])));
+    const values = mapMachineProfilePayload(profile.payload);
+    setAcceleration(values.acceleration);
+    setPathStartOverhead(values.pathStartOverhead);
+    setCalibrationFactor(values.calibrationFactor);
+    setOperationCalibration(values.operationCalibration);
   }
 
   function applyMaterialProfile(profile: PersistentProfile) {
-    const payload = profile.payload;
-    const speeds = payload.operation_speeds_mm_s && typeof payload.operation_speeds_mm_s === 'object'
-      ? payload.operation_speeds_mm_s as Record<string, unknown> : {};
-    const passes = payload.pass_counts && typeof payload.pass_counts === 'object'
-      ? payload.pass_counts as Record<string, unknown> : {};
-    const delays = payload.pierce_delay_seconds && typeof payload.pierce_delay_seconds === 'object'
-      ? payload.pierce_delay_seconds as Record<string, unknown> : {};
-    setVectorSpeeds(Object.fromEntries(Object.entries(speeds)
-      .filter(([, value]) => typeof value === 'number' && Number.isFinite(value) && value > 0)
-      .map(([key, value]) => [key, String(value)])));
-    setPassCounts(Object.fromEntries(Object.entries(passes)
-      .filter(([, value]) => Number.isInteger(value) && Number(value) > 0)
-      .map(([key, value]) => [key, String(value)])));
-    setPierceDelays(Object.fromEntries(Object.entries(delays)
-      .filter(([, value]) => typeof value === 'number' && Number.isFinite(value) && value >= 0)
-      .map(([key, value]) => [key, String(value)])));
+    const values = mapMaterialProfilePayload(profile.payload);
+    setVectorSpeeds(values.vectorSpeeds);
+    setPassCounts(values.passCounts);
+    setPierceDelays(values.pierceDelays);
   }
 
   useEffect(() => {
@@ -263,13 +245,7 @@ export function DxfAnalysisView() {
       setFilePath(selectedPath);
       setReport(null);
       setLayerMapping({});
-      setVectorSpeeds({});
-      setPassCounts({});
-      setPierceDelays({});
-      setOperationCalibration({});
-      setAcceleration('');
-      setPathStartOverhead('0');
-      setCalibrationFactor('1');
+      // Keep profile/manual estimator inputs when loading another drawing.
       await analyze(selectedPath);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
@@ -659,7 +635,7 @@ export function DxfAnalysisView() {
                     onChange={(event) => {
                       const selected = machineProfiles.find((item) => item.id === event.target.value);
                       setSelectedMachineProfileId(event.target.value);
-                      if (selected) applyMachineProfile(selected);
+                      applyMachineProfile(selected ?? { id: '', category: 'machine', name: '', payload: {}, isDefault: false });
                     }}
                     className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100">
                     <option value="">بدون پروفایل دستگاه</option>
@@ -672,7 +648,7 @@ export function DxfAnalysisView() {
                     onChange={(event) => {
                       const selected = materialProfiles.find((item) => item.id === event.target.value);
                       setSelectedMaterialProfileId(event.target.value);
-                      if (selected) applyMaterialProfile(selected);
+                      applyMaterialProfile(selected ?? { id: '', category: 'material', name: '', payload: {}, isDefault: false });
                     }}
                     className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100">
                     <option value="">بدون پروفایل ماده</option>
