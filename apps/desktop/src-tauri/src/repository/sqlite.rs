@@ -822,13 +822,9 @@ impl AppRepository for SqliteLocalRepository {
                     .map_err(|e| map_sqlite_error(&self.db_path, e))?
             };
             for (material_id, quantity, unit_cost) in requirements {
-                let active: bool = tx.query_row(
-                    "SELECT EXISTS(SELECT 1 FROM materials WHERE id = ?1 AND is_active = 1)",
-                    [&material_id], |row| row.get(0)
-                ).map_err(|e| map_sqlite_error(&self.db_path, e))?;
-                if !active {
-                    return Err(RepoError::Storage("Order requires an archived or missing material".to_string()));
-                }
+                // Existing orders retain their material snapshots. Archiving a material
+                // hides it from new work, but must not invalidate an order already accepted.
+                // The material row remains protected by the order_item_materials foreign key.
                 let stock: i64 = tx.query_row(
                     "SELECT COALESCE(SUM(quantity_delta_milli), 0)
                      FROM inventory_movements WHERE material_id = ?1",
