@@ -258,12 +258,23 @@ impl ManagementRepository for SqliteLocalRepository {
         let id=validate_id(id)?;
         let status=validate_status(&status)?;
         self.with_connection(|conn|{
-            let current:String=conn.query_row("SELECT status FROM orders WHERE id=?1 AND archived_at IS NULL",params![id],|r|r.get(0))
+            let tx=conn.transaction().map_err(|e|RepoError::Storage(format!("Begin order status transition failed: {e}")))?;
+            let current:String=tx.query_row("SELECT status FROM orders WHERE id=?1 AND archived_at IS NULL",params![id],|r|r.get(0))
                 .optional().map_err(|e|RepoError::Storage(format!("Read order status failed: {e}")))?
                 .ok_or_else(||RepoError::NotFound("Active order not found".into()))?;
             if !valid_status_transition(&current,&status){return Err(RepoError::Validation(format!("Invalid order status transition: {current} -> {status}")));}
-            conn.execute("UPDATE orders SET status=?2,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?1",params![id,status])
+            if status=="cancelled" {
+                let net_paid:i64=tx.query_row(
+                    "SELECT COALESCE(SUM(CASE direction WHEN 'receipt' THEN amount_rial ELSE -amount_rial END),0) FROM payments WHERE order_id=?1",
+                    params![id],|r|r.get(0)
+                ).map_err(|e|RepoError::Storage(format!("Check order settlement before cancellation failed: {e}")))?;
+                if net_paid!=0 {
+                    return Err(RepoError::Validation("An order with an outstanding receipt balance cannot be cancelled; record the full refunds first".into()));
+                }
+            }
+            tx.execute("UPDATE orders SET status=?2,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?1",params![id,status])
                 .map_err(|e|RepoError::Storage(format!("Transition order status failed: {e}")))?;
+            tx.commit().map_err(|e|RepoError::Storage(format!("Commit order status transition failed: {e}")))?;
             query_order(conn,&id)?.ok_or_else(||RepoError::NotFound("Updated order not found".into()))
         })
     }
