@@ -27,7 +27,7 @@ Baseline reviewed on 2026-12-29.
 - [x] Cancel cooperative background jobs during sidecar shutdown.
 - [x] Bound worker joining with one shared shutdown deadline.
 - [x] Add subprocess regression tests for malformed JSON and oversized frames followed by a valid request.
-- [x] Run the new branch's DXF unit tests and full desktop CI; all jobs passed on commit `643e0968c310fec0d5e5da653be45d32fabe9dab`.
+- [x] Run the new branch's DXF unit tests and full desktop CI; all jobs passed on commit `81593d5b6617096008ea569ec6c8fd33d9d9a317` (DXF Engine Tests run `52586842619`; Phase 0 Verification run `52586842468`).
 - [x] Review Windows and Linux 20,000-entity benchmark artifacts.
 
 ## Benchmark observations (synthetic 20,000-entity fixture)
@@ -35,6 +35,12 @@ Baseline reviewed on 2026-12-29.
 - Windows 10 / Python 3.11.9: 20,000 source entities; 20,150 expanded/measured paths; full path measurement 11.74 s; full pipeline through vector estimate 11.83 s; Python tracemalloc peak 24.97 MB.
 - Linux / Python 3.11.18: same entity/path counts; full path measurement 8.67 s; full pipeline through vector estimate 8.79 s; Python tracemalloc peak 24.97 MB.
 - These are informational synthetic-fixture measurements, not a customer-file performance guarantee or a hard pass/fail threshold. 
+
+## Latest verification (2026-12-29)
+
+- [x] DXF Engine Tests workflow completed successfully on `81593d5b6617096008ea569ec6c8fd33d9d9a317`.
+- [x] Phase 0 Verification completed successfully on the same commit, including Windows WebView2 end-to-end, Windows Rust/sidecar integration, Python DXF tests, and Linux contract/build checks.
+- [x] Pull request #14 remains open and draft; no merge to `main` was performed.
 
 ## Remaining acceptance work
 
