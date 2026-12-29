@@ -48,7 +48,8 @@ All changes are isolated to `feature/workstream-3-management-finance`. Do not mo
 
 ### E. Finance and pricing
 - [x] Record income and expenses with exact integer-Rial values; order payments/refunds auto-write linked ledger entries.
-- [ ] Record explicit order costs and calculate gross profit from stored order-cost snapshots (rate-to-cost auto-calculation remains pending).
+- [x] Record explicit order costs and calculate gross profit from stored order-cost snapshots.
+- [x] Calculate cutting / engraving / material / additional costs and markup in the manual price estimator using configured rates (posting an estimate into an order remains an explicit operator action).
 - [x] Calculate gross profit and cash net from order and ledger snapshots.
 - [x] Configure cutting / engraving rates and material unit costs manually; additional expenses are recorded as explicit transactions/order costs.
 - [x] Use integer Rial and checked arithmetic for order and report totals; percentage rules not yet required by current scope.
