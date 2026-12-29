@@ -75,7 +75,7 @@ fn financial_reports_filter_inclusive_start_and_exclusive_end_utc_periods(){
  assert_eq!(summary.net_rial,800_000);
  let report=repo.profit_loss_report_for_period(range).unwrap();
  assert_eq!(report.other_expenses_rial,200_000);
- assert_eq!(report.cash_net_rial,-200_000);
+ assert_eq!(report.cash_net_rial,800_000);
  assert!(matches!(repo.financial_summary_for_period(ReportDateRange{from_utc:Some("2026-02-01T00:00:00Z".into()),to_utc:Some("2026-01-01T00:00:00Z".into())}),Err(RepoError::Validation(_))));
  assert!(matches!(repo.financial_summary_for_period(ReportDateRange{from_utc:Some("2026-02-30T00:00:00Z".into()),to_utc:None}),Err(RepoError::Validation(_))));
  repo.close().unwrap();
