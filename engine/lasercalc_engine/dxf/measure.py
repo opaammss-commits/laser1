@@ -366,7 +366,7 @@ def _expand_insert(
                 matrix = (
                     instance_matrix
                     if parent_matrix is None
-                    else Matrix44.chain(instance_matrix, parent_matrix)
+                    else Matrix44.chain(parent_matrix, instance_matrix)
                 )
                 block_layout = instance.block()
                 if block_layout is None:
@@ -375,6 +375,37 @@ def _expand_insert(
                         f"{instance_index}: block definition is missing"
                     )
                     continue
+
+                # Reflected LWPOLYLINE bulges are not preserved by transform.copies
+                # in every ezdxf version. Use virtual expansion only for flat,
+                # uniformly scaled blocks containing an LWPOLYLINE; retain matrix
+                # composition for nested or anisotropically scaled blocks.
+                has_nested_insert = any(child.dxftype() == "INSERT" for child in block_layout)
+                has_lwpolyline = any(child.dxftype() == "LWPOLYLINE" for child in block_layout)
+                x_scale = abs(float(instance.dxf.get("xscale", 1.0)))
+                y_scale = abs(float(instance.dxf.get("yscale", 1.0)))
+                if has_lwpolyline and not has_nested_insert and abs(x_scale - y_scale) <= 1e-9:
+                    skipped: list[str] = []
+
+                    def on_skipped(entity: Any, reason: str) -> None:
+                        skipped.append(f"{entity.dxftype()}: {reason}")
+
+                    try:
+                        for child in instance.virtual_entities(skipped_entity_callback=on_skipped):
+                            child_layer = str(child.dxf.get("layer", "0"))
+                            effective_layer = inherited_layer if child_layer == "0" else child_layer
+                            yield (child, source_index, source_handle, effective_layer, current_path)
+                        for message in skipped:
+                            warnings.add(f"Skipped block entity in {block_name}: {message}")
+                        continue
+                    except (DxfImportError, MemoryError):
+                        raise
+                    except Exception as exc:
+                        warnings.add(
+                            f"Unable to virtually expand reflected polyline block "
+                            f"{block_name} instance {instance_index}: {type(exc).__name__}: {exc}"
+                        )
+                        continue
 
                 for child in block_layout:
                     if child.dxftype() == "ATTDEF":
