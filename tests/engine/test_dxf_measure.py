@@ -1316,5 +1316,61 @@ class DxfPathMeasurementTests(unittest.TestCase):
             self.assertEqual(text_record.layer, "NOT_PATH")
 
 
+    def test_legacy_and_modern_dxf_versions_preserve_realistic_workshop_geometry(self) -> None:
+        import ezdxf
+
+        expected_total = 15.0 + 4.0 * math.pi
+        with tempfile.TemporaryDirectory() as tmp:
+            for version in ("R12", "R2018"):
+                with self.subTest(version=version):
+                    path = Path(tmp) / f"compat-{version.lower()}.dxf"
+                    doc = ezdxf.new(version)
+                    doc.header["$INSUNITS"] = 4
+                    doc.layers.new("CUT")
+                    doc.layers.new("ENGRAVE")
+                    block = doc.blocks.new("BRACKET")
+                    block.add_line((0, 0), (3, 4), dxfattribs={"layer": "0"})
+                    msp = doc.modelspace()
+                    msp.add_line((0, 0), (3, 4), dxfattribs={"layer": "CUT"})
+                    msp.add_circle((20, 20), 2, dxfattribs={"layer": "ENGRAVE"})
+                    msp.add_arc((40, 20), 2, 0, 90, dxfattribs={"layer": "CUT"})
+                    msp.add_blockref(
+                        "BRACKET", (60, 20),
+                        dxfattribs={"layer": "CUT", "xscale": 2.0},
+                    )
+                    msp.add_text(
+                        "PART LABEL",
+                        dxfattribs={"height": 2, "layer": "ANNOTATION"},
+                    )
+                    doc.saveas(path)
+
+                    # Re-open through the same parser used by production.
+                    inventory = inspect_modelspace_entities(path)
+                    report = measure_modelspace_paths(path)
+                    self.assertEqual(inventory.modelspace_entity_count, 5)
+                    self.assertEqual(report.entity_count, 5)
+                    self.assertEqual(report.measured_path_count, 4)
+                    self.assertAlmostEqual(
+                        report.total_length_drawing_units,
+                        expected_total,
+                        places=7,
+                    )
+                    self.assertAlmostEqual(
+                        report.total_length_mm, expected_total, places=7
+                    )
+                    self.assertEqual(
+                        {record.entity_type for record in inventory.records},
+                        {"LINE", "CIRCLE", "ARC", "INSERT", "TEXT"},
+                    )
+                    self.assertEqual(
+                        {item.layer for item in report.by_layer},
+                        {"CUT", "ENGRAVE"},
+                    )
+                    self.assertTrue(
+                        any(item.entity_type == "LINE" and item.instance_path
+                            for item in report.measurements)
+                    )
+
+
 if __name__ == "__main__":
     unittest.main()
