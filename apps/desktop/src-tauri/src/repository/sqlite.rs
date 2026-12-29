@@ -471,12 +471,15 @@ impl AppRepository for SqliteLocalRepository {
         ).optional().map_err(|e| map_sqlite_error(&self.db_path, e))?;
         let existing_unit = existing_unit.ok_or_else(|| RepoError::Storage("Material not found or inactive".to_string()))?;
         if existing_unit != material.stock_unit {
-            let has_movements: bool = tx.query_row(
-                "SELECT EXISTS(SELECT 1 FROM inventory_movements WHERE material_id = ?1)",
+            let has_history: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM inventory_movements WHERE material_id = ?1)
+                    OR EXISTS(SELECT 1 FROM order_item_materials WHERE material_id = ?1)",
                 [&material.id], |row| row.get(0)
             ).map_err(|e| map_sqlite_error(&self.db_path, e))?;
-            if has_movements {
-                return Err(RepoError::Storage("Stock unit cannot change after inventory movements exist".to_string()));
+            if has_history {
+                return Err(RepoError::Storage(
+                    "Stock unit cannot change after inventory or order material history exists".to_string()
+                ));
             }
         }
         tx.execute(
