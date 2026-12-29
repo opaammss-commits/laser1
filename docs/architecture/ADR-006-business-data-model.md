@@ -2,7 +2,7 @@
 
 - Status: Accepted for the initial business-domain persistence layer
 - Scope: Customers, orders, materials, inventory movements, payments, and report inputs
-- Database: Existing local SQLite database at `%LOCALAPPDATA%\\LaserCalc\\db\\lasercalc.sqlite3`
+- Database: Existing local SQLite database at `%LOCALAPPDATA%\LaserCalc\db\lasercalc.sqlite3`
 
 ## Decision
 
@@ -16,7 +16,8 @@ All persisted monetary values use signed 64-bit integer Rial, matching the exist
 |---|---|
 | `customers` | Customer contact details and archive state; active phone numbers are unique |
 | `materials` | Material catalogue, stock unit, thickness and reorder threshold |
-| `orders` / `order_items` | Order lifecycle, immutable line descriptions and price/cost snapshots |\n| `order_item_materials` | Per-line material requirements with material name, stock unit, quantity and unit-cost snapshots; links order lines to inventory consumption |
+| `orders` / `order_items` | Order lifecycle, immutable line descriptions and price/cost snapshots |
+| `order_item_materials` | Per-line material requirements with material name, stock unit, quantity and unit-cost snapshots; links order lines to inventory consumption |
 | `inventory_movements` | Append-only stock deltas; current stock is derived from their sum |
 | `payments` | Unified cash movement ledger; `direction='in'` is receipt and categorized `direction='out'` rows are cash outflows |
 
