@@ -288,7 +288,7 @@ def _measure_entity(
         )
         if not _is_xy_planar_ocs(geometry):
             return None, None, None, "Non-XY ELLIPSE plane is not supported for 2D laser path totals"
-        integration_tolerance = max(tolerance * 0.01, 1e-10)
+        integration_tolerance = max(tolerance * 0.0001, 1e-10)
         return (
             _ellipse_length(geometry, integration_tolerance),
             "adaptive_simpson",
