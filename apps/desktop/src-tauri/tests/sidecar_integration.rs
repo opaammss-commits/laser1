@@ -441,6 +441,9 @@ time.sleep(30)
         Duration::from_millis(250),
         Duration::from_millis(300),
     );
+    // Capture the child PID before the timeout retires the worker. A faulted
+    // supervisor intentionally reports no running PID after termination begins.
+    let pid = sup.status().pid.expect("stalled worker PID missing before call");
     let start = Instant::now();
     let err = sup
         .call("engine.ping", json!({}), Duration::from_millis(250))
@@ -456,7 +459,6 @@ time.sleep(30)
         "timeout fired too late: {elapsed:?}"
     );
 
-    let pid = sup.status().pid.expect("stalled worker PID missing");
     drop(sup);
     assert!(
         wait_until_pid_exits(pid, Duration::from_secs(5)),
