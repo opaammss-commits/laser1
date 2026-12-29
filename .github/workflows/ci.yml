@@ -32,6 +32,10 @@ jobs:
         with:
           enable-cache: true
       - uses: dtolnay/rust-toolchain@stable
+      - name: Cache Rust build artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri -> target
       - name: Audit npm dependencies
         run: |
           npm ci
@@ -74,6 +78,10 @@ jobs:
         with:
           enable-cache: true
       - uses: dtolnay/rust-toolchain@stable
+      - name: Cache Rust build artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri -> target
       - run: npm ci
       - name: Install WebView2 end-to-end test runner and Tauri bridge
         shell: pwsh
@@ -220,6 +228,10 @@ jobs:
         with:
           enable-cache: true
       - uses: dtolnay/rust-toolchain@stable
+      - name: Cache Rust build artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri -> target
       - run: npm ci
       - name: Install WebDriver frontend bridge for production build validation
         run: npm install --no-save --package-lock=false @wdio/tauri-plugin@1.5.0
