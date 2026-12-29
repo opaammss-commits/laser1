@@ -926,6 +926,19 @@ impl SidecarSupervisor {
         )
     }
 
+    /// Build a bounded, flattened XY preview for a user-selected DXF path.
+    pub fn preview_dxf(
+        &self,
+        file_path: String,
+        unit_override_code: Option<i32>,
+    ) -> Result<Value, SidecarError> {
+        let mut params = json!({ "file_path": file_path });
+        if let Some(code) = unit_override_code {
+            params["unit_override_code"] = json!(code);
+        }
+        self.call("dxf.preview", params, Duration::from_secs(120))
+    }
+
     pub fn analyze_dxf(
         &self,
         file_path: String,
