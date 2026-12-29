@@ -81,7 +81,7 @@ class DxfPathMeasurementTests(unittest.TestCase):
             doc = ezdxf.new()
             doc.modelspace().add_line((0, 0), (1, 0))
             doc.saveas(path)
-            for value in (float("nan"), float("inf"), float("-inf")):
+            for value in (float("nan"), float("inf"), float("-inf"), True, "0.01", None, 0, -1):
                 with self.subTest(tolerance=value):
                     with self.assertRaises(ValueError):
                         measure_modelspace_paths(path, spline_tolerance=value)
