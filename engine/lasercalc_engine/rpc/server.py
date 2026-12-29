@@ -22,6 +22,7 @@ from lasercalc_engine.dxf.raster_estimation import (
     estimate_raster_job_time,
 )
 from lasercalc_engine.dxf.metadata import DxfImportError
+from lasercalc_engine.dxf.preview import build_dxf_preview
 from lasercalc_engine.rpc.framing import FrameError, read_frame, write_frame
 from lasercalc_engine.rpc.jobs import JobRegistry
 
@@ -39,6 +40,7 @@ CAPABILITIES = [
     "job.demo",
     "job.cancel",
     "dxf.analyze",
+    "dxf.preview",
     "raster.estimate",
 ]
 
@@ -58,16 +60,24 @@ class RpcServer:
             try:
                 msg = read_frame(self._reader)
             except FrameError as exc:
-                logger.warning("Malformed incoming frame: %s", exc)
+                logger.warning("Malformed incoming frame; closing RPC input: %s", exc)
                 self._send_error(None, ERR_PARSE, str(exc))
-                continue
+                # A framing violation may leave the stream position ambiguous.
+                # Never interpret subsequent bytes as a new request.
+                break
             if msg is None:
                 logger.info("EOF received on stdin; shutting down cleanly")
                 break
             self._dispatch(msg)
 
+        # Stop cooperative workers before exiting, with one shared deadline.
+        self._jobs.cancel_all()
+        deadline = time.monotonic() + 2.0
         for thread in self._workers:
-            thread.join(timeout=2.0)
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            thread.join(timeout=remaining)
         return 0
 
     def _dispatch(self, msg: dict[str, Any]) -> None:
@@ -77,7 +87,7 @@ class RpcServer:
 
         req_id = msg.get("id")
         method = msg.get("method")
-        params = msg.get("params") or {}
+        params = msg.get("params", {})
 
         if not isinstance(method, str) or not method:
             self._send_error(req_id, ERR_INVALID_REQUEST, "Missing or invalid method name")
@@ -100,6 +110,8 @@ class RpcServer:
                 self._start_demo_job(req_id, params)
             elif method == "dxf.analyze":
                 self._analyze_dxf(req_id, params)
+            elif method == "dxf.preview":
+                self._preview_dxf(req_id, params)
             elif method == "raster.estimate":
                 self._estimate_raster(req_id, params)
             elif method == "job.cancel":
@@ -201,6 +213,32 @@ class RpcServer:
             return
 
         self._send_result(req_id, report.to_dict())
+
+    def _preview_dxf(self, req_id: Any, params: dict[str, Any]) -> None:
+        file_path = params.get("file_path")
+        if not isinstance(file_path, str) or not file_path.strip():
+            self._send_error(req_id, ERR_INVALID_PARAMS, "file_path string is required")
+            return
+        unit_override_code = params.get("unit_override_code")
+        if unit_override_code is not None and (
+            isinstance(unit_override_code, bool) or not isinstance(unit_override_code, int)
+        ):
+            self._send_error(req_id, ERR_INVALID_PARAMS, "unit_override_code must be an integer when provided")
+            return
+        tolerance = params.get("tolerance", 0.5)
+        if isinstance(tolerance, bool) or not isinstance(tolerance, (int, float)):
+            self._send_error(req_id, ERR_INVALID_PARAMS, "tolerance must be a finite positive number")
+            return
+        try:
+            result = build_dxf_preview(
+                file_path,
+                unit_override_code=unit_override_code,
+                tolerance=tolerance,
+            )
+        except (DxfImportError, TypeError, ValueError) as exc:
+            self._send_error(req_id, ERR_INVALID_PARAMS, str(exc))
+            return
+        self._send_result(req_id, result)
 
     def _analyze_dxf(self, req_id: Any, params: dict[str, Any]) -> None:
         file_path = params.get("file_path")
@@ -382,10 +420,10 @@ class RpcServer:
     def _start_demo_job(self, req_id: Any, params: dict[str, Any]) -> None:
         steps = params.get("steps", 5)
         step_delay_ms = params.get("step_delay_ms", 20)
-        if not isinstance(steps, int) or steps < 1 or steps > 100:
+        if isinstance(steps, bool) or not isinstance(steps, int) or steps < 1 or steps > 100:
             self._send_error(req_id, ERR_INVALID_PARAMS, "steps must be integer in [1, 100]")
             return
-        if not isinstance(step_delay_ms, int) or step_delay_ms < 0 or step_delay_ms > 2000:
+        if isinstance(step_delay_ms, bool) or not isinstance(step_delay_ms, int) or step_delay_ms < 0 or step_delay_ms > 2000:
             self._send_error(req_id, ERR_INVALID_PARAMS, "step_delay_ms must be integer in [0, 2000]")
             return
 
