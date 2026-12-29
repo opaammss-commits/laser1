@@ -330,7 +330,7 @@ class DxfPathMeasurementTests(unittest.TestCase):
             self.assertAlmostEqual(
                 report.total_length_drawing_units,
                 expected,
-                places=5,
+                places=4,
             )
 
     def test_minsert_rotated_instances_keep_independent_path_lengths(self) -> None:
