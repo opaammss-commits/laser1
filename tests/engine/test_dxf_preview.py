@@ -101,6 +101,22 @@ class DxfPreviewTests(unittest.TestCase):
         self.assertEqual(result["paths"][0]["layer"], "FLAT")
         self.assertTrue(any("non-planar" in warning for warning in result["warnings"]))
 
+    def test_extreme_coordinates_are_skipped_before_svg_bounds_overflow(self) -> None:
+        import ezdxf
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "extreme-coordinates.dxf"
+            doc = ezdxf.new()
+            msp = doc.modelspace()
+            msp.add_line((0, 0), (10, 0), dxfattribs={"layer": "NORMAL"})
+            msp.add_line((1e15, 0), (1e15 + 10, 0), dxfattribs={"layer": "EXTREME"})
+            doc.saveas(path)
+            result = build_dxf_preview(path)
+        self.assertEqual(result["path_count"], 1)
+        self.assertEqual(result["paths"][0]["layer"], "NORMAL")
+        self.assertTrue(all(math.isfinite(value) for value in result["bounds"].values()))
+        self.assertTrue(any("coordinate exceeds the preview safety limit" in warning for warning in result["warnings"]))
+
     def test_unresolved_units_remain_explicit(self) -> None:
         import ezdxf
 
