@@ -1019,3 +1019,79 @@ fn accepted_orders_keep_customer_and_material_snapshots_after_archiving() {
     assert_eq!(persisted.items[1].materials[0].quantity_milli, 1_500);
     reopened.close().expect("close reopened repository");
 }
+
+
+#[test]
+fn paid_order_cancellation_is_blocked_and_cash_outflows_stay_unlinked() {
+    let root = TempDataRoot::new("payment-cancellation-boundary");
+    let repo = SqliteLocalRepository::open_in_data_root(root.path()).expect("open repository");
+
+    let paid_order = repo.create_order(&NewOrder {
+        customer_id: None,
+        items: vec![NewOrderItem {
+            description: "Partially paid job".to_string(),
+            quantity_milli: 1_000,
+            unit_price_rial: 100_000,
+            materials: vec![],
+        }],
+        discount_rial: 0,
+        tax_rial: 0,
+        notes: None,
+    }).expect("create paid order");
+    repo.record_order_payment(&NewPayment {
+        order_id: paid_order.id.clone(),
+        amount_rial: 25_000,
+        payment_method: "card".to_string(),
+        reference: None,
+        note: None,
+        paid_at: None,
+    }).expect("record partial payment");
+
+    assert!(repo.update_order_status(&paid_order.id, "cancelled").is_err(),
+        "an order with incoming payments must not be cancelled without refund handling");
+    let still_draft = repo.list_orders(Some(&paid_order.order_number)).unwrap().remove(0);
+    assert_eq!(still_draft.status, "draft");
+    assert_eq!(still_draft.paid_rial, 25_000);
+    assert_eq!(still_draft.balance_rial, 75_000);
+
+    let unpaid_order = repo.create_order(&NewOrder {
+        customer_id: None,
+        items: vec![NewOrderItem {
+            description: "Unpaid job".to_string(),
+            quantity_milli: 1_000,
+            unit_price_rial: 50_000,
+            materials: vec![],
+        }],
+        discount_rial: 0,
+        tax_rial: 0,
+        notes: None,
+    }).expect("create unpaid order");
+    let cancelled = repo.update_order_status(&unpaid_order.id, "cancelled")
+        .expect("unpaid order may be cancelled");
+    assert_eq!(cancelled.status, "cancelled");
+
+    repo.record_cash_outflow(&NewCashOutflow {
+        amount_rial: 10_000,
+        payment_method: "cash".to_string(),
+        category: "rent".to_string(),
+        reference: None,
+        note: None,
+        paid_at: None,
+    }).expect("record independent cash outflow");
+
+    assert_eq!(repo.list_order_payments(&paid_order.id).unwrap().len(), 1);
+    assert!(repo.list_order_payments(&unpaid_order.id).unwrap().is_empty());
+    assert_eq!(repo.list_cash_outflows().unwrap().len(), 1);
+    let summary = repo.get_financial_summary().expect("load financial summary");
+    assert_eq!(summary.customer_receipts_rial, 25_000);
+    assert_eq!(summary.cash_outflows_rial, 10_000);
+    assert_eq!(summary.operating_expenses_rial, 10_000);
+    assert_eq!(summary.outstanding_order_balance_rial, 75_000,
+        "cash outflows and cancelled orders must not alter customer order balances");
+
+    repo.close().expect("close repository");
+    let reopened = SqliteLocalRepository::open_in_data_root(root.path()).expect("reopen repository");
+    assert_eq!(reopened.list_order_payments(&paid_order.id).unwrap().len(), 1);
+    assert_eq!(reopened.list_cash_outflows().unwrap().len(), 1);
+    reopened.close().expect("close reopened repository");
+}
