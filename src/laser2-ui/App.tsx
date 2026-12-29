@@ -9,7 +9,7 @@ import { Sidebar } from './components/layout/Sidebar';
 import { MachinesView } from './components/machines/MachinesView';
 import { OrdersView } from './components/orders/OrdersView';
 import { Toast, type ToastMessage } from './components/ui/Toast';
-import { createOrder, listCustomers, listOrders, recordOrderPayment, toTomanFromRial, updateOrder, updateOrderStatus, type DesktopOrder } from './services/desktopApi';
+import { createOrder, listCustomers, listMaterials, listOrders, recordOrderPayment, toTomanFromRial, updateOrder, updateOrderStatus, type DesktopMaterial, type DesktopOrder } from './services/desktopApi';
 import {
   INITIAL_ACTIVITIES,
   INITIAL_CONSUMPTION_LOGS,
@@ -51,6 +51,10 @@ function mapDesktopOrder(order: DesktopOrder): Order {
     depositAmount: toTomanFromRial(order.paid_rial),
     paidAmount: toTomanFromRial(order.paid_rial),
     materialCost: toTomanFromRial(order.items.reduce((sum, item) => sum + item.material_cost_rial, 0)),
+    materialRequirements: order.items.flatMap((item) => item.materials.map((material) => ({
+      materialId: material.material_id,
+      quantityMilli: material.quantity_milli,
+    }))),
     laserServiceCost: 0,
     otherCost: 0,
     status,
@@ -79,6 +83,7 @@ export default function App() {
   const [persistentOrders, setPersistentOrders] = useState<Order[]>([]);
   const [persistentOrderRecords, setPersistentOrderRecords] = useState<DesktopOrder[]>([]);
   const [persistentCustomers, setPersistentCustomers] = useState<Customer[]>([]);
+  const [persistentMaterials, setPersistentMaterials] = useState<DesktopMaterial[]>([]);
   const [ordersLoading, setOrdersLoading] = useState(false);
   const [ordersError, setOrdersError] = useState<string | null>(null);
   const [transactions, setTransactions] = useState<Transaction[]>(INITIAL_TRANSACTIONS);
@@ -118,7 +123,10 @@ export default function App() {
     setOrdersLoading(true);
     setOrdersError(null);
     try {
-      const [apiOrders, apiCustomers] = await Promise.all([listOrders(), listCustomers()]);
+      const [apiOrders, apiCustomers, apiMaterials] = await Promise.all([
+        listOrders(), listCustomers(), listMaterials(),
+      ]);
+      setPersistentMaterials(apiMaterials);
       setPersistentOrderRecords(apiOrders);
       setPersistentOrders(apiOrders.map(mapDesktopOrder));
       setPersistentCustomers(apiCustomers.map((customer) => ({
@@ -361,6 +369,7 @@ export default function App() {
           customerId: payload.customerId || null,
           description: payload.description,
           totalToman: payload.totalAmount,
+          materials: payload.materialRequirements ?? [],
         });
         if (payload.depositAmount > 0) {
           await recordOrderPayment({
@@ -387,6 +396,7 @@ export default function App() {
         customerId: payload.customerId || null,
         description: payload.description,
         totalToman: payload.totalAmount,
+        materials: payload.materialRequirements ?? [],
       });
       if (payload.depositAmount > 0) {
         await recordOrderPayment({
@@ -532,6 +542,7 @@ export default function App() {
               key={orderPrefill ? orderPrefill.description : 'orders-default'}
               orders={persistentOrders}
               customers={persistentCustomers}
+              materials={persistentMaterials}
               loading={ordersLoading}
               error={ordersError}
               onRetry={() => void loadPersistentOrders()}
