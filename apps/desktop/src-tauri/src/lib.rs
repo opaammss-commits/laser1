@@ -71,6 +71,7 @@ pub fn run() {
             commands::record_inventory_movement,
             commands::list_orders,
             commands::create_order,
+            commands::update_order,
             commands::update_order_status,
             commands::list_order_payments,
             commands::record_order_payment,
