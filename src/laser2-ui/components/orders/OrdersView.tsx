@@ -25,6 +25,9 @@ import { Modal } from '../ui/Modal';
 interface OrdersViewProps {
   orders: Order[];
   customers: Customer[];
+  loading?: boolean;
+  error?: string | null;
+  onRetry?: () => void;
   onSaveOrder: (order: Omit<Order, 'id' | 'orderNumber'> & { id?: string }) => void;
   onUpdateStatus: (orderId: string, status: OrderStatus) => void;
   onRecordPayment: (orderId: string, amount: number, note: string) => void;
@@ -49,6 +52,9 @@ const STATUS_FILTER_OPTIONS: { value: OrderStatus | 'all'; label: string }[] = [
 export function OrdersView({
   orders,
   customers,
+  loading = false,
+  error = null,
+  onRetry,
   onSaveOrder,
   onUpdateStatus,
   onRecordPayment,
@@ -250,9 +256,28 @@ export function OrdersView({
         })}
       </div>
 
+      {error && (
+        <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-rose-300/70 bg-rose-50 px-4 py-3 text-sm text-rose-800 dark:border-rose-900/60 dark:bg-rose-950/30 dark:text-rose-200">
+          <span>{error}</span>
+          {onRetry && (
+            <button type="button" onClick={onRetry} className="rounded-md border border-current/30 px-3 py-1.5 text-xs font-medium hover:bg-rose-100 dark:hover:bg-rose-900/30">
+              تلاش دوباره
+            </button>
+          )}
+        </div>
+      )}
+
+      {loading && (
+        <div role="status" className="rounded-lg border border-slate-200 dark:border-[#252c38] px-4 py-3 text-sm text-slate-500 dark:text-[#a5b0c2]">
+          در حال دریافت سفارش‌ها از پایگاه داده...
+        </div>
+      )}
+
       {/* Orders Table */}
       <div className="rounded-xl border border-slate-200 dark:border-[#252c38] bg-white dark:bg-[#141820] overflow-hidden">
-        {filteredOrders.length === 0 ? (
+        {loading ? (
+          <div className="px-5 py-10 text-center text-sm text-slate-500 dark:text-[#909cb2]">در حال بارگذاری...</div>
+        ) : filteredOrders.length === 0 ? (
           <EmptyState
             icon={<ClipboardList className="w-5 h-5" />}
             title="سفارشی مطابق فیلتر پیدا نشد"
@@ -336,8 +361,8 @@ export function OrdersView({
                           <option value="completed" className="text-slate-900 dark:text-slate-100 bg-white dark:bg-[#141820]">
                             تکمیل شده
                           </option>
-                          <option value="delivered" className="text-slate-900 dark:text-slate-100 bg-white dark:bg-[#141820]">
-                            تحویل شده
+                          <option value="delivered" disabled className="text-slate-900 dark:text-slate-100 bg-white dark:bg-[#141820]">
+                            تحویل شده (به‌زودی)
                           </option>
                           <option value="cancelled" className="text-slate-900 dark:text-slate-100 bg-white dark:bg-[#141820]">
                             لغو شده
@@ -359,19 +384,19 @@ export function OrdersView({
                           )}
                           <button
                             type="button"
-                            onClick={() => openEditForm(order)}
-                            className="p-1.5 rounded-md text-slate-500 hover:text-slate-900 hover:bg-slate-100 dark:text-[#8b96aa] dark:hover:text-white dark:hover:bg-[#232b38] transition-colors cursor-pointer"
-                            title="ویرایش سفارش"
-                            aria-label="ویرایش سفارش"
+                            disabled
+                            className="p-1.5 rounded-md text-slate-300 dark:text-[#566174] cursor-not-allowed"
+                            title="ویرایش تا زمان اضافه‌شدن API امن غیرفعال است"
+                            aria-label="ویرایش سفارش (به‌زودی)"
                           >
                             <Pencil className="w-4 h-4" />
                           </button>
                           <button
                             type="button"
-                            onClick={() => setDeleteTarget(order)}
-                            className="p-1.5 rounded-md text-slate-500 hover:text-rose-600 hover:bg-rose-500/10 dark:text-[#8b96aa] dark:hover:text-rose-400 transition-colors cursor-pointer"
-                            title="حذف سفارش"
-                            aria-label="حذف سفارش"
+                            disabled
+                            className="p-1.5 rounded-md text-slate-300 dark:text-[#566174] cursor-not-allowed"
+                            title="حذف تا زمان اضافه‌شدن API امن غیرفعال است"
+                            aria-label="حذف سفارش (به‌زودی)"
                           >
                             <Trash2 className="w-4 h-4" />
                           </button>
