@@ -29,12 +29,8 @@ const MANAGEMENT_ITEMS: {
   label: string;
   icon: typeof Home;
 }[] = [
-  { id: 'dxf', label: 'محاسبه و نمایش DXF', icon: FileCode2 },
   { id: 'orders', label: 'مدیریت سفارش‌ها', icon: ClipboardList },
-  { id: 'machines', label: 'مدیریت دستگاه‌ها', icon: Cpu },
-  { id: 'customers', label: 'مدیریت مشتریان', icon: Users },
   { id: 'inventory', label: 'مدیریت مواد و انبار', icon: Layers },
-  { id: 'finance', label: 'مدیریت مالی', icon: Wallet },
 ];
 
 export function Sidebar({
@@ -58,7 +54,7 @@ export function Sidebar({
       <div className="h-16 px-5 flex items-center justify-between border-b border-slate-200 dark:border-[#222834] shrink-0">
         <button
           type="button"
-          onClick={() => handleSelect('dashboard')}
+          onClick={() => handleSelect('dxf')}
           className="flex items-center gap-2.5 text-start cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 rounded-lg"
         >
           <span className="w-8 h-8 rounded-lg bg-amber-600/15 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
@@ -110,7 +106,7 @@ export function Sidebar({
         >
           <span className="flex items-center gap-2.5 min-w-0">
             <Home className="w-4 h-4 shrink-0" />
-            <span className="truncate">داشبورد کارگاه</span>
+            <span className="truncate">محاسبه و نمایش DXF</span>
           </span>
         </button>
 
