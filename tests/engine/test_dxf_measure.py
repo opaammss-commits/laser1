@@ -977,5 +977,88 @@ class DxfPathMeasurementTests(unittest.TestCase):
             self.assertAlmostEqual(nested.length_drawing_units, math.sqrt(52.0), places=8)
 
 
+
+    def test_seeded_generated_geometry_matches_independent_length_formulas(self) -> None:
+        import random
+        import ezdxf
+
+        rng = random.Random(20261229)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "generated-geometry.dxf"
+            doc = ezdxf.new("R2013")
+            doc.header["$INSUNITS"] = 4
+            doc.layers.new("CUT_A")
+            doc.layers.new("CUT_B")
+            msp = doc.modelspace()
+            expected_by_layer = {"CUT_A": 0.0, "CUT_B": 0.0}
+
+            for index in range(80):
+                layer = "CUT_A" if index % 2 == 0 else "CUT_B"
+                x, y = rng.uniform(-500, 500), rng.uniform(-500, 500)
+                if index % 4 == 0:
+                    dx, dy = rng.uniform(-40, 40), rng.uniform(-40, 40)
+                    msp.add_line(
+                        (x, y), (x + dx, y + dy),
+                        dxfattribs={"layer": layer},
+                    )
+                    expected = math.hypot(dx, dy)
+                elif index % 4 == 1:
+                    radius = rng.uniform(0.1, 80)
+                    msp.add_circle(
+                        (x, y), radius,
+                        dxfattribs={"layer": layer},
+                    )
+                    expected = 2.0 * math.pi * radius
+                elif index % 4 == 2:
+                    radius = rng.uniform(0.1, 80)
+                    start = rng.uniform(0, 300)
+                    sweep = rng.uniform(0.1, 59.9)
+                    msp.add_arc(
+                        (x, y), radius, start, start + sweep,
+                        dxfattribs={"layer": layer},
+                    )
+                    expected = radius * math.radians(sweep)
+                else:
+                    dx, dy = rng.uniform(1, 50), rng.uniform(1, 50)
+                    bulge = rng.uniform(-1.5, 1.5)
+                    msp.add_lwpolyline(
+                        [(x, y, bulge), (x + dx, y + dy, 0.0)],
+                        format="xyb",
+                        dxfattribs={"layer": layer},
+                    )
+                    chord = math.hypot(dx, dy)
+                    magnitude = abs(bulge)
+                    expected = (
+                        chord if magnitude < 1e-14
+                        else chord * (1.0 + magnitude * magnitude)
+                        * math.atan(magnitude) / magnitude
+                    )
+                expected_by_layer[layer] += expected
+
+            doc.saveas(path)
+            report = measure_modelspace_paths(path)
+            actual_by_layer = {
+                item.layer: item.total_length_drawing_units
+                for item in report.by_layer
+            }
+            self.assertEqual(report.entity_count, 80)
+            self.assertEqual(report.measured_path_count, 80)
+            self.assertEqual(set(actual_by_layer), {"CUT_A", "CUT_B"})
+            for layer in expected_by_layer:
+                self.assertAlmostEqual(
+                    actual_by_layer[layer], expected_by_layer[layer], places=7
+                )
+            self.assertAlmostEqual(
+                report.total_length_drawing_units,
+                sum(expected_by_layer.values()),
+                places=7,
+            )
+            self.assertAlmostEqual(
+                report.total_length_mm,
+                sum(expected_by_layer.values()),
+                places=7,
+            )
+
+
 if __name__ == "__main__":
     unittest.main()
