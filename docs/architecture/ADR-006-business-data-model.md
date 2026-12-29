@@ -40,7 +40,7 @@ All persisted monetary values use signed 64-bit integer Rial, matching the exist
 
 ## Safety and migration
 
-Migrations v2 and v3 run inside the existing migration transaction and does not rewrite or reseed `bootstrap_config`. Existing v1 data remains in place. Foreign keys, check constraints, parameterized queries, and integer monetary columns remain mandatory. The migration is intentionally additive; no destructive table or column changes are included.
+Migrations v2–v4 run inside the existing migration transaction and do not rewrite or reseed `bootstrap_config`. Existing v1 data remains in place. Foreign keys, check constraints, parameterized queries, and integer monetary columns remain mandatory. The migration is intentionally additive; no destructive table or column changes are included.
 
 ## Repository invariants implemented so far
 
