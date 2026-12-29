@@ -43,6 +43,10 @@ class JobRegistry:
         for handle in handles:
             handle.cancel()
 
+    def active_count(self) -> int:
+        with self._lock:
+            return len(self._jobs)
+
     def finish(self, job_id: str) -> None:
         with self._lock:
             self._jobs.pop(job_id, None)
