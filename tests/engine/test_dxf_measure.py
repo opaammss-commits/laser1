@@ -1168,10 +1168,6 @@ class DxfPathMeasurementTests(unittest.TestCase):
             )
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
     def test_ellipse_extreme_aspect_ratios_and_parameter_spans_match_independent_simpson_reference(self) -> None:
         import ezdxf
 
@@ -1257,3 +1253,7 @@ if __name__ == "__main__":
                     max(0.08, reference_item.length_drawing_units * 0.002),
                 )
                 self.assertTrue(math.isfinite(reference_item.length_drawing_units))
+
+
+if __name__ == "__main__":
+    unittest.main()
