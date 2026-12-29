@@ -22,7 +22,7 @@ Archiving preserves historical order references. Physical deletion is intentiona
 - `create_order(input)`, `get_order(id)`, `list_orders(customer_id,status)`, `update_order(id,input)`, `transition_order_status(id,status)`, `archive_order(id)`
 - `record_payment(input)`, `list_payments(order_id)`
 
-Order item description, unit price, quantity, material cost, rates, and additional cost are snapshots. An order with payments cannot have its line items replaced. Refunds must reference a receipt on the same order and cumulative refunds cannot exceed that receipt. Payment and its financial-ledger entry are written in one SQLite transaction. Paid amount and balance are derived from receipt/refund records.
+Order item description, unit price, quantity, material cost, rates, and additional cost are snapshots. An order with payments cannot have its line items replaced. Refunds must reference a receipt on the same order and cumulative refunds cannot exceed that receipt. Payment and its financial-ledger entry are written in one SQLite transaction. Cancelled orders reject all new receipts and refunds. Paid amount and balance are derived from receipt/refund records.
 
 Allowed order states: `draft`, `quoted`, `confirmed`, `in_production`, `ready`, `completed`, `cancelled`. Transitions are validated by the repository. Cancelling an order with recorded receipts is blocked until those receipts have been fully refunded, so cancellation cannot silently remove a customer credit from balance reports.
 
