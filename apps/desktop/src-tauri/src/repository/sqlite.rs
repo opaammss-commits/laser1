@@ -9,7 +9,7 @@
 //! - Clean connection closure via `close()` and `Drop`.
 //! - Zero floating-point columns anywhere in the schema.
 
-use super::{AppRepository, Customer, CustomerUpdate, NewCustomer, RepoError};
+use super::{AppRepository, Customer, CustomerUpdate, Material, MaterialUpdate, NewCustomer, NewInventoryMovement, NewMaterial, RepoError};
 use crate::config::{resolve_data_root, BootstrapConfig, DataDirectories};
 use rusqlite::{params, Connection, ErrorCode, OptionalExtension};
 use std::path::{Path, PathBuf};
@@ -387,6 +387,143 @@ impl AppRepository for SqliteLocalRepository {
         Ok(())
     }
 
+    fn list_materials(&self, search: Option<&str>) -> Result<Vec<Material>, RepoError> {
+        let guard = self.conn.lock()
+            .map_err(|_| RepoError::Storage("Repository lock poisoned".to_string()))?;
+        let conn = guard.as_ref().ok_or(RepoError::Closed)?;
+        let term = search.map(str::trim).filter(|value| !value.is_empty());
+        let mut stmt = conn.prepare(
+            "SELECT m.id, m.name, m.material_type, m.thickness_microns, m.stock_unit,
+                    m.reorder_level_milli, m.default_unit_cost_rial,
+                    COALESCE((SELECT SUM(im.quantity_delta_milli)
+                              FROM inventory_movements im WHERE im.material_id = m.id), 0),
+                    m.created_at, m.updated_at
+             FROM materials m
+             WHERE m.is_active = 1
+               AND (?1 IS NULL OR m.name LIKE '%' || ?1 || '%' OR m.material_type LIKE '%' || ?1 || '%')
+             ORDER BY m.name COLLATE NOCASE"
+        ).map_err(|e| map_sqlite_error(&self.db_path, e))?;
+        let rows = stmt.query_map([term], material_from_row)
+            .map_err(|e| map_sqlite_error(&self.db_path, e))?;
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(|e| map_sqlite_error(&self.db_path, e))
+    }
+
+    fn create_material(&self, material: &NewMaterial) -> Result<Material, RepoError> {
+        validate_material(&material.name, &material.material_type, material.thickness_microns,
+            &material.stock_unit, material.reorder_level_milli, material.default_unit_cost_rial)?;
+        let id = uuid::Uuid::now_v7().to_string();
+        let name = material.name.trim();
+        let material_type = material.material_type.trim();
+        let mut guard = self.conn.lock()
+            .map_err(|_| RepoError::Storage("Repository lock poisoned".to_string()))?;
+        let conn = guard.as_mut().ok_or(RepoError::Closed)?;
+        let tx = conn.transaction().map_err(|e| map_sqlite_error(&self.db_path, e))?;
+        tx.execute(
+            "INSERT INTO materials (id, name, material_type, thickness_microns, stock_unit,
+                reorder_level_milli, default_unit_cost_rial, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7,
+                strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
+                strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
+            params![id, name, material_type, material.thickness_microns, material.stock_unit,
+                material.reorder_level_milli, material.default_unit_cost_rial],
+        ).map_err(|e| map_sqlite_error(&self.db_path, e))?;
+        let created = query_material(&tx, &id).map_err(|e| map_sqlite_error(&self.db_path, e))?;
+        tx.commit().map_err(|e| map_sqlite_error(&self.db_path, e))?;
+        Ok(created)
+    }
+
+    fn update_material(&self, material: &MaterialUpdate) -> Result<Material, RepoError> {
+        validate_material(&material.name, &material.material_type, material.thickness_microns,
+            &material.stock_unit, material.reorder_level_milli, material.default_unit_cost_rial)?;
+        let mut guard = self.conn.lock()
+            .map_err(|_| RepoError::Storage("Repository lock poisoned".to_string()))?;
+        let conn = guard.as_mut().ok_or(RepoError::Closed)?;
+        let tx = conn.transaction().map_err(|e| map_sqlite_error(&self.db_path, e))?;
+        let existing_unit: Option<String> = tx.query_row(
+            "SELECT stock_unit FROM materials WHERE id = ?1 AND is_active = 1",
+            [&material.id], |row| row.get(0)
+        ).optional().map_err(|e| map_sqlite_error(&self.db_path, e))?;
+        let existing_unit = existing_unit.ok_or_else(|| RepoError::Storage("Material not found or inactive".to_string()))?;
+        if existing_unit != material.stock_unit {
+            let has_movements: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM inventory_movements WHERE material_id = ?1)",
+                [&material.id], |row| row.get(0)
+            ).map_err(|e| map_sqlite_error(&self.db_path, e))?;
+            if has_movements {
+                return Err(RepoError::Storage("Stock unit cannot change after inventory movements exist".to_string()));
+            }
+        }
+        tx.execute(
+            "UPDATE materials SET name = ?2, material_type = ?3, thickness_microns = ?4,
+                stock_unit = ?5, reorder_level_milli = ?6, default_unit_cost_rial = ?7,
+                updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+             WHERE id = ?1 AND is_active = 1",
+            params![material.id, material.name.trim(), material.material_type.trim(),
+                material.thickness_microns, material.stock_unit, material.reorder_level_milli,
+                material.default_unit_cost_rial],
+        ).map_err(|e| map_sqlite_error(&self.db_path, e))?;
+        let updated = query_material(&tx, &material.id)
+            .map_err(|e| map_sqlite_error(&self.db_path, e))?;
+        tx.commit().map_err(|e| map_sqlite_error(&self.db_path, e))?;
+        Ok(updated)
+    }
+
+    fn archive_material(&self, id: &str) -> Result<(), RepoError> {
+        let guard = self.conn.lock()
+            .map_err(|_| RepoError::Storage("Repository lock poisoned".to_string()))?;
+        let conn = guard.as_ref().ok_or(RepoError::Closed)?;
+        let changed = conn.execute(
+            "UPDATE materials SET is_active = 0,
+                updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+             WHERE id = ?1 AND is_active = 1",
+            [id],
+        ).map_err(|e| map_sqlite_error(&self.db_path, e))?;
+        if changed != 1 {
+            return Err(RepoError::Storage("Material not found or already inactive".to_string()));
+        }
+        Ok(())
+    }
+
+    fn record_inventory_movement(&self, movement: &NewInventoryMovement) -> Result<Material, RepoError> {
+        validate_movement(movement)?;
+        let id = uuid::Uuid::now_v7().to_string();
+        let mut guard = self.conn.lock()
+            .map_err(|_| RepoError::Storage("Repository lock poisoned".to_string()))?;
+        let conn = guard.as_mut().ok_or(RepoError::Closed)?;
+        let tx = conn.transaction().map_err(|e| map_sqlite_error(&self.db_path, e))?;
+        let active: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM materials WHERE id = ?1 AND is_active = 1)",
+            [&movement.material_id], |row| row.get(0)
+        ).map_err(|e| map_sqlite_error(&self.db_path, e))?;
+        if !active {
+            return Err(RepoError::Storage("Material not found or inactive".to_string()));
+        }
+        let current: i64 = tx.query_row(
+            "SELECT COALESCE(SUM(quantity_delta_milli), 0)
+             FROM inventory_movements WHERE material_id = ?1",
+            [&movement.material_id], |row| row.get(0)
+        ).map_err(|e| map_sqlite_error(&self.db_path, e))?;
+        let next = current.checked_add(movement.quantity_delta_milli)
+            .ok_or_else(|| RepoError::Storage("Inventory quantity overflow".to_string()))?;
+        if next < 0 {
+            return Err(RepoError::Storage("Inventory movement would make stock negative".to_string()));
+        }
+        tx.execute(
+            "INSERT INTO inventory_movements (id, material_id, quantity_delta_milli, unit_cost_rial,
+                movement_type, reference_type, reference_id, note, occurred_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8,
+                strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
+            params![id, movement.material_id, movement.quantity_delta_milli, movement.unit_cost_rial,
+                movement.movement_type, clean_optional(movement.reference_type.as_deref()),
+                clean_optional(movement.reference_id.as_deref()), clean_optional(movement.note.as_deref())],
+        ).map_err(|e| map_sqlite_error(&self.db_path, e))?;
+        let updated = query_material(&tx, &movement.material_id)
+            .map_err(|e| map_sqlite_error(&self.db_path, e))?;
+        tx.commit().map_err(|e| map_sqlite_error(&self.db_path, e))?;
+        Ok(updated)
+    }
+
     fn close(&self) -> Result<(), RepoError> {
         self.close_connection()
     }
@@ -569,6 +706,67 @@ fn migrate_and_seed(
     Ok(())
 }
 
+
+fn material_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Material> {
+    Ok(Material {
+        id: row.get(0)?,
+        name: row.get(1)?,
+        material_type: row.get(2)?,
+        thickness_microns: row.get(3)?,
+        stock_unit: row.get(4)?,
+        reorder_level_milli: row.get(5)?,
+        default_unit_cost_rial: row.get(6)?,
+        stock_quantity_milli: row.get(7)?,
+        created_at: row.get(8)?,
+        updated_at: row.get(9)?,
+    })
+}
+
+fn query_material(conn: &Connection, id: &str) -> rusqlite::Result<Material> {
+    conn.query_row(
+        "SELECT m.id, m.name, m.material_type, m.thickness_microns, m.stock_unit,
+                m.reorder_level_milli, m.default_unit_cost_rial,
+                COALESCE((SELECT SUM(im.quantity_delta_milli)
+                          FROM inventory_movements im WHERE im.material_id = m.id), 0),
+                m.created_at, m.updated_at
+         FROM materials m WHERE m.id = ?1",
+        [id], material_from_row
+    )
+}
+
+fn validate_material(name: &str, material_type: &str, thickness_microns: Option<i64>,
+    stock_unit: &str, reorder_level_milli: i64, default_unit_cost_rial: i64) -> Result<(), RepoError> {
+    if name.trim().is_empty() || name.trim().chars().count() > 120 {
+        return Err(RepoError::Storage("Material name must contain 1 to 120 characters".to_string()));
+    }
+    if material_type.trim().is_empty() || material_type.trim().chars().count() > 60 {
+        return Err(RepoError::Storage("Material type must contain 1 to 60 characters".to_string()));
+    }
+    if thickness_microns.is_some_and(|value| value <= 0) {
+        return Err(RepoError::Storage("Material thickness must be positive".to_string()));
+    }
+    if !["sheet", "meter", "piece"].contains(&stock_unit) {
+        return Err(RepoError::Storage("Unsupported material stock unit".to_string()));
+    }
+    if reorder_level_milli < 0 || default_unit_cost_rial < 0 {
+        return Err(RepoError::Storage("Reorder level and unit cost cannot be negative".to_string()));
+    }
+    Ok(())
+}
+
+fn validate_movement(movement: &NewInventoryMovement) -> Result<(), RepoError> {
+    if movement.quantity_delta_milli == 0 || movement.unit_cost_rial < 0 {
+        return Err(RepoError::Storage("Inventory quantity must be non-zero and unit cost cannot be negative".to_string()));
+    }
+    match movement.movement_type.as_str() {
+        "purchase" | "return" if movement.quantity_delta_milli <= 0 =>
+            Err(RepoError::Storage("Purchase and return movements must increase stock".to_string())),
+        "consumption" if movement.quantity_delta_milli >= 0 =>
+            Err(RepoError::Storage("Consumption movements must decrease stock".to_string())),
+        "purchase" | "return" | "consumption" | "adjustment" => Ok(()),
+        _ => Err(RepoError::Storage("Unsupported inventory movement type".to_string())),
+    }
+}
 
 fn customer_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Customer> {
     Ok(Customer {
