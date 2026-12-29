@@ -10,7 +10,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "engine"))
 
-from lasercalc_engine.dxf.measure import measure_modelspace_paths  # noqa: E402
+from lasercalc_engine.dxf.measure import (  # noqa: E402
+    _require_finite,
+    measure_modelspace_paths,
+)
 
 
 class DxfPathMeasurementTests(unittest.TestCase):
@@ -20,6 +23,12 @@ class DxfPathMeasurementTests(unittest.TestCase):
             import ezdxf  # noqa: F401
         except ImportError:
             raise unittest.SkipTest("ezdxf geometry extra is not installed")
+
+    def test_non_finite_geometry_values_are_rejected(self) -> None:
+        for values in ((float("nan"),), (float("inf"),), (1.0, float("-inf"))):
+            with self.subTest(values=values):
+                with self.assertRaisesRegex(ValueError, "non-finite"):
+                    _require_finite(values, "fixture geometry")
 
     def test_exact_line_circle_arc_and_bulge_polyline_lengths(self) -> None:
         import ezdxf
