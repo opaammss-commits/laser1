@@ -126,11 +126,23 @@ impl ManagementRepository for SqliteLocalRepository {
     fn archive_customer(&self, id: &str) -> Result<(), RepoError> {
         let id=validate_id(id)?;
         self.with_connection(|conn| {
-            let changed=conn.execute(
-                "UPDATE customers SET archived_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')
-                 WHERE id=?1 AND archived_at IS NULL", params![id]
-            ).map_err(|e| RepoError::Storage(format!("Archive customer failed: {e}")))?;
-            if changed==0 { return Err(RepoError::NotFound("Active customer not found".into())); }
+            let tx=conn.transaction().map_err(|e|RepoError::Storage(format!("Begin customer archive failed: {e}")))?;
+            let active:i64=tx.query_row("SELECT COUNT(*) FROM customers WHERE id=?1 AND archived_at IS NULL",params![id],|r|r.get(0))
+                .map_err(|e|RepoError::Storage(format!("Check customer before archive failed: {e}")))?;
+            if active==0{return Err(RepoError::NotFound("Active customer not found".into()));}
+            let balance:i64=tx.query_row(
+                "SELECT
+                   COALESCE((SELECT SUM(oi.line_total_rial) FROM orders o JOIN order_items oi ON oi.order_id=o.id
+                     WHERE o.customer_id=?1 AND o.archived_at IS NULL AND o.status IN ('confirmed','in_production','ready','completed')),0)
+                   - COALESCE((SELECT SUM(CASE p.direction WHEN 'receipt' THEN p.amount_rial ELSE -p.amount_rial END)
+                     FROM orders o JOIN payments p ON p.order_id=o.id
+                     WHERE o.customer_id=?1 AND o.archived_at IS NULL AND o.status IN ('confirmed','in_production','ready','completed')),0)",
+                params![id],|r|r.get(0)
+            ).map_err(|e|RepoError::Storage(format!("Check customer balance before archive failed: {e}")))?;
+            if balance!=0{return Err(RepoError::Validation("A customer with an outstanding balance or credit cannot be archived".into()));}
+            tx.execute("UPDATE customers SET archived_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?1 AND archived_at IS NULL",params![id])
+                .map_err(|e|RepoError::Storage(format!("Archive customer failed: {e}")))?;
+            tx.commit().map_err(|e|RepoError::Storage(format!("Commit customer archive failed: {e}")))?;
             Ok(())
         })
     }
@@ -282,12 +294,19 @@ impl ManagementRepository for SqliteLocalRepository {
     fn archive_order(&self,id:&str)->Result<(),RepoError>{
         let id=validate_id(id)?;
         self.with_connection(|conn|{
-            let has_payments:i64=conn.query_row("SELECT COUNT(*) FROM payments WHERE order_id=?1",params![id],|r|r.get(0))
+            let tx=conn.transaction().map_err(|e|RepoError::Storage(format!("Begin order archive failed: {e}")))?;
+            let status:String=tx.query_row("SELECT status FROM orders WHERE id=?1 AND archived_at IS NULL",params![id],|r|r.get(0))
+                .optional().map_err(|e|RepoError::Storage(format!("Read order status before archive failed: {e}")))?
+                .ok_or_else(||RepoError::NotFound("Active order not found".into()))?;
+            if !matches!(status.as_str(),"draft"|"quoted"|"cancelled"){
+                return Err(RepoError::Validation("Only draft, quoted, or cancelled orders can be archived; active sales must remain in financial reports".into()));
+            }
+            let has_payments:i64=tx.query_row("SELECT COUNT(*) FROM payments WHERE order_id=?1",params![id],|r|r.get(0))
                 .map_err(|e|RepoError::Storage(format!("Check order payments failed: {e}")))?;
-            if has_payments>0{return Err(RepoError::Validation("An order with payments cannot be archived".into()));}
-            let changed=conn.execute("UPDATE orders SET archived_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?1 AND archived_at IS NULL",params![id])
+            if has_payments>0{return Err(RepoError::Validation("An order with payment history cannot be archived".into()));}
+            tx.execute("UPDATE orders SET archived_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?1 AND archived_at IS NULL",params![id])
                 .map_err(|e|RepoError::Storage(format!("Archive order failed: {e}")))?;
-            if changed==0{return Err(RepoError::NotFound("Active order not found".into()));}
+            tx.commit().map_err(|e|RepoError::Storage(format!("Commit order archive failed: {e}")))?;
             Ok(())
         })
     }
