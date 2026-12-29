@@ -191,7 +191,12 @@ class DxfPreviewTests(unittest.TestCase):
             if item.length_mm is not None
         }
         self.assertTrue({"LINE", "LWPOLYLINE", "CIRCLE", "ARC", "ELLIPSE", "SPLINE"}.issubset(measured))
-        self.assertAlmostEqual(measured["LINE"].length_mm, 5.0, places=6)
+        cut_lines = [
+            item for item in report.measurements
+            if item.entity_type == "LINE" and item.layer == "CUT" and item.length_mm is not None
+        ]
+        self.assertEqual(len(cut_lines), 1)
+        self.assertAlmostEqual(cut_lines[0].length_mm, 5.0, places=6)
         self.assertAlmostEqual(measured["CIRCLE"].length_mm, 4 * math.pi, places=6)
         self.assertAlmostEqual(measured["ARC"].length_mm, 1.5 * math.pi, places=6)
         block_measurements = [
