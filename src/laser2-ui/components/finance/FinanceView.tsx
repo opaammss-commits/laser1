@@ -6,7 +6,6 @@ import {
   Search,
   Trash2,
 } from 'lucide-react';
-import { MONTHLY_REPORT_DATA, YEARLY_REPORT_DATA } from '../../data/mockData';
 import type {
   Customer,
   ExpenseCategory,
@@ -26,11 +25,16 @@ import {
 import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { EmptyState } from '../ui/EmptyState';
 import { Modal } from '../ui/Modal';
+import type { DesktopFinancialSummary } from '../../services/desktopApi';
 
 interface FinanceViewProps {
   transactions: Transaction[];
   orders: Order[];
   customers: Customer[];
+  financialSummary: DesktopFinancialSummary | null;
+  loading: boolean;
+  error: string | null;
+  onRetry: () => void;
   onAddTransaction: (tx: Omit<Transaction, 'id'>) => void;
   onDeleteTransaction: (txId: string) => void;
 }
@@ -41,6 +45,10 @@ export function FinanceView({
   transactions,
   orders,
   customers,
+  financialSummary,
+  loading,
+  error,
+  onRetry,
   onAddTransaction,
   onDeleteTransaction,
 }: FinanceViewProps) {
@@ -75,15 +83,19 @@ export function FinanceView({
     [transactions],
   );
 
-  const netProfit = totalRevenue - totalExpenses;
+  const netProfit = financialSummary
+    ? Math.round(financialSummary.net_profit_rial / 10)
+    : totalRevenue - totalExpenses;
 
-  const customerReceivables = useMemo(
-    () =>
-      orders
-        .filter((o) => o.status !== 'cancelled')
-        .reduce((s, o) => s + getOrderRemaining(o.totalAmount, o.paidAmount), 0),
+  const calculatedReceivables = useMemo(
+    () => orders
+      .filter((o) => o.status !== 'cancelled')
+      .reduce((s, o) => s + getOrderRemaining(o.totalAmount, o.paidAmount), 0),
     [orders],
   );
+  const customerReceivables = financialSummary
+    ? Math.round(financialSummary.outstanding_order_balance_rial / 10)
+    : calculatedReceivables;
 
   const expenseBreakdown = useMemo(() => {
     const categories = Object.keys(EXPENSE_CATEGORY_LABELS) as ExpenseCategory[];
@@ -119,8 +131,27 @@ export function FinanceView({
       .sort((a, b) => b.date.localeCompare(a.date));
   }, [transactions, txFilterType, txCategoryFilter, txSearch]);
 
-  const chartData =
-    reportPeriod === 'monthly' ? MONTHLY_REPORT_DATA : YEARLY_REPORT_DATA;
+  const chartData = useMemo(() => {
+    const now = new Date();
+    const periods = reportPeriod === 'monthly'
+      ? Array.from({ length: 6 }, (_, index) => new Date(now.getFullYear(), now.getMonth() - 5 + index, 1))
+      : Array.from({ length: 5 }, (_, index) => new Date(now.getFullYear() - 4 + index, 0, 1));
+    return periods.map((period) => {
+      const key = reportPeriod === 'monthly'
+        ? `${period.getFullYear()}-${String(period.getMonth() + 1).padStart(2, '0')}`
+        : String(period.getFullYear());
+      const rows = transactions.filter((tx) => reportPeriod === 'monthly'
+        ? tx.date.startsWith(key)
+        : tx.date.startsWith(key));
+      return {
+        label: reportPeriod === 'monthly'
+          ? new Intl.DateTimeFormat('fa-IR', { month: 'short' }).format(period)
+          : new Intl.NumberFormat('fa-IR', { useGrouping: false }).format(period.getFullYear()),
+        revenue: rows.filter((tx) => tx.type === 'income').reduce((sum, tx) => sum + tx.amount, 0),
+        expenses: rows.filter((tx) => tx.type === 'expense').reduce((sum, tx) => sum + tx.amount, 0),
+      };
+    });
+  }, [transactions, reportPeriod]);
   const maxChartVal = Math.max(
     1,
     ...chartData.flatMap((d) => [d.revenue, d.expenses]),
@@ -144,6 +175,7 @@ export function FinanceView({
   const handleSubmitTransaction = (e: React.FormEvent) => {
     e.preventDefault();
     if (!modalType || !title.trim() || amount <= 0) return;
+    if (modalType === 'income' && !orderId) return;
 
     onAddTransaction({
       type: modalType,
@@ -180,6 +212,8 @@ export function FinanceView({
 
   return (
     <div className="space-y-5">
+      {loading && <div role="status" className="rounded-lg border border-slate-200 dark:border-[#252c38] px-4 py-3 text-sm text-slate-500 dark:text-[#a5b0c2]">در حال بارگذاری دفتر مالی از SQLite…</div>}
+      {error && <div role="alert" className="flex items-center justify-between gap-3 rounded-lg border border-rose-300/70 bg-rose-50 px-4 py-3 text-sm text-rose-800 dark:border-rose-900/60 dark:bg-rose-950/30 dark:text-rose-200"><span>{error}</span><button type="button" onClick={onRetry} className="rounded-md border border-current/30 px-3 py-1.5 text-xs font-medium">تلاش دوباره</button></div>}
       {/* KPI Summary Strip */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         <div className="p-5 rounded-xl border border-slate-200 dark:border-[#252c38] bg-white dark:bg-[#141820]">
@@ -254,6 +288,7 @@ export function FinanceView({
           <button
             type="button"
             onClick={() => openModal('income')}
+            data-testid="finance-add-income"
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs sm:text-sm font-medium bg-emerald-600 hover:bg-emerald-700 text-white transition-colors cursor-pointer whitespace-nowrap shrink-0"
           >
             <Plus className="w-4 h-4" />
@@ -262,6 +297,7 @@ export function FinanceView({
           <button
             type="button"
             onClick={() => openModal('expense')}
+            data-testid="finance-add-expense"
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs sm:text-sm font-medium border border-slate-300 dark:border-[#323c4e] bg-white dark:bg-[#141820] text-slate-800 dark:text-[#e2e7f0] hover:bg-slate-50 dark:hover:bg-[#1c2330] transition-colors cursor-pointer whitespace-nowrap shrink-0"
           >
             <Plus className="w-4 h-4" />
@@ -628,6 +664,7 @@ export function FinanceView({
                 min={1000}
                 step={10000}
                 value={amount || ''}
+                data-testid="finance-amount"
                 onChange={(e) => setAmount(Number(e.target.value) || 0)}
                 dir="ltr"
                 className="w-full h-10 px-3 rounded-lg border border-slate-200 dark:border-[#2b3342] bg-slate-50 dark:bg-[#0f131a] text-sm font-mono tabular-nums text-slate-900 dark:text-[#edf0f5]"
@@ -656,6 +693,7 @@ export function FinanceView({
               type="text"
               required
               value={title}
+              data-testid="finance-title"
               onChange={(e) => setTitle(e.target.value)}
               placeholder={
                 modalType === 'income'
@@ -673,6 +711,7 @@ export function FinanceView({
               </label>
               <select
                 value={expenseCategory}
+                data-testid="finance-expense-category"
                 onChange={(e) => setExpenseCategory(e.target.value as ExpenseCategory)}
                 className="w-full h-10 px-3 rounded-lg border border-slate-200 dark:border-[#2b3342] bg-slate-50 dark:bg-[#0f131a] text-sm text-slate-900 dark:text-[#edf0f5]"
               >
@@ -723,7 +762,9 @@ export function FinanceView({
                   ارتباط با سفارش (اختیاری)
                 </label>
                 <select
+                  required={modalType === 'income'}
                   value={orderId}
+                  data-testid="finance-order"
                   onChange={(e) => setOrderId(e.target.value)}
                   className="w-full h-10 px-3 rounded-lg border border-slate-200 dark:border-[#2b3342] bg-slate-50 dark:bg-[#0f131a] text-sm text-slate-900 dark:text-[#edf0f5]"
                 >
