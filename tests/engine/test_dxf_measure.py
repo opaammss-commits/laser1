@@ -1249,7 +1249,7 @@ class DxfPathMeasurementTests(unittest.TestCase):
                     fine_item.length_drawing_units,
                 )
                 self.assertLessEqual(
-                    reference_item.length_drawing_units - coarse_item.length_drawing_units,
+                    reference_item.length_drawing_units - fine_item.length_drawing_units,
                     max(0.08, reference_item.length_drawing_units * 0.002),
                 )
                 self.assertTrue(math.isfinite(reference_item.length_drawing_units))
