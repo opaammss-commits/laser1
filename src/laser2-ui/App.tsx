@@ -4,6 +4,7 @@ import { DashboardView } from './components/dashboard/DashboardView';
 import { DxfCalculatorView } from './components/dxf/DxfCalculatorView';
 import { FinanceView } from './components/finance/FinanceView';
 import { InventoryView } from './components/inventory/InventoryView';
+import { ProfilesView } from '../components/ProfilesView';
 import { Header } from './components/layout/Header';
 import { Sidebar } from './components/layout/Sidebar';
 import { MachinesView } from './components/machines/MachinesView';
@@ -515,6 +516,8 @@ export default function App() {
               onDeleteCustomer={handleDeleteCustomer}
             />
           )}
+
+          {activeSection === 'profiles' && <ProfilesView />}
 
           {activeSection === 'inventory' && (
             <InventoryView
