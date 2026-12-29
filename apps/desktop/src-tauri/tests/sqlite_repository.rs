@@ -197,7 +197,7 @@ fn rejects_unsupported_future_schema_version_without_modifying_file() {
             err,
             RepoError::UnsupportedSchemaVersion {
                 found: 99,
-                supported: 4
+                supported: CURRENT_SCHEMA_VERSION
             }
         ),
         "unexpected error: {err:?}"
