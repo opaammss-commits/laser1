@@ -617,13 +617,34 @@ impl AppRepository for SqliteLocalRepository {
         for item in &order.items {
             let line = i64::try_from((i128::from(item.quantity_milli) * i128::from(item.unit_price_rial) + 500) / 1000)
                 .map_err(|_| RepoError::Storage("Order line total exceeds supported Rial range".to_string()))?;
+            let item_id = uuid::Uuid::now_v7().to_string();
             tx.execute(
                 "INSERT INTO order_items (id, order_id, description, quantity_milli, unit_price_rial,
                     line_total_rial, material_cost_rial, created_at)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
-                params![uuid::Uuid::now_v7().to_string(), id, item.description.trim(),
+                params![item_id, id, item.description.trim(),
                     item.quantity_milli, item.unit_price_rial, line, item.material_cost_rial]
             ).map_err(|e| map_sqlite_error(&self.db_path, e))?;
+            for requirement in &item.materials {
+                if requirement.quantity_milli <= 0 {
+                    return Err(RepoError::Storage("Required material quantity must be greater than zero".to_string()));
+                }
+                let snapshot: Option<(String, String, i64)> = tx.query_row(
+                    "SELECT name, stock_unit, default_unit_cost_rial FROM materials
+                     WHERE id = ?1 AND is_active = 1",
+                    [&requirement.material_id],
+                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+                ).optional().map_err(|e| map_sqlite_error(&self.db_path, e))?;
+                let (material_name, stock_unit, unit_cost_rial) = snapshot
+                    .ok_or_else(|| RepoError::Storage("Order references a missing or inactive material".to_string()))?;
+                tx.execute(
+                    "INSERT INTO order_item_materials (id, order_item_id, material_id,
+                        material_name_snapshot, stock_unit_snapshot, quantity_milli, unit_cost_rial, created_at)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
+                    params![uuid::Uuid::now_v7().to_string(), item_id, requirement.material_id,
+                        material_name, stock_unit, requirement.quantity_milli, unit_cost_rial]
+                ).map_err(|e| map_sqlite_error(&self.db_path, e))?;
+            }
         }
         let created = query_order(&tx, &id).map_err(|e| map_sqlite_error(&self.db_path, e))?;
         tx.commit().map_err(|e| map_sqlite_error(&self.db_path, e))?;
@@ -647,6 +668,46 @@ impl AppRepository for SqliteLocalRepository {
             ("in_progress", "completed"));
         if !valid {
             return Err(RepoError::Storage(format!("Invalid order status transition: {current} -> {status}")));
+        }
+        if status == "completed" {
+            let requirements = {
+                let mut stmt = tx.prepare(
+                    "SELECT material_id, SUM(quantity_milli), MAX(unit_cost_rial)
+                     FROM order_item_materials WHERE order_item_id IN
+                        (SELECT id FROM order_items WHERE order_id = ?1)
+                     GROUP BY material_id"
+                ).map_err(|e| map_sqlite_error(&self.db_path, e))?;
+                stmt.query_map([id], |row| Ok((
+                    row.get::<_, String>(0)?, row.get::<_, i64>(1)?, row.get::<_, i64>(2)?
+                ))).map_err(|e| map_sqlite_error(&self.db_path, e))?
+                    .collect::<Result<Vec<_>, _>>().map_err(|e| map_sqlite_error(&self.db_path, e))?
+            };
+            for (material_id, quantity, unit_cost) in requirements {
+                let active: bool = tx.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM materials WHERE id = ?1 AND is_active = 1)",
+                    [&material_id], |row| row.get(0)
+                ).map_err(|e| map_sqlite_error(&self.db_path, e))?;
+                if !active {
+                    return Err(RepoError::Storage("Order requires an archived or missing material".to_string()));
+                }
+                let stock: i64 = tx.query_row(
+                    "SELECT COALESCE(SUM(quantity_delta_milli), 0)
+                     FROM inventory_movements WHERE material_id = ?1",
+                    [&material_id], |row| row.get(0)
+                ).map_err(|e| map_sqlite_error(&self.db_path, e))?;
+                if stock < quantity {
+                    return Err(RepoError::Storage(format!(
+                        "Insufficient material stock for {material_id}: required {quantity}, available {stock}"
+                    )));
+                }
+                tx.execute(
+                    "INSERT INTO inventory_movements (id, material_id, quantity_delta_milli, unit_cost_rial,
+                        movement_type, reference_type, reference_id, note, occurred_at)
+                     VALUES (?1, ?2, ?3, ?4, 'consumption', 'order', ?5, 'Order completion',
+                        strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
+                    params![uuid::Uuid::now_v7().to_string(), material_id, -quantity, unit_cost, id]
+                ).map_err(|e| map_sqlite_error(&self.db_path, e))?;
+            }
         }
         tx.execute(
             "UPDATE orders SET status = ?2, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
