@@ -1,13 +1,10 @@
 import {
   ClipboardList,
-  Cpu,
   FileCode2,
-  Home,
+  FileCode2,
   Layers,
   Moon,
   Sun,
-  Users,
-  Wallet,
   X,
 } from 'lucide-react';
 import type { NavSection } from '../../types/lasercalc';
@@ -99,13 +96,13 @@ export function Sidebar({
           type="button"
           onClick={() => handleSelect('dashboard')}
           className={`w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors cursor-pointer whitespace-nowrap ${
-            activeSection === 'dashboard'
+            activeSection === 'dxf'
               ? 'bg-amber-600/12 text-amber-700 dark:text-amber-400'
               : 'text-slate-600 dark:text-[#a5b0c2] hover:bg-slate-100 dark:hover:bg-[#1a202b] hover:text-slate-900 dark:hover:text-[#edf0f5]'
           }`}
         >
           <span className="flex items-center gap-2.5 min-w-0">
-            <Home className="w-4 h-4 shrink-0" />
+            <FileCode2 className="w-4 h-4 shrink-0" />
             <span className="truncate">محاسبه و نمایش DXF</span>
           </span>
         </button>
