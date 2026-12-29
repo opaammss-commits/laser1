@@ -5,7 +5,7 @@ pub mod repository;
 pub mod sidecar;
 
 use crate::config::{resolve_data_root, DataDirectories};
-use crate::repository::{AppRepository, SqliteLocalRepository};
+use crate::repository::{AppRepository, InventoryFinanceRepository, ManagementRepository, SqliteLocalRepository};
 use crate::sidecar::{SidecarLaunchSpec, SidecarSupervisor};
 use std::fs::OpenOptions;
 use std::io::Write;
@@ -46,8 +46,13 @@ pub fn run() {
         .setup(|app| {
             // Fail startup explicitly on corrupt/inaccessible storage rather than silently
             // replacing user data with defaults.
-            let repository: Arc<dyn AppRepository> = Arc::new(SqliteLocalRepository::open_default()?);
+            let sqlite_repository = Arc::new(SqliteLocalRepository::open_default()?);
+            let repository: Arc<dyn AppRepository> = sqlite_repository.clone();
+            let management_repository: Arc<dyn ManagementRepository> = sqlite_repository.clone();
+            let inventory_finance_repository: Arc<dyn InventoryFinanceRepository> = sqlite_repository;
             app.manage(repository);
+            app.manage(management_repository);
+            app.manage(inventory_finance_repository);
 
             let resource_dir = app.path().resource_dir().ok();
             let supervisor = match SidecarLaunchSpec::resolve_for_app(resource_dir.as_deref()) {
@@ -63,6 +68,42 @@ pub fn run() {
             commands::convert_rial_to_toman,
             commands::ping_sidecar,
             commands::get_sidecar_status,
+            commands::create_customer,
+            commands::get_customer,
+            commands::list_customers,
+            commands::update_customer,
+            commands::archive_customer,
+            commands::create_product,
+            commands::get_product,
+            commands::list_products,
+            commands::update_product,
+            commands::archive_product,
+            commands::create_order,
+            commands::get_order,
+            commands::list_orders,
+            commands::update_order,
+            commands::archive_order,
+            commands::transition_order_status,
+            commands::record_payment,
+            commands::list_payments,
+            commands::inventory_finance::create_material,
+            commands::inventory_finance::list_materials,
+            commands::inventory_finance::set_material_active,
+            commands::inventory_finance::update_material,
+            commands::inventory_finance::record_inventory_movement,
+            commands::inventory_finance::list_inventory_movements,
+            commands::inventory_finance::set_pricing_rate,
+            commands::inventory_finance::list_pricing_rates,
+            commands::inventory_finance::record_financial_transaction,
+            commands::inventory_finance::list_financial_transactions,
+            commands::inventory_finance::financial_summary,
+            commands::inventory_finance::financial_summary_for_period,
+            commands::inventory_finance::create_order_cost,
+            commands::inventory_finance::list_order_costs,
+            commands::inventory_finance::customer_balances,
+            commands::inventory_finance::profit_loss_report,
+            commands::inventory_finance::profit_loss_report_for_period,
+            commands::inventory_finance::calculate_manual_price,
         ])
         .build(tauri::generate_context!())
         .expect("error while building LaserCalc desktop application");

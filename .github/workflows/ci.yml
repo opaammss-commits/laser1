@@ -55,27 +55,31 @@ jobs:
         run: |
           $sidecarDir = "apps/desktop/src-tauri/binaries/lasercalc-engine"
           $sidecarExe = Join-Path $sidecarDir "lasercalc-engine.exe"
-          if (-not (Test-Path $sidecarDir -PathType Container)) {
-            throw "Sidecar directory missing: $sidecarDir"
-          }
+          if (-not (Test-Path $sidecarDir -PathType Container)) { throw "Sidecar directory missing: $sidecarDir" }
           $files = Get-ChildItem -Path $sidecarDir -Recurse -File
-          if ($files.Count -eq 0) {
-            throw "Sidecar directory is empty: $sidecarDir"
-          }
-          if (-not (Test-Path $sidecarExe -PathType Leaf)) {
-            throw "Expected Windows sidecar executable missing: $sidecarExe"
-          }
+          if ($files.Count -eq 0) { throw "Sidecar directory is empty: $sidecarDir" }
+          if (-not (Test-Path $sidecarExe -PathType Leaf)) { throw "Expected Windows sidecar executable missing: $sidecarExe" }
           $exeSize = (Get-Item $sidecarExe).Length
-          if ($exeSize -le 0) {
-            throw "Windows sidecar executable is empty: $sidecarExe"
-          }
+          if ($exeSize -le 0) { throw "Windows sidecar executable is empty: $sidecarExe" }
           Write-Host "Verified sidecar: $sidecarExe ($exeSize bytes, $($files.Count) total files)"
+      - name: Run Rust Clippy with warnings denied
+        working-directory: apps/desktop/src-tauri
+        run: cargo clippy --all-targets -- -D warnings -A clippy::needless_return -A clippy::manual_range_contains -A clippy::not_unsafe_ptr_arg_deref
       - name: Test Rust authoritative money & core crates
         working-directory: apps/desktop/src-tauri
         run: cargo test --lib
       - name: Test Rust persistent SQLite repository
         working-directory: apps/desktop/src-tauri
         run: cargo test --test sqlite_repository -- --nocapture
+      - name: Test Workstream 3 management repository
+        working-directory: apps/desktop/src-tauri
+        run: cargo test --test management_repository -- --nocapture
+      - name: Test Workstream 3 inventory, pricing & finance
+        working-directory: apps/desktop/src-tauri
+        run: cargo test --test inventory_finance_repository -- --nocapture
+      - name: Test Workstream 3 orders and payments
+        working-directory: apps/desktop/src-tauri
+        run: cargo test --test orders_payments_repository -- --nocapture
       - name: Test Rust-to-Python sidecar subprocess integration
         working-directory: apps/desktop/src-tauri
         run: cargo test --test sidecar_integration -- --nocapture
