@@ -79,11 +79,14 @@ def build_dxf_preview(
             flattened = make_path(entity).flattening(distance=tolerance)
             points: list[list[float]] = []
             previous: tuple[float, float] | None = None
+            plane_z: float | None = None
             for vertex in flattened:
                 x, y, z = float(vertex.x), float(vertex.y), float(vertex.z)
                 if not all(isfinite(value) for value in (x, y, z)):
                     raise ValueError("non-finite coordinate")
-                if abs(z) > max(1e-8, tolerance * 1e-6):
+                if plane_z is None:
+                    plane_z = z
+                elif abs(z - plane_z) > max(1e-8, tolerance * 1e-6):
                     raise ValueError("non-planar geometry is not supported by the 2D preview")
                 current = (x, y)
                 if current != previous:
