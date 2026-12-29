@@ -22,6 +22,7 @@ import {
 import { Modal } from '../ui/Modal';
 import { Tooltip } from '../ui/Tooltip';
 import { DxfCanvas } from './DxfCanvas';
+import { DxfEnginePanel } from './DxfEnginePanel';
 
 interface DxfCalculatorViewProps {
   machines: Machine[];
@@ -191,6 +192,8 @@ export function DxfCalculatorView({
 
   return (
     <div className="space-y-5">
+      <DxfEnginePanel />
+      <div className="rounded-lg border border-amber-400/40 bg-amber-500/5 p-3 text-xs text-amber-700 dark:text-amber-300">بخش پیش‌نمایش و محاسبه‌ی زیر هنوز نمونه‌ی رابط کاربری است و به گزارش واقعی فایل متصل نیست؛ محاسبه‌ی واقعی در پنل بالاست.</div>
       {/* Top Import Strip */}
       <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4 p-4 rounded-xl border border-slate-200 dark:border-[#252c38] bg-white dark:bg-[#141820]">
         <div
