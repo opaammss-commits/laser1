@@ -109,7 +109,6 @@ pub struct NewOrderItem {
     pub description: String,
     pub quantity_milli: i64,
     pub unit_price_rial: i64,
-    pub material_cost_rial: i64,
     pub materials: Vec<NewOrderItemMaterial>,
 }
 
