@@ -34,6 +34,8 @@ ERR_INVALID_REQUEST = -32600
 ERR_METHOD_NOT_FOUND = -32601
 ERR_INVALID_PARAMS = -32602
 ERR_INTERNAL = -32603
+ERR_SERVER_BUSY = -32000
+MAX_ACTIVE_JOBS = 8
 
 CAPABILITIES = [
     "engine.ping",
@@ -425,6 +427,14 @@ class RpcServer:
             return
         if isinstance(step_delay_ms, bool) or not isinstance(step_delay_ms, int) or step_delay_ms < 0 or step_delay_ms > 2000:
             self._send_error(req_id, ERR_INVALID_PARAMS, "step_delay_ms must be integer in [0, 2000]")
+            return
+
+        if self._jobs.active_count() >= MAX_ACTIVE_JOBS:
+            self._send_error(
+                req_id,
+                ERR_SERVER_BUSY,
+                f"Maximum number of active jobs reached ({MAX_ACTIVE_JOBS})",
+            )
             return
 
         job_id = str(uuid.uuid4())
