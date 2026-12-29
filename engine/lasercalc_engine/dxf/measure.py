@@ -354,6 +354,8 @@ def _expand_insert(
                             effective_layer,
                             current_path,
                         )
+            except (DxfImportError, MemoryError):
+                raise
             except Exception as exc:
                 warnings.add(
                     f"Unable to expand block {block_name} instance "
@@ -361,6 +363,8 @@ def _expand_insert(
                 )
             for message in skipped:
                 warnings.add(f"Skipped block entity in {block_name}: {message}")
+    except (DxfImportError, MemoryError):
+        raise
     except Exception as exc:
         warnings.add(
             f"Unable to enumerate block instances for {block_name}: "
