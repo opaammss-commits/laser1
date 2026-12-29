@@ -539,16 +539,15 @@ def measure_modelspace_paths(
         raise ValueError("spline_tolerance must be a finite number greater than zero")
     if not isinstance(include_measurements, bool):
         raise ValueError("include_measurements must be a boolean")
+    override_unit = None
+    if unit_override_code is not None:
+        override_unit = resolve_insunits(unit_override_code)
+        if not override_unit.is_resolved:
+            raise ValueError("unit_override_code must identify a supported linear unit")
 
     path, _size, document = _load_document(file_path, max_file_bytes)
     source_unit = resolve_insunits(int(document.header.get("$INSUNITS", 0) or 0))
-    unit = (
-        resolve_insunits(unit_override_code)
-        if unit_override_code is not None
-        else source_unit
-    )
-    if unit_override_code is not None and not unit.is_resolved:
-        raise ValueError("unit_override_code must identify a supported linear unit")
+    unit = override_unit if override_unit is not None else source_unit
 
     source_type_counts: Counter[str] = Counter()
     for source_index, source_entity in enumerate(document.modelspace()):
