@@ -47,6 +47,17 @@ jobs:
         run: cargo install cargo-audit --locked
       - name: Audit Rust dependencies
         run: cargo audit --file apps/desktop/src-tauri/Cargo.lock
+      - name: Explain remaining GLib advisory dependency path
+        if: always()
+        run: cargo tree --manifest-path apps/desktop/src-tauri/Cargo.toml --locked -i glib || true
+      - name: Upload generated Rust lockfile for review
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lasercalc-generated-cargo-lock
+          path: apps/desktop/src-tauri/Cargo.lock
+          if-no-files-found: error
+          retention-days: 14
 
   windows-webview2-e2e:
     # windows-latest currently resolves to a Windows Server 2025 WebView2
