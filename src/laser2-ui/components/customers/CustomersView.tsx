@@ -110,6 +110,7 @@ export function CustomersView({
         <button
           type="button"
           onClick={openNew}
+          data-testid="customer-add"
           className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg text-sm font-medium bg-amber-600 hover:bg-amber-700 text-white transition-colors cursor-pointer whitespace-nowrap shrink-0"
         >
           <Plus className="w-4 h-4" />
@@ -236,7 +237,7 @@ export function CustomersView({
         title={editing ? 'ویرایش اطلاعات مشتری' : 'افزودن مشتری جدید'}
         maxWidthClass="max-w-md"
       >
-        <form onSubmit={handleSubmit} className="space-y-4">
+        <form onSubmit={handleSubmit} data-testid="customer-form" className="space-y-4">
           <div>
             <label className="block text-xs font-medium text-slate-700 dark:text-[#c5cede] mb-1.5">
               نام و نام خانوادگی / مجموعه
@@ -247,6 +248,7 @@ export function CustomersView({
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="مثلاً: مهدی رضایی"
+              data-testid="customer-name"
               className="w-full h-10 px-3 rounded-lg border border-slate-200 dark:border-[#2b3342] bg-slate-50 dark:bg-[#0f131a] text-sm text-slate-900 dark:text-[#edf0f5]"
             />
           </div>
@@ -260,6 +262,7 @@ export function CustomersView({
               value={phone}
               onChange={(e) => setPhone(e.target.value)}
               placeholder="09120000000"
+              data-testid="customer-phone"
               dir="ltr"
               className="w-full h-10 px-3 rounded-lg border border-slate-200 dark:border-[#2b3342] bg-slate-50 dark:bg-[#0f131a] text-sm font-mono text-slate-900 dark:text-[#edf0f5]"
             />

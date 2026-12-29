@@ -1,0 +1,79 @@
+import assert from 'node:assert/strict';
+
+const byTestId = (id) => $(`[data-testid="${id}"]`);
+
+describe('LaserCalc business workflow persistence', () => {
+  it('persists a customer, order payment, and workshop expense through the UI', async () => {
+    // The desktop sidebar is hidden below the lg breakpoint.
+    await browser.setWindowSize(1440, 1000);
+    await browser.waitUntil(async () => (await byTestId('nav-customers-tab').isExisting()), {
+      timeout: 15000,
+      timeoutMsg: 'Desktop navigation did not become available after resizing the window',
+    });
+    const customerName = 'E2E Business Customer';
+    const customerPhone = '09120001122';
+    const orderDescription = 'E2E Laser Job';
+    const expenseTitle = 'E2E Electricity Expense';
+
+    // Create a customer and verify it appears in the persistent customer list.
+    await byTestId('nav-customers-tab').click();
+    await byTestId('customer-add').click();
+    await byTestId('customer-name').setValue(customerName);
+    await byTestId('customer-phone').setValue(customerPhone);
+    await $('form[data-testid="customer-form"] button[type="submit"]').click();
+
+    await browser.waitUntil(async () => (await $('body').getText()).includes(customerName), {
+      timeout: 15000,
+      timeoutMsg: 'Created customer did not appear in the customer list',
+    });
+
+    // Create an order assigned to that customer.
+    await byTestId('nav-orders-tab').click();
+    await byTestId('order-add').click();
+    const customerSelect = await byTestId('order-customer');
+    await browser.waitUntil(async () => (await customerSelect.$$('option')).length > 1, {
+      timeout: 15000,
+      timeoutMsg: 'Persistent customer options did not load in the order form',
+    });
+    const customerOption = await browser.execute((name) => {
+      const select = document.querySelector('[data-testid="order-customer"]');
+      if (!(select instanceof HTMLSelectElement)) return null;
+      const option = Array.from(select.options).find((item) => item.textContent?.includes(name));
+      return option?.value ?? null;
+    }, customerName);
+    assert.ok(customerOption, 'new customer should be selectable for an order');
+    await customerSelect.selectByAttribute('value', customerOption);
+    await byTestId('order-description').setValue(orderDescription);
+    await byTestId('order-total').setValue('50000');
+    await $('form').$('button[type="submit"]').click();
+
+    const orderRow = $(`//tr[contains(., "${orderDescription}")]`);
+    await orderRow.waitForDisplayed({ timeout: 15000 });
+    await orderRow.$('button[aria-label="ثبت پرداخت یا تسویه"]').click();
+    await byTestId('order-payment-amount').setValue('10000');
+    await $('//button[normalize-space(.)="ثبت پرداخت"]').click();
+
+    await browser.waitUntil(async () => {
+      const rowText = await orderRow.getText();
+      return rowText.includes('۱۰٬۰۰۰') || rowText.includes('10,000') || rowText.includes('10000');
+    }, {
+      timeout: 15000,
+      timeoutMsg: 'Order payment was not reflected in the order list',
+    });
+
+    // Record a separate workshop expense in the financial ledger.
+    await byTestId('nav-finance-tab').click();
+    await byTestId('finance-add-expense').click();
+    await byTestId('finance-amount').setValue('5000');
+    await byTestId('finance-title').setValue(expenseTitle);
+    await byTestId('finance-expense-category').selectByAttribute('value', 'electricity');
+    await $('//button[normalize-space(.)="ثبت تراکنش"]').click();
+
+    await $('//button[normalize-space(.)="تراکنش‌های درآمد و هزینه"]').click();
+    await browser.waitUntil(async () => (await $('body').getText()).includes(expenseTitle), {
+      timeout: 15000,
+      timeoutMsg: 'Saved expense was not visible in the financial transaction history',
+    });
+    assert.ok((await $('body').getText()).includes(orderDescription));
+  });
+});

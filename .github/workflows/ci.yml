@@ -6,9 +6,9 @@ concurrency:
 
 on:
   push:
-    branches: [main]
+    branches: [main, "feature/business-ui-integration"]
   pull_request:
-    branches: [main, "feature/dxf-import-foundation"]
+    branches: [main, "feature/dxf-import-foundation", "feature/inventory-sqlite-integration"]
 
 jobs:
   windows-webview2-e2e:
