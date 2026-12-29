@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Duration;
 
-pub const CURRENT_SCHEMA_VERSION: i64 = 2;
+pub const CURRENT_SCHEMA_VERSION: i64 = 3;
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 
 struct Migration {
@@ -140,6 +140,24 @@ const MIGRATIONS: &[Migration] = &[Migration {
         CREATE INDEX payments_order_date_idx ON payments(order_id, paid_at DESC);
         CREATE INDEX payments_direction_date_idx ON payments(direction, paid_at DESC);
 
+    "
+}, Migration {
+    version: 3,
+    name: "order_material_requirements",
+    sql: "
+        CREATE TABLE order_item_materials (
+            id                      TEXT PRIMARY KEY NOT NULL,
+            order_item_id           TEXT NOT NULL REFERENCES order_items(id) ON DELETE CASCADE,
+            material_id             TEXT NOT NULL REFERENCES materials(id) ON DELETE RESTRICT,
+            material_name_snapshot  TEXT NOT NULL CHECK (length(trim(material_name_snapshot)) > 0),
+            stock_unit_snapshot     TEXT NOT NULL CHECK (stock_unit_snapshot IN ('sheet', 'meter', 'piece')),
+            quantity_milli          INTEGER NOT NULL CHECK (quantity_milli > 0),
+            unit_cost_rial           INTEGER NOT NULL CHECK (unit_cost_rial >= 0),
+            created_at              TEXT NOT NULL,
+            UNIQUE(order_item_id, material_id)
+        );
+        CREATE INDEX order_item_materials_material_idx
+            ON order_item_materials(material_id);
     "
 }];
 
