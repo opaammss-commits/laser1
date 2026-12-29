@@ -170,6 +170,12 @@ export function MachinesView({
                       {machine.engraveSpeedMmPerSec} mm/s
                     </div>
                   </div>
+                  <div className="col-span-2">
+                    <div className="text-xs text-slate-500 dark:text-[#8b96aa]">تعرفه خدمات لیزر</div>
+                    <div className="mt-1 text-sm font-semibold tabular-nums text-slate-900 dark:text-[#edf0f5]">
+                      {toPersianDigits(machine.laserRateTomanPerMeter ?? 0)} تومان / متر
+                    </div>
+                  </div>
                 </div>
 
                 {machine.notes && (
