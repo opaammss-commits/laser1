@@ -88,6 +88,7 @@ pub fn run() {
             commands::inventory_finance::create_material,
             commands::inventory_finance::list_materials,
             commands::inventory_finance::set_material_active,
+            commands::inventory_finance::update_material,
             commands::inventory_finance::record_inventory_movement,
             commands::inventory_finance::list_inventory_movements,
             commands::inventory_finance::set_pricing_rate,
