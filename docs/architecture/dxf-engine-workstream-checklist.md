@@ -48,8 +48,11 @@ Baseline reviewed on 2026-12-29.
 - [x] Run metadata inspection, bounded preview generation, path measurement, explicit layer-operation mapping, and vector-time estimation against that generated file in one end-to-end test (`test_complex_workshop_drawing_measurement_and_preview`).
 - [x] Assert the 3-4-5 mm calibration line, 10×10 mm closed profile, 2× transformed block length, unit/layer/entity metadata, finite preview coordinates, mapped operation totals, and finite positive time estimate.
 - [ ] This is a synthetic workshop-style fixture, not a CorelDRAW-exported customer drawing. It validates the pipeline but does not replace validation against the actual workshop export.
+- [x] Add a repeatable real-world acceptance procedure for exporting a safe CorelDRAW DXF copy, recording reference dimensions/layers, and checking units, preview, path totals, warnings, determinism, and source-file immutability (`docs/testing/dxf-real-world-acceptance.md`).
 
 ## Remaining acceptance work
+
+The CorelDRAW export and comparison procedure is documented in [`docs/testing/dxf-real-world-acceptance.md`](../testing/dxf-real-world-acceptance.md). The actual workshop-file checks remain open until a representative DXF and trusted reference measurements are available.
 
 - [ ] Validate at least one representative DXF exported from the workshop's actual CorelDRAW/design workflow.
 - [ ] Compare entity inventory, preview, units, and path totals against a trusted CAD/reference measurement.
