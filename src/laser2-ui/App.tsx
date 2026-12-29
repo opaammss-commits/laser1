@@ -159,7 +159,7 @@ export default function App() {
     }
   }, []);
 
-  const notify = useCallback((text: string, tone: 'success' | 'info' = 'success') => {
+  useEffect(() => {\n    if (activeSection === 'inventory') void loadPersistentInventory();\n  }, [activeSection, loadPersistentInventory]);\n\n  const notify = useCallback((text: string, tone: 'success' | 'info' = 'success') => {
     if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
     setToast({ id: Date.now(), text, tone });
     toastTimerRef.current = window.setTimeout(() => {
