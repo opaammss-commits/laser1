@@ -188,6 +188,31 @@ export async function createOrder(input: CreateDesktopOrderInput): Promise<Deskt
   });
 }
 
+export async function updateOrder(input: CreateDesktopOrderInput & { id: string }): Promise<DesktopOrder> {
+  const description = input.description.trim();
+  if (!input.id.trim() || !description) throw new Error('شناسه و شرح سفارش الزامی است.');
+  if (!Number.isSafeInteger(input.totalToman) || input.totalToman < 0) {
+    throw new Error('مبلغ سفارش باید عدد صحیح و معتبر باشد.');
+  }
+  const unitPriceRial = input.totalToman * 10;
+  if (!Number.isSafeInteger(unitPriceRial)) throw new Error('مبلغ سفارش از محدوده مجاز بیشتر است.');
+  return invokeCommand<DesktopOrder>('update_order', {
+    order: {
+      id: input.id,
+      customer_id: input.customerId || null,
+      items: [{
+        description,
+        quantity_milli: 1000,
+        unit_price_rial: unitPriceRial,
+        materials: [],
+      }],
+      discount_rial: 0,
+      tax_rial: 0,
+      notes: input.notes?.trim() || null,
+    },
+  });
+}
+
 export async function updateOrderStatus(
   id: string,
   status: DesktopOrder['status'],
