@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Duration;
 
-pub const CURRENT_SCHEMA_VERSION: i64 = 1;
+pub const CURRENT_SCHEMA_VERSION: i64 = 2;
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 
 struct Migration {
@@ -46,6 +46,110 @@ const MIGRATIONS: &[Migration] = &[Migration {
             updated_at          TEXT    NOT NULL
         );
     ",
+}, Migration {
+    version: 2,
+    name: "business_domain_foundation",
+    sql: "
+        CREATE TABLE customers (
+            id              TEXT PRIMARY KEY NOT NULL,
+            full_name       TEXT NOT NULL CHECK (length(trim(full_name)) > 0),
+            phone           TEXT,
+            email           TEXT,
+            notes           TEXT,
+            created_at      TEXT NOT NULL,
+            updated_at      TEXT NOT NULL,
+            archived_at     TEXT
+        );
+
+        CREATE UNIQUE INDEX customers_active_phone_unique
+            ON customers(phone) WHERE phone IS NOT NULL AND archived_at IS NULL;
+        CREATE INDEX customers_name_active_idx
+            ON customers(full_name) WHERE archived_at IS NULL;
+
+        CREATE TABLE materials (
+            id                  TEXT PRIMARY KEY NOT NULL,
+            name                TEXT NOT NULL CHECK (length(trim(name)) > 0),
+            material_type       TEXT NOT NULL,
+            thickness_microns   INTEGER CHECK (thickness_microns IS NULL OR thickness_microns > 0),
+            stock_unit          TEXT NOT NULL CHECK (stock_unit IN ('sheet', 'meter', 'piece')),
+            reorder_level_milli INTEGER NOT NULL DEFAULT 0 CHECK (reorder_level_milli >= 0),
+            default_unit_cost_rial INTEGER NOT NULL DEFAULT 0 CHECK (default_unit_cost_rial >= 0),
+            is_active           INTEGER NOT NULL DEFAULT 1 CHECK (is_active IN (0, 1)),
+            created_at          TEXT NOT NULL,
+            updated_at          TEXT NOT NULL
+        );
+        CREATE INDEX materials_active_name_idx ON materials(name) WHERE is_active = 1;
+
+        CREATE TABLE orders (
+            id                  TEXT PRIMARY KEY NOT NULL,
+            order_number        TEXT NOT NULL UNIQUE,
+            customer_id         TEXT REFERENCES customers(id) ON DELETE RESTRICT,
+            status              TEXT NOT NULL CHECK (status IN ('draft', 'confirmed', 'in_progress', 'completed', 'cancelled')),
+            subtotal_rial       INTEGER NOT NULL DEFAULT 0 CHECK (subtotal_rial >= 0),
+            discount_rial       INTEGER NOT NULL DEFAULT 0 CHECK (discount_rial >= 0),
+            tax_rial            INTEGER NOT NULL DEFAULT 0 CHECK (tax_rial >= 0),
+            total_rial          INTEGER NOT NULL DEFAULT 0 CHECK (total_rial >= 0),
+            notes               TEXT,
+            created_at          TEXT NOT NULL,
+            updated_at          TEXT NOT NULL,
+            completed_at        TEXT,
+            CHECK (discount_rial <= subtotal_rial),
+            CHECK (total_rial = subtotal_rial - discount_rial + tax_rial)
+        );
+        CREATE INDEX orders_customer_created_idx ON orders(customer_id, created_at DESC);
+        CREATE INDEX orders_status_created_idx ON orders(status, created_at DESC);
+
+        CREATE TABLE order_items (
+            id                      TEXT PRIMARY KEY NOT NULL,
+            order_id                TEXT NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+            description             TEXT NOT NULL CHECK (length(trim(description)) > 0),
+            quantity_milli          INTEGER NOT NULL CHECK (quantity_milli > 0),
+            unit_price_rial         INTEGER NOT NULL CHECK (unit_price_rial >= 0),
+            line_total_rial         INTEGER NOT NULL CHECK (line_total_rial >= 0),
+            material_cost_rial      INTEGER NOT NULL DEFAULT 0 CHECK (material_cost_rial >= 0),
+            created_at              TEXT NOT NULL
+        );
+        CREATE INDEX order_items_order_idx ON order_items(order_id);
+
+        CREATE TABLE inventory_movements (
+            id                  TEXT PRIMARY KEY NOT NULL,
+            material_id         TEXT NOT NULL REFERENCES materials(id) ON DELETE RESTRICT,
+            quantity_delta_milli INTEGER NOT NULL CHECK (quantity_delta_milli <> 0),
+            unit_cost_rial      INTEGER NOT NULL DEFAULT 0 CHECK (unit_cost_rial >= 0),
+            movement_type       TEXT NOT NULL CHECK (movement_type IN ('purchase', 'consumption', 'adjustment', 'return')),
+            reference_type      TEXT,
+            reference_id        TEXT,
+            note                TEXT,
+            occurred_at         TEXT NOT NULL
+        );
+        CREATE INDEX inventory_material_date_idx
+            ON inventory_movements(material_id, occurred_at DESC);
+
+        CREATE TABLE payments (
+            id                  TEXT PRIMARY KEY NOT NULL,
+            order_id            TEXT REFERENCES orders(id) ON DELETE RESTRICT,
+            direction           TEXT NOT NULL CHECK (direction IN ('in', 'out')),
+            amount_rial         INTEGER NOT NULL CHECK (amount_rial > 0),
+            payment_method      TEXT NOT NULL CHECK (payment_method IN ('cash', 'card', 'transfer', 'other')),
+            category            TEXT,
+            reference           TEXT,
+            note                TEXT,
+            paid_at             TEXT NOT NULL,
+            created_at          TEXT NOT NULL
+        );
+        CREATE INDEX payments_order_date_idx ON payments(order_id, paid_at DESC);
+        CREATE INDEX payments_direction_date_idx ON payments(direction, paid_at DESC);
+
+        CREATE TABLE expenses (
+            id                  TEXT PRIMARY KEY NOT NULL,
+            category            TEXT NOT NULL CHECK (length(trim(category)) > 0),
+            description         TEXT,
+            amount_rial         INTEGER NOT NULL CHECK (amount_rial > 0),
+            expense_date        TEXT NOT NULL,
+            created_at          TEXT NOT NULL
+        );
+        CREATE INDEX expenses_date_category_idx ON expenses(expense_date DESC, category);
+    "
 }];
 
 pub struct SqliteLocalRepository {
