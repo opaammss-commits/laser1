@@ -895,6 +895,21 @@ fn draft_order_updates_are_atomic_validated_and_persistent() {
         discount_rial: 0, tax_rial: 0, notes: None,
     }).is_err(), "confirmed orders must not be editable");
 
+    repo.record_inventory_movement(&NewInventoryMovement {
+        material_id: material.id.clone(),
+        quantity_delta_milli: 2000,
+        unit_cost_rial: 950_000,
+        movement_type: "purchase".to_string(),
+        reference_type: None,
+        reference_id: None,
+        note: Some("Stock for edited order".to_string()),
+    }).expect("add stock for edited order");
+    repo.update_order_status(&order.id, "in_progress").expect("start edited order");
+    repo.update_order_status(&order.id, "completed").expect("complete edited order");
+    let consumed_material = repo.list_materials(None).expect("list consumed material").remove(0);
+    assert_eq!(consumed_material.stock_quantity_milli, 500,
+        "completion must consume the material quantity attached during draft edit");
+
     repo.close().expect("close repository");
     let reopened = SqliteLocalRepository::open_in_data_root(root.path()).expect("reopen repository");
     let persisted = reopened.list_orders(None).expect("list persisted orders").remove(0);
