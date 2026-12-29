@@ -38,15 +38,20 @@ function getInvoke() {
   if (!invoke) {
     throw new Error('ارتباط با هسته دسکتاپ برقرار نیست. برنامه را در نسخه دسکتاپ اجرا کنید.');
   }
-  return invoke.bind(window.__TAURI__!.core) as <T>(
-    command: string,
-    args?: Record<string, unknown>,
-  ) => Promise<T>;
+  return invoke.bind(window.__TAURI__!.core);
+}
+
+/** Keep generic result typing separate from the overloaded Tauri global declaration. */
+function invokeCommand<T>(
+  command: string,
+  args?: Record<string, unknown>,
+): Promise<T> {
+  return getInvoke()(command, args) as Promise<T>;
 }
 
 /** Select a real DXF file through the native desktop dialog. */
 export async function pickDxfFile(): Promise<string | null> {
-  return getInvoke()<string | null>('pick_dxf_file');
+  return invokeCommand<string | null>('pick_dxf_file');
 }
 
 /** Analyze the selected DXF using the existing Python sidecar engine. */
@@ -54,7 +59,7 @@ export async function analyzeDxf<TReport = Record<string, unknown>>(
   options: DxfAnalyzeOptions,
 ): Promise<TReport> {
   if (!options.filePath.trim()) throw new Error('مسیر فایل DXF خالی است.');
-  return getInvoke()<TReport>('analyze_dxf', {
+  return invokeCommand<TReport>('analyze_dxf', {
     filePath: options.filePath,
     ...(options.unitOverrideCode === undefined
       ? {}
@@ -70,30 +75,30 @@ export async function analyzeDxf<TReport = Record<string, unknown>>(
 export async function estimateRasterTime<TEstimate = Record<string, unknown>>(
   input: RasterEstimateInput,
 ): Promise<TEstimate> {
-  return getInvoke()<TEstimate>('estimate_raster_time', {
+  return invokeCommand<TEstimate>('estimate_raster_time', {
     job: input.job,
     profile: input.profile,
   });
 }
 
 export async function listProfiles(category: ProfileCategory): Promise<PersistentProfile[]> {
-  return getInvoke()<PersistentProfile[]>('list_profiles', { category });
+  return invokeCommand<PersistentProfile[]>('list_profiles', { category });
 }
 
 export async function saveProfile(profile: PersistentProfile): Promise<void> {
-  return getInvoke<void>('save_profile', { profile });
+  return invokeCommand<void>('save_profile', { profile });
 }
 
 export async function deleteProfile(category: ProfileCategory, id: string): Promise<void> {
-  return getInvoke<void>('delete_profile', { category, id });
+  return invokeCommand<void>('delete_profile', { category, id });
 }
 
 export async function convertRialToToman(
   rialStr: string,
 ): Promise<WholeTomanRoundingResult> {
-  return getInvoke<WholeTomanRoundingResult>('convert_rial_to_toman', { rialStr });
+  return invokeCommand<WholeTomanRoundingResult>('convert_rial_to_toman', { rialStr });
 }
 
 export async function pingSidecar<T = Record<string, unknown>>(): Promise<T> {
-  return getInvoke<T>('ping_sidecar');
+  return invokeCommand<T>('ping_sidecar');
 }
