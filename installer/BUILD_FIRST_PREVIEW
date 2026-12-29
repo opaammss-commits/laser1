@@ -1,0 +1,3 @@
+One-time trigger for the first LaserCalc Windows preview installer. The release workflow is path-filtered to this file so normal commits do not rebuild installers.
+
+Retry after fixing the NumPy numpy.libs DLL resolution check.

@@ -1,0 +1,67 @@
+name: DXF Performance Benchmarks
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dxf-benchmark-${{ github.ref }}
+  cancel-in-progress: true
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, "qa/**", "integration/first-complete-release"]
+    paths:
+      - "engine/lasercalc_engine/dxf/**"
+      - "engine/benchmarks/benchmark_dxf_import.py"
+      - "engine/pyproject.toml"
+      - "engine/uv.lock"
+
+jobs:
+  benchmark-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - name: Install DXF benchmark dependencies
+        run: |
+          uv export --locked --project engine --extra dev --extra geometry --no-emit-project --format requirements-txt --output-file engine/requirements-ci.txt
+          python -m pip install -r engine/requirements-ci.txt
+          python -m pip install --no-deps --no-build-isolation -e ./engine
+      - name: Run 20,000-entity DXF benchmark
+        run: python engine/benchmarks/benchmark_dxf_import.py --entities 20000 --seed 2026 --output artifacts/dxf-import-benchmark-linux.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dxf-import-benchmark-linux
+          path: artifacts/dxf-import-benchmark-linux.json
+          if-no-files-found: error
+          retention-days: 30
+
+  benchmark-windows:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - name: Install DXF benchmark dependencies
+        run: |
+          uv export --locked --project engine --extra dev --extra geometry --no-emit-project --format requirements-txt --output-file engine/requirements-ci.txt
+          python -m pip install -r engine/requirements-ci.txt
+          python -m pip install --no-deps --no-build-isolation -e ./engine
+      - name: Run 20,000-entity DXF benchmark
+        run: python engine/benchmarks/benchmark_dxf_import.py --entities 20000 --seed 2026 --output artifacts/dxf-import-benchmark-windows.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dxf-import-benchmark-windows
+          path: artifacts/dxf-import-benchmark-windows.json
+          if-no-files-found: error
+          retention-days: 30

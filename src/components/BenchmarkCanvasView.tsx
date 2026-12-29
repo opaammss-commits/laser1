@@ -38,7 +38,7 @@ interface BenchmarkCanvasViewProps {
 
 interface BenchmarkRunReport {
   runTimestampUtc: string;
-  environmentType: 'browser_preview_non_official';
+  environmentType: 'tauri_webview2' | 'browser_preview_non_official';
   benchmarkScope: 'synthetic_canvas_rendering_only_not_dxf_import';
   entityCount: number;
   seed: number;
@@ -72,7 +72,7 @@ interface HardwareMetadata {
 
 const INITIAL_REPORT: BenchmarkRunReport = {
   runTimestampUtc: '',
-  environmentType: 'browser_preview_non_official',
+  environmentType: detectRuntimeEnvironment(),
   benchmarkScope: 'synthetic_canvas_rendering_only_not_dxf_import',
   entityCount: OFFICIAL_ENTITY_COUNT,
   seed: DEFAULT_BENCHMARK_SEED,
@@ -94,6 +94,13 @@ const INITIAL_REPORT: BenchmarkRunReport = {
   geometryBufferBytes: 0,
   rendererRssMb: null,
 };
+
+function detectRuntimeEnvironment(): BenchmarkRunReport['environmentType'] {
+  if (typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window) {
+    return 'tauri_webview2';
+  }
+  return 'browser_preview_non_official';
+}
 
 function comparisonLabel(cmp: ThresholdComparison): string {
   if (cmp === 'within_limit') return 'زیر آستانه (پیش‌نمایش)';
@@ -430,7 +437,7 @@ export function BenchmarkCanvasView({ theme }: BenchmarkCanvasViewProps) {
         }
         setReport({
           runTimestampUtc: new Date().toISOString(),
-          environmentType: 'browser_preview_non_official',
+          environmentType: detectRuntimeEnvironment(),
           benchmarkScope: 'synthetic_canvas_rendering_only_not_dxf_import',
           entityCount,
           seed: DEFAULT_BENCHMARK_SEED,
@@ -565,7 +572,11 @@ export function BenchmarkCanvasView({ theme }: BenchmarkCanvasViewProps) {
   const palette = theme === 'dark' ? LAYER_PALETTE_DARK : LAYER_PALETTE_LIGHT;
 
   return (
-    <div className="space-y-6">
+    <div
+      className="space-y-6"
+      data-testid="benchmark-report"
+      data-report={JSON.stringify(report)}
+    >
       <div className="flex flex-col gap-4 border-b border-slate-200 pb-5 dark:border-slate-800 lg:flex-row lg:items-end lg:justify-between">
         <div>
           <p className="text-xs text-slate-500 dark:text-slate-400">
@@ -615,6 +626,7 @@ export function BenchmarkCanvasView({ theme }: BenchmarkCanvasViewProps) {
 
           <button
             type="button"
+            data-testid="benchmark-run-full"
             onClick={runFullBenchmark}
             disabled={isRunning}
             className="whitespace-nowrap rounded-lg bg-orange-600 px-4 py-2 text-xs font-medium text-white transition-colors hover:bg-orange-500 disabled:opacity-60"
@@ -786,6 +798,7 @@ export function BenchmarkCanvasView({ theme }: BenchmarkCanvasViewProps) {
         </div>
         <div ref={containerRef} className="relative h-[440px] w-full select-none">
           <canvas
+            data-testid="benchmark-canvas"
             ref={canvasRef}
             onPointerDown={handlePointerDown}
             onPointerMove={handlePointerMove}

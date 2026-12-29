@@ -10,13 +10,32 @@ import io
 import os
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "engine"))
 
-from lasercalc_engine.rpc.framing import FrameError, read_frame, write_frame  # noqa: E402
+from lasercalc_engine.rpc.framing import MAX_FRAME_BYTES, FrameError, read_frame, write_frame  # noqa: E402
+from lasercalc_engine.rpc.jobs import JobRegistry  # noqa: E402
+
+
+
+class JobRegistryTests(unittest.TestCase):
+    def test_cancel_all_signals_every_active_job(self) -> None:
+        registry = JobRegistry()
+        first = registry.register("first")
+        second = registry.register("second")
+
+        registry.cancel_all()
+
+        self.assertTrue(first.is_cancelled())
+        self.assertTrue(second.is_cancelled())
+        self.assertTrue(registry.cancel("first"))
+        registry.finish("first")
+        self.assertFalse(registry.cancel("first"))
+
 
 
 class FramingUnitTests(unittest.TestCase):
@@ -34,6 +53,73 @@ class FramingUnitTests(unittest.TestCase):
         with self.assertRaises(FrameError):
             read_frame(io.BytesIO(b"\x00\x00\x00\x00"))
 
+    def test_truncated_payload_is_rejected(self) -> None:
+        truncated = (4).to_bytes(4, "big") + b"{}"
+        with self.assertRaises(FrameError):
+            read_frame(io.BytesIO(truncated))
+
+    def test_non_standard_json_numbers_are_rejected_on_read(self) -> None:
+        for payload in (b'{"value":NaN}', b'{"value":Infinity}', b'{"value":-Infinity}'):
+            with self.subTest(payload=payload):
+                frame = len(payload).to_bytes(4, "big") + payload
+                with self.assertRaises(FrameError):
+                    read_frame(io.BytesIO(frame))
+
+    def test_non_finite_numbers_are_rejected_on_write(self) -> None:
+        for value in (float("nan"), float("inf"), float("-inf")):
+            with self.subTest(value=value):
+                with self.assertRaises(FrameError):
+                    write_frame(io.BytesIO(), {"value": value})
+
+    def test_invalid_json_frame_closes_server_without_parsing_following_bytes(self) -> None:
+        proc = SidecarSubprocessTests()._spawn()
+        try:
+            assert proc.stdin and proc.stdout
+            valid_ping = io.BytesIO()
+            write_frame(valid_ping, {"jsonrpc": "2.0", "id": 78, "method": "engine.ping", "params": {}})
+            malformed = b"{bad"
+            proc.stdin.write(len(malformed).to_bytes(4, "big") + malformed)
+            proc.stdin.write(valid_ping.getvalue())
+            proc.stdin.flush()
+            error = read_frame(proc.stdout)
+            self.assertIsNotNone(error)
+            assert error is not None
+            self.assertIsNone(error.get("id"))
+            self.assertEqual(error["error"]["code"], -32700)
+            self.assertEqual(proc.wait(timeout=5), 0)
+            self.assertIsNone(read_frame(proc.stdout))
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait(timeout=5)
+            for stream in (proc.stdin, proc.stdout, proc.stderr):
+                if stream is not None and not stream.closed:
+                    stream.close()
+
+    def test_oversized_frame_closes_server_without_parsing_following_bytes(self) -> None:
+        proc = SidecarSubprocessTests()._spawn()
+        try:
+            assert proc.stdin and proc.stdout
+            valid_ping = io.BytesIO()
+            write_frame(valid_ping, {"jsonrpc": "2.0", "id": 77, "method": "engine.ping", "params": {}})
+            proc.stdin.write((MAX_FRAME_BYTES + 1).to_bytes(4, "big"))
+            proc.stdin.write(valid_ping.getvalue())
+            proc.stdin.flush()
+            error = read_frame(proc.stdout)
+            self.assertIsNotNone(error)
+            assert error is not None
+            self.assertIsNone(error.get("id"))
+            self.assertEqual(error["error"]["code"], -32700)
+            self.assertEqual(proc.wait(timeout=5), 0)
+            self.assertIsNone(read_frame(proc.stdout))
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait(timeout=5)
+            for stream in (proc.stdin, proc.stdout, proc.stderr):
+                if stream is not None and not stream.closed:
+                    stream.close()
+
 
 class SidecarSubprocessTests(unittest.TestCase):
     def _spawn(self) -> subprocess.Popen[bytes]:
@@ -46,6 +132,166 @@ class SidecarSubprocessTests(unittest.TestCase):
             stderr=subprocess.PIPE,
             env=env,
         )
+
+    def test_rpc_rejects_falsey_non_object_params_and_boolean_job_limits(self) -> None:
+        proc = self._spawn()
+        try:
+            assert proc.stdin and proc.stdout
+            for request_id, invalid_params in enumerate(([], False, 0, ""), start=100):
+                write_frame(
+                    proc.stdin,
+                    {
+                        "jsonrpc": "2.0",
+                        "id": request_id,
+                        "method": "engine.ping",
+                        "params": invalid_params,
+                    },
+                )
+                response = read_frame(proc.stdout)
+                assert response is not None
+                self.assertEqual(response["id"], request_id)
+                self.assertEqual(response["error"]["code"], -32602)
+
+            invalid_jobs = (
+                {"steps": True},
+                {"step_delay_ms": False},
+            )
+            for request_id, params in enumerate(invalid_jobs, start=110):
+                write_frame(
+                    proc.stdin,
+                    {
+                        "jsonrpc": "2.0",
+                        "id": request_id,
+                        "method": "job.demo",
+                        "params": params,
+                    },
+                )
+                response = read_frame(proc.stdout)
+                assert response is not None
+                self.assertEqual(response["id"], request_id)
+                self.assertEqual(response["error"]["code"], -32602)
+
+            write_frame(
+                proc.stdin,
+                {"jsonrpc": "2.0", "id": 120, "method": "engine.shutdown", "params": {}},
+            )
+            shutdown = read_frame(proc.stdout)
+            assert shutdown is not None
+            self.assertTrue(shutdown["result"]["shutting_down"])
+            proc.stdin.close()
+            self.assertEqual(proc.wait(timeout=5), 0)
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait(timeout=5)
+            for stream in (proc.stdin, proc.stdout, proc.stderr):
+                if stream is not None and not stream.closed:
+                    stream.close()
+
+    def test_dxf_rpc_validation_errors_are_structured_and_server_remains_usable(self) -> None:
+        proc = self._spawn()
+        try:
+            assert proc.stdin and proc.stdout
+            invalid_requests = (
+                ("dxf.analyze", {"file_path": "/definitely/missing/lasercalc-test.dxf"}),
+                ("dxf.preview", {"file_path": "sample.dxf", "unit_override_code": True}),
+                ("dxf.analyze", {"file_path": "sample.dxf", "layer_mapping": {"0": False}}),
+                (
+                    "dxf.analyze",
+                    {
+                        "file_path": "sample.dxf",
+                        "layer_mapping": {},
+                        "vector_machine_profile": {
+                            "operation_speeds_mm_per_min": {"cut": True},
+                            "acceleration_mm_per_s2": 1000,
+                        },
+                    },
+                ),
+            )
+            for request_id, (method, params) in enumerate(invalid_requests, start=130):
+                write_frame(
+                    proc.stdin,
+                    {
+                        "jsonrpc": "2.0",
+                        "id": request_id,
+                        "method": method,
+                        "params": params,
+                    },
+                )
+                response = read_frame(proc.stdout)
+                assert response is not None
+                self.assertEqual(response["id"], request_id)
+                self.assertEqual(response["error"]["code"], -32602)
+
+            write_frame(
+                proc.stdin,
+                {"jsonrpc": "2.0", "id": 140, "method": "engine.ping", "params": {}},
+            )
+            ping = read_frame(proc.stdout)
+            assert ping is not None
+            self.assertEqual(ping["id"], 140)
+            self.assertIn("dxf.analyze", ping["result"]["capabilities"])
+
+            write_frame(
+                proc.stdin,
+                {"jsonrpc": "2.0", "id": 141, "method": "engine.shutdown", "params": {}},
+            )
+            shutdown = read_frame(proc.stdout)
+            assert shutdown is not None
+            self.assertTrue(shutdown["result"]["shutting_down"])
+            proc.stdin.close()
+            self.assertEqual(proc.wait(timeout=5), 0)
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait(timeout=5)
+            for stream in (proc.stdin, proc.stdout, proc.stderr):
+                if stream is not None and not stream.closed:
+                    stream.close()
+
+    def test_limits_concurrent_jobs_and_cancels_them_on_shutdown(self) -> None:
+        proc = self._spawn()
+        try:
+            assert proc.stdin and proc.stdout
+            for request_id in range(100, 109):
+                write_frame(
+                    proc.stdin,
+                    {
+                        "jsonrpc": "2.0",
+                        "id": request_id,
+                        "method": "job.demo",
+                        "params": {"steps": 100, "step_delay_ms": 2000},
+                    },
+                )
+
+            responses = {}
+            while len(responses) < 9:
+                frame = read_frame(proc.stdout)
+                self.assertIsNotNone(frame)
+                assert frame is not None
+                if "id" in frame:
+                    responses[frame["id"]] = frame
+
+            self.assertEqual(len(responses[100].get("result", {}).get("job_id", "")), 36)
+            self.assertEqual(responses[108]["error"]["code"], -32000)
+            self.assertIn("Maximum number of active jobs", responses[108]["error"]["message"])
+
+            write_frame(
+                proc.stdin,
+                {"jsonrpc": "2.0", "id": 109, "method": "engine.shutdown", "params": {}},
+            )
+            shutdown = read_frame(proc.stdout)
+            self.assertEqual(shutdown["id"], 109)
+            self.assertTrue(shutdown["result"]["shutting_down"])
+            proc.stdin.close()
+            self.assertEqual(proc.wait(timeout=3), 0)
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait(timeout=5)
+            for stream in (proc.stdin, proc.stdout, proc.stderr):
+                if stream is not None and not stream.closed:
+                    stream.close()
 
     def test_ping_progress_cancel_and_clean_shutdown(self) -> None:
         proc = self._spawn()
@@ -60,8 +306,156 @@ class SidecarSubprocessTests(unittest.TestCase):
             self.assertEqual(ping["id"], 1)
             self.assertFalse(ping["result"]["financial_math_enabled"])
             self.assertEqual(ping["result"]["protocol_version"], "1.0")
+            self.assertIn("dxf.analyze", ping["result"]["capabilities"])
+            self.assertIn("dxf.preview", ping["result"]["capabilities"])
+            self.assertIn("raster.estimate", ping["result"]["capabilities"])
 
-            # 2. Demo job completes with progress notifications
+            # 2. DXF analysis returns a compact summary without per-entity payloads.
+            import ezdxf
+
+            with tempfile.TemporaryDirectory() as tmp:
+                dxf_path = Path(tmp) / "rpc-sample.dxf"
+                drawing = ezdxf.new("R2013")
+                drawing.header["$INSUNITS"] = 4
+                drawing.modelspace().add_line((0, 0), (3, 4))
+                drawing.saveas(dxf_path)
+
+                write_frame(
+                    proc.stdin,
+                    {
+                        "jsonrpc": "2.0",
+                        "id": 7,
+                        "method": "dxf.analyze",
+                        "params": {"file_path": str(dxf_path)},
+                    },
+                )
+                dxf_response = read_frame(proc.stdout)
+                assert dxf_response is not None
+                self.assertEqual(dxf_response["id"], 7)
+                self.assertEqual(dxf_response["result"]["analysis_version"], "dxf-analysis-v1")
+                self.assertEqual(dxf_response["result"]["dxf_version"], "AC1027")
+                self.assertEqual(dxf_response["result"]["measured_path_count"], 1)
+                self.assertAlmostEqual(dxf_response["result"]["total_length_mm"], 5.0)
+                self.assertNotIn("measurements", dxf_response["result"])
+
+
+                # The dedicated preview RPC returns bounded flattened geometry, not raw DXF data.
+                write_frame(
+                    proc.stdin,
+                    {
+                        "jsonrpc": "2.0",
+                        "id": 12,
+                        "method": "dxf.preview",
+                        "params": {"file_path": str(dxf_path)},
+                    },
+                )
+                preview_response = read_frame(proc.stdout)
+                assert preview_response is not None
+                self.assertEqual(preview_response["id"], 12)
+                preview = preview_response["result"]
+                self.assertEqual(preview["preview_version"], "dxf-preview-v1")
+                self.assertEqual(preview["coordinate_space"], "WCS_XY")
+                self.assertEqual(preview["path_count"], 1)
+                self.assertEqual(preview["point_count"], 2)
+                self.assertEqual(preview["paths"][0]["points"], [[0.0, 0.0], [3.0, 4.0]])
+
+                write_frame(
+                    proc.stdin,
+                    {
+                        "jsonrpc": "2.0",
+                        "id": 9,
+                        "method": "dxf.analyze",
+                        "params": {
+                            "file_path": str(dxf_path),
+                            "layer_mapping": {"0": "cut"},
+                        },
+                    },
+                )
+                mapped_response = read_frame(proc.stdout)
+                assert mapped_response is not None
+                self.assertEqual(mapped_response["id"], 9)
+                operation_summary = mapped_response["result"]["operation_summary"]
+                self.assertEqual(operation_summary["assigned_layers"], ["0"])
+                self.assertEqual(operation_summary["unassigned_layers"], [])
+                self.assertEqual(operation_summary["by_operation"][0]["operation"], "cut")
+                self.assertAlmostEqual(
+                    operation_summary["by_operation"][0]["total_length_mm"],
+                    5.0,
+                )
+
+                write_frame(
+                    proc.stdin,
+                    {
+                        "jsonrpc": "2.0",
+                        "id": 10,
+                        "method": "dxf.analyze",
+                        "params": {
+                            "file_path": str(dxf_path),
+                            "layer_mapping": {"0": "cut"},
+                            "vector_machine_profile": {
+                                "operation_speeds_mm_per_min": {"cut": 6000},
+                                "acceleration_mm_per_s2": 1000,
+                                "pierce_delay_seconds": {"cut": 0.5},
+                                "pass_counts": {"cut": 2},
+                                "path_start_overhead_seconds": 0.1,
+                                "calibration_factor": 1.0,
+                                "operation_calibration_factors": {"cut": 2.0},
+                            },
+                        },
+                    },
+                )
+                timed_response = read_frame(proc.stdout)
+                assert timed_response is not None
+                self.assertEqual(timed_response["id"], 10)
+                self.assertAlmostEqual(
+                    timed_response["result"]["vector_time_estimate"]["total_estimated_seconds"],
+                    1.765685424949238,
+                )
+
+                write_frame(
+                    proc.stdin,
+                    {
+                        "jsonrpc": "2.0",
+                        "id": 11,
+                        "method": "raster.estimate",
+                        "params": {
+                            "job": {
+                                "width_pixels": 1000,
+                                "height_pixels": 10,
+                                "dpi_x": 254,
+                                "dpi_y": 254,
+                            },
+                            "profile": {
+                                "scan_speed_mm_per_min": 6000,
+                                "rapid_speed_mm_per_min": 12000,
+                                "acceleration_mm_per_s2": 1000,
+                                "overscan_mm": 10,
+                                "bidirectional": True,
+                                "pass_count": 1,
+                                "line_start_overhead_seconds": 0.05,
+                                "calibration_factor": 1.0,
+                            },
+                        },
+                    },
+                )
+                raster_response = read_frame(proc.stdout)
+                assert raster_response is not None
+                self.assertEqual(raster_response["id"], 11)
+                self.assertAlmostEqual(
+                    raster_response["result"]["total_estimated_seconds"],
+                    13.68,
+                )
+
+            write_frame(
+                proc.stdin,
+                {"jsonrpc": "2.0", "id": 8, "method": "dxf.analyze", "params": {}},
+            )
+            invalid_dxf = read_frame(proc.stdout)
+            assert invalid_dxf is not None
+            self.assertEqual(invalid_dxf["id"], 8)
+            self.assertEqual(invalid_dxf["error"]["code"], -32602)
+
+            # 3. Demo job completes with progress notifications
             write_frame(
                 proc.stdin,
                 {"jsonrpc": "2.0", "id": 2, "method": "job.demo", "params": {"steps": 3, "step_delay_ms": 5}},

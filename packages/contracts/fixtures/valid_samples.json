@@ -1,15 +1,30 @@
 {
   "MoneyAmount": [
-    { "amount_rial_i64": "24500000", "entry_currency": "IRT" },
-    { "amount_rial_i64": "12345", "entry_currency": "IRR" },
-    { "amount_rial_i64": "-50000", "entry_currency": "IRT" }
+    {
+      "amount_rial_i64": "24500000",
+      "entry_currency": "IRT"
+    },
+    {
+      "amount_rial_i64": "12345",
+      "entry_currency": "IRR"
+    },
+    {
+      "amount_rial_i64": "-50000",
+      "entry_currency": "IRT"
+    }
   ],
   "SidecarPingResult": [
     {
       "engine_version": "0.1.0",
       "protocol_version": "1.0",
       "python_version": "3.11.2",
-      "capabilities": ["rpc.ping", "job.demo", "job.cancel"],
+      "capabilities": [
+        "engine.ping",
+        "job.demo",
+        "job.cancel",
+        "dxf.analyze",
+        "raster.estimate"
+      ],
       "financial_math_enabled": false
     }
   ],
@@ -52,6 +67,48 @@
         "engine_version": "0.1.0",
         "financial_math_enabled": false
       }
+    }
+  ],
+  "DxfAnalysisResponse": [
+    {
+      "analysis_version": "dxf-analysis-v1",
+      "file_name": "sample.dxf",
+      "dxf_version": "AC1027",
+      "unit": {
+        "code": 4,
+        "name": "Millimeter",
+        "millimeters_per_unit": 1,
+        "is_resolved": true
+      },
+      "layers": [
+        {
+          "name": "CUT",
+          "color": 1,
+          "is_off": false,
+          "is_frozen": false,
+          "is_locked": false
+        }
+      ],
+      "entity_count": 2,
+      "source_entity_type_counts": {
+        "LINE": 2
+      },
+      "expanded_entity_count": 2,
+      "expanded_entity_type_counts": {
+        "LINE": 2
+      },
+      "measured_path_count": 2,
+      "total_length_drawing_units": 125.5,
+      "total_length_mm": 125.5,
+      "by_layer": [
+        {
+          "layer": "CUT",
+          "path_count": 2,
+          "total_length_drawing_units": 125.5,
+          "total_length_mm": 125.5
+        }
+      ],
+      "warnings": []
     }
   ]
 }

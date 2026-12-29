@@ -1,12 +1,174 @@
 name: CI (Phase 0 Verification)
 
+# CI only reads source and uploads run artifacts; it never writes repository contents.
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 on:
   push:
-    branches: [main]
+    branches: [main, "qa/**", "integration/first-complete-release"]
   pull_request:
-    branches: [main]
+    branches: [main, "feature/dxf-import-foundation"]
 
 jobs:
+  security-audit:
+    name: Dependency vulnerability audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Cache Rust build artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri -> target
+      - name: Audit npm dependencies
+        run: |
+          npm ci
+          npm audit --audit-level=high
+      - name: Audit Python engine dependencies
+        run: |
+          python -m pip install --upgrade pip pip-audit 'setuptools>=84.1.0'
+          uv export --locked --project engine --extra dev --extra geometry --no-emit-project --format requirements-txt --output-file engine/requirements-ci.txt
+          python -m pip install -r engine/requirements-ci.txt
+          python -m pip install --no-deps --no-build-isolation -e ./engine
+          # The repository package is local source, not a published PyPI distribution.
+          # Its third-party dependencies remain installed and are audited below.
+          python -m pip uninstall -y lasercalc-engine
+          pip-audit --strict
+      - name: Install RustSec cargo-audit
+        run: cargo install cargo-audit --locked
+      - name: Verify Rust lockfile matches manifest
+        run: cargo metadata --locked --manifest-path apps/desktop/src-tauri/Cargo.toml --format-version 1 > /dev/null
+      - name: Audit Rust dependencies
+        run: cargo audit --file apps/desktop/src-tauri/Cargo.lock
+      - name: Explain remaining GLib advisory dependency path
+        if: always()
+        run: cargo tree --manifest-path apps/desktop/src-tauri/Cargo.toml --locked -i glib || true
+
+  windows-webview2-e2e:
+    # windows-latest currently resolves to a Windows Server 2025 WebView2
+    # environment affected by DevToolsActivePort session startup failures.
+    # Keep E2E on the known-working Windows Server 2022 runner image.
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Cache Rust build artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri -> target
+      - run: npm ci
+      - name: Install WebView2 end-to-end test runner and Tauri bridge
+        shell: pwsh
+        run: |
+          npm install --no-save --package-lock=false @tauri-apps/cli@2 @wdio/cli@^9 @wdio/local-runner@^9 @wdio/mocha-framework@^9 @wdio/spec-reporter@^9 @wdio/globals@^9 @wdio/tauri-service@^2 @wdio/tauri-plugin@1.5.0
+      - name: Build frontend assets for the embedded Tauri WebView
+        run: npm run build
+      - name: Install Python engine dependencies and build the sidecar
+        run: |
+          python -m pip install --upgrade pip
+          uv export --locked --project engine --extra dev --extra geometry --no-emit-project --format requirements-txt --output-file engine/requirements-ci.txt
+          python -m pip install -r engine/requirements-ci.txt
+          python -m pip install --no-deps --no-build-isolation -e ./engine
+          python engine/build_sidecar.py
+      # Debug Tauri builds load build.devUrl (localhost:3000), not frontendDist.
+      # Keep Vite running while WebDriver launches the app.
+      - name: Start Vite dev server for the Tauri debug build
+        shell: pwsh
+        run: |
+          $env:LASERCALC_WDIO_E2E = "true"
+          $server = Start-Process -FilePath "cmd.exe" -ArgumentList @("/c", "npm run dev -- --host 127.0.0.1 > vite-e2e.log 2>&1") -PassThru -WindowStyle Hidden
+          $ready = $false
+          for ($attempt = 0; $attempt -lt 30; $attempt++) {
+            if ($server.HasExited) {
+              Get-Content vite-e2e.log -ErrorAction SilentlyContinue
+              throw "Vite dev server exited before becoming ready."
+            }
+            try {
+              $response = Invoke-WebRequest -Uri "http://127.0.0.1:3000" -UseBasicParsing -TimeoutSec 2
+              if ($response.StatusCode -eq 200) { $ready = $true; break }
+            } catch {}
+            Start-Sleep -Seconds 1
+          }
+          if (-not $ready) {
+            Get-Content vite-e2e.log -ErrorAction SilentlyContinue
+            throw "Vite dev server did not become ready on port 3000."
+          }
+          Write-Host "Vite dev server is ready (PID $($server.Id))."
+      - name: Build LaserCalc desktop app for WebView2 automation
+        run: cargo build --locked --manifest-path apps/desktop/src-tauri/Cargo.toml
+      - name: Generate DXF fixture for WebView2 file-import flow
+        run: python tests/e2e/create_fixture.py
+      - name: Run interactive Windows WebView2 end-to-end tests
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path test-results | Out-Null
+          Remove-Item test-results/stop-runtime-sampler -Force -ErrorAction SilentlyContinue
+          $sampler = Start-Process -FilePath "pwsh" -ArgumentList @(
+            "-NoProfile", "-ExecutionPolicy", "Bypass",
+            "-File", "scripts/e2e/collect_windows_runtime_metadata.ps1",
+            "-OutputPath", "test-results/windows-runtime-metadata.json",
+            "-StopFile", "test-results/stop-runtime-sampler",
+            "-DurationSeconds", "180"
+          ) -PassThru -WindowStyle Hidden
+          npx wdio run wdio.conf.mjs 2>&1 | Tee-Object -FilePath test-results/webview2-e2e.log
+          $testExit = $LASTEXITCODE
+          New-Item -ItemType File -Force -Path test-results/stop-runtime-sampler | Out-Null
+          try { Wait-Process -Id $sampler.Id -Timeout 20 -ErrorAction Stop } catch {
+            Stop-Process -Id $sampler.Id -Force -ErrorAction SilentlyContinue
+          }
+          if ($testExit -ne 0) { exit $testExit }
+      - name: Validate Windows WebView2 runtime memory capture
+        if: always()
+        shell: pwsh
+        run: |
+          $reportPath = "test-results/windows-runtime-metadata.json"
+          if (-not (Test-Path $reportPath)) { throw "Windows runtime metadata report was not created." }
+          $report = Get-Content $reportPath -Raw | ConvertFrom-Json
+          if ($report.sampleCount -lt 1) { throw "No runtime samples were captured." }
+          if ($report.rendererProcessPeakCount -lt 1) { throw "No WebView2 renderer process was found under LaserCalc." }
+          if ($null -eq $report.rendererRssPeakMb) { throw "Renderer working-set measurement is missing." }
+          Write-Host "CPU: $($report.cpu)"
+          Write-Host "RAM: $($report.ramGb) GB"
+          Write-Host "GPU: $($report.gpu)"
+          Write-Host "Windows: $($report.windowsCaption) $($report.windowsVersion) (build $($report.windowsBuild))"
+          Write-Host "WebView2: $($report.webView2Version)"
+          Write-Host "Renderer peak working set: $($report.rendererRssPeakMb) MB across $($report.rendererProcessPeakCount) process(es)"
+      - name: Upload WebView2 end-to-end logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lasercalc-webview2-e2e-logs
+          path: |
+            test-results/webview2-e2e.log
+            test-results/windows-runtime-metadata.json
+          if-no-files-found: error
+          retention-days: 14
   contracts-frontend-python:
     runs-on: ubuntu-latest
     steps:
@@ -18,20 +180,33 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
       - run: npm ci
+      - name: Install WebDriver frontend bridge for production build validation
+        run: npm install --no-save --package-lock=false @wdio/tauri-plugin@1.5.0
+      - name: Install Python DXF engine test dependencies
+        run: |
+          uv export --locked --project engine --extra dev --extra geometry --no-emit-project --format requirements-txt --output-file engine/requirements-ci.txt
+          python -m pip install -r engine/requirements-ci.txt
+          python -m pip install --no-deps --no-build-isolation -e ./engine
       - name: Verify contracts & round-trip fixtures
         run: npm run test:contracts
       - name: Run frontend formatter & BigInt money tests
         run: npm run test:frontend
+      - name: Run storage path and installer configuration regression tests
+        run: npm run test:storage
       - name: Run ADR-004 benchmark stats & determinism tests
         run: npm run test:benchmark
-      - name: Run Python sidecar RPC subprocess tests
-        run: python -m unittest tests/engine/test_rpc.py -v
+      - name: Run Python sidecar RPC and DXF metadata tests
+        run: python -m unittest tests/engine/test_rpc.py tests/engine/test_dxf_metadata.py tests/engine/test_dxf_entities.py tests/engine/test_dxf_measure.py tests/engine/test_dxf_operations.py tests/engine/test_dxf_time_estimation.py tests/engine/test_dxf_raster_estimation.py tests/engine/test_dxf_preview.py tests/engine/test_dxf_polyline_regression.py -v
       - name: Typecheck & build frontend
         run: npm run lint && npm run build
 
   rust-core-windows:
     runs-on: windows-latest
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -41,13 +216,26 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
       - uses: dtolnay/rust-toolchain@stable
+      - name: Cache Rust build artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri -> target
       - run: npm ci
+      - name: Install WebDriver frontend bridge for production build validation
+        run: npm install --no-save --package-lock=false @wdio/tauri-plugin@1.5.0
       - run: npm run build
       - name: Install Python engine build dependencies from engine/pyproject.toml
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -e "./engine[dev]"
+          uv export --locked --project engine --extra dev --extra geometry --no-emit-project --format requirements-txt --output-file engine/requirements-ci.txt
+          python -m pip install -r engine/requirements-ci.txt
+          python -m pip install --no-deps --no-build-isolation -e ./engine
+      - name: Run DXF metadata tests on Windows
+        run: python -m unittest tests/engine/test_dxf_metadata.py tests/engine/test_dxf_entities.py tests/engine/test_dxf_measure.py tests/engine/test_dxf_operations.py tests/engine/test_dxf_time_estimation.py tests/engine/test_dxf_raster_estimation.py -v
       - name: Build Python sidecar (--onedir) for Tauri resources
         run: python engine/build_sidecar.py
       - name: Verify bundled Windows sidecar executable and directory
@@ -72,10 +260,14 @@ jobs:
           Write-Host "Verified sidecar: $sidecarExe ($exeSize bytes, $($files.Count) total files)"
       - name: Test Rust authoritative money & core crates
         working-directory: apps/desktop/src-tauri
-        run: cargo test --lib
+        run: cargo test --locked --lib
       - name: Test Rust persistent SQLite repository
         working-directory: apps/desktop/src-tauri
-        run: cargo test --test sqlite_repository -- --nocapture
-      - name: Test Rust-to-Python sidecar subprocess integration
+        run: cargo test --locked --test sqlite_repository -- --nocapture
+      - name: Test Rust order refund ledger
         working-directory: apps/desktop/src-tauri
-        run: cargo test --test sidecar_integration -- --nocapture
+        run: cargo test --locked --test refund_repository -- --nocapture
+      - name: Test Rust-to-Python sidecar subprocess integration
+        timeout-minutes: 3
+        working-directory: apps/desktop/src-tauri
+        run: cargo test --locked --test sidecar_integration -- --nocapture

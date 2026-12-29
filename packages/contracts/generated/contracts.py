@@ -14,6 +14,26 @@ class BootstrapConfig(TypedDict):
     preferred_theme: Literal["dark", "light"]
 
 
+class DxfAnalysisResponse(TypedDict):
+    """Versioned summary returned by the dxf.analyze JSON-RPC method. Geometry is read-only; this payload contains analysis summaries, not editable drawing data."""
+    analysis_version: Literal["dxf-analysis-v1"]
+    file_name: str
+    dxf_version: str
+    unit: dict[str, Any]
+    layers: list[dict[str, Any]]
+    entity_count: int
+    source_entity_type_counts: dict[str, Any]
+    expanded_entity_count: int
+    expanded_entity_type_counts: dict[str, Any]
+    measured_path_count: int
+    total_length_drawing_units: float
+    total_length_mm: Union[float, None]
+    by_layer: list[dict[str, Any]]
+    warnings: list[str]
+    operation_summary: NotRequired[Union[dict[str, Any], None]]
+    vector_time_estimate: NotRequired[Union[dict[str, Any], None]]
+
+
 class JobProgressNotification(TypedDict):
     """Streaming progress event emitted by Python sidecar jobs."""
     job_id: str
