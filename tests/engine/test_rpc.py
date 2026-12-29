@@ -183,6 +183,67 @@ class SidecarSubprocessTests(unittest.TestCase):
                 if stream is not None and not stream.closed:
                     stream.close()
 
+    def test_dxf_rpc_validation_errors_are_structured_and_server_remains_usable(self) -> None:
+        proc = self._spawn()
+        try:
+            assert proc.stdin and proc.stdout
+            invalid_requests = (
+                ("dxf.analyze", {"file_path": "/definitely/missing/lasercalc-test.dxf"}),
+                ("dxf.preview", {"file_path": "sample.dxf", "unit_override_code": True}),
+                ("dxf.analyze", {"file_path": "sample.dxf", "layer_mapping": {"0": False}}),
+                (
+                    "dxf.analyze",
+                    {
+                        "file_path": "sample.dxf",
+                        "layer_mapping": {},
+                        "vector_machine_profile": {
+                            "operation_speeds_mm_per_min": {"cut": True},
+                            "acceleration_mm_per_s2": 1000,
+                        },
+                    },
+                ),
+            )
+            for request_id, (method, params) in enumerate(invalid_requests, start=130):
+                write_frame(
+                    proc.stdin,
+                    {
+                        "jsonrpc": "2.0",
+                        "id": request_id,
+                        "method": method,
+                        "params": params,
+                    },
+                )
+                response = read_frame(proc.stdout)
+                assert response is not None
+                self.assertEqual(response["id"], request_id)
+                self.assertEqual(response["error"]["code"], -32602)
+
+            write_frame(
+                proc.stdin,
+                {"jsonrpc": "2.0", "id": 140, "method": "engine.ping", "params": {}},
+            )
+            ping = read_frame(proc.stdout)
+            assert ping is not None
+            self.assertEqual(ping["id"], 140)
+            self.assertIn("dxf.analyze", ping["result"]["capabilities"])
+
+            write_frame(
+                proc.stdin,
+                {"jsonrpc": "2.0", "id": 141, "method": "engine.shutdown", "params": {}},
+            )
+            shutdown = read_frame(proc.stdout)
+            assert shutdown is not None
+            self.assertTrue(shutdown["result"]["shutting_down"])
+            proc.stdin.close()
+            self.assertEqual(proc.wait(timeout=5), 0)
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait(timeout=5)
+            for stream in (proc.stdin, proc.stdout, proc.stderr):
+                if stream is not None and not stream.closed:
+                    stream.close()
+
     def test_ping_progress_cancel_and_clean_shutdown(self) -> None:
         proc = self._spawn()
         try:
