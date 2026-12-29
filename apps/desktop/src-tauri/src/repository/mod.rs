@@ -235,12 +235,53 @@ pub struct FinancialSummary {
     pub outstanding_order_balance_rial: i64,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Product {
+    pub id: String,
+    pub sku: Option<String>,
+    pub name: String,
+    pub description: Option<String>,
+    pub specifications_json: String,
+    pub material_id: Option<String>,
+    pub material_quantity_milli: Option<i64>,
+    pub base_price_rial: Option<i64>,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct NewProduct {
+    pub sku: Option<String>,
+    pub name: String,
+    pub description: Option<String>,
+    pub specifications_json: String,
+    pub material_id: Option<String>,
+    pub material_quantity_milli: Option<i64>,
+    pub base_price_rial: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct ProductUpdate {
+    pub id: String,
+    pub sku: Option<String>,
+    pub name: String,
+    pub description: Option<String>,
+    pub specifications_json: String,
+    pub material_id: Option<String>,
+    pub material_quantity_milli: Option<i64>,
+    pub base_price_rial: Option<i64>,
+}
+
 pub trait AppRepository: Send + Sync {
     fn load_bootstrap_config(&self) -> Result<BootstrapConfig, RepoError>;
     fn save_bootstrap_config(&self, config: &BootstrapConfig) -> Result<(), RepoError>;
     fn list_profiles(&self, category: &str) -> Result<Vec<PersistentProfile>, RepoError>;
     fn save_profile(&self, profile: &PersistentProfile) -> Result<(), RepoError>;
     fn delete_profile(&self, category: &str, id: &str) -> Result<(), RepoError>;
+    fn list_products(&self, search: Option<&str>) -> Result<Vec<Product>, RepoError>;
+    fn create_product(&self, product: &NewProduct) -> Result<Product, RepoError>;
+    fn update_product(&self, product: &ProductUpdate) -> Result<Product, RepoError>;
+    fn archive_product(&self, id: &str) -> Result<(), RepoError>;
     fn list_customers(&self, search: Option<&str>) -> Result<Vec<Customer>, RepoError>;
     fn create_customer(&self, customer: &NewCustomer) -> Result<Customer, RepoError>;
     fn update_customer(&self, customer: &CustomerUpdate) -> Result<Customer, RepoError>;
