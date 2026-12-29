@@ -179,7 +179,7 @@ fn upgrades_pr5_v4_database_without_losing_business_data_or_recreating_indexes()
     ).expect("insert legacy customer");
     raw.execute_batch(
         "DROP TABLE profiles;
-         DELETE FROM schema_migrations WHERE version IN (2, 3, 4, 5);
+         DELETE FROM schema_migrations WHERE version > 1;
          INSERT INTO schema_migrations (version, name, applied_at)
              VALUES (2, 'business_domain_foundation', '2026-01-01T00:00:00Z');
          INSERT INTO schema_migrations (version, name, applied_at)
@@ -548,7 +548,7 @@ fn business_schema_migrates_existing_database_and_enforces_financial_constraints
     let conn = Connection::open(&db_path).expect("raw open failed");
     conn.pragma_update(None, "foreign_keys", 1i64).expect("enable foreign keys");
     let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
-    assert_eq!(version, 5);
+    assert_eq!(version, CURRENT_SCHEMA_VERSION);
 
     // Existing v1 user settings survive the additive v2 migration unchanged.
     let saved_root: String = conn.query_row(
