@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from collections import Counter, defaultdict
 from dataclasses import asdict, dataclass
-from math import atan, cos, hypot, pi, sin, sqrt
+from math import atan, cos, hypot, isfinite, pi, sin, sqrt
 from pathlib import Path
 from typing import Any, Callable, Iterator
 
@@ -164,9 +164,20 @@ def _ellipse_length(geometry: dict[str, Any], tolerance: float) -> float:
     return _adaptive_simpson(speed, start, end, tolerance)
 
 
+def _require_finite(values: Any, label: str) -> None:
+    """Reject non-finite DXF coordinates and parameters before they taint totals."""
+    try:
+        finite = all(isfinite(float(value)) for value in values)
+    except (TypeError, ValueError, OverflowError):
+        finite = False
+    if not finite:
+        raise ValueError(f"{label} contains a non-finite or invalid numeric value")
+
+
 def _planar_line_length(geometry: dict[str, Any]) -> float:
     start = geometry["start"]
     end = geometry["end"]
+    _require_finite((*start, *end), "LINE coordinates")
     if abs(start[2] - end[2]) > 1e-9:
         raise ValueError("Non-planar LINE is not supported for 2D laser path totals")
     return hypot(end[0] - start[0], end[1] - start[1])
@@ -176,8 +187,10 @@ def _is_xy_planar_ocs(geometry: dict[str, Any]) -> bool:
     """Return whether an OCS entity lies in a plane parallel to world XY."""
     extrusion = geometry.get("extrusion", (0.0, 0.0, 1.0))
     x, y, z = (float(value) for value in extrusion)
+    if not all(isfinite(value) for value in (x, y, z)):
+        return False
     magnitude = sqrt(x * x + y * y + z * z)
-    if magnitude <= 1e-12:
+    if not isfinite(magnitude) or magnitude <= 1e-12:
         return False
     x, y, z = x / magnitude, y / magnitude, z / magnitude
     return abs(x) <= 1e-9 and abs(y) <= 1e-9 and abs(abs(z) - 1.0) <= 1e-9
@@ -196,6 +209,7 @@ def _measure_entity(
         if not _is_xy_planar_ocs(geometry):
             return None, None, None, "Non-XY CIRCLE plane is not supported for 2D laser path totals"
         radius = float(geometry["radius"])
+        _require_finite((radius,), "CIRCLE radius")
         if radius <= 0.0:
             raise ValueError("Circle radius must be positive")
         return 2.0 * pi * radius, "exact", None, None
@@ -203,20 +217,26 @@ def _measure_entity(
         if not _is_xy_planar_ocs(geometry):
             return None, None, None, "Non-XY ARC plane is not supported for 2D laser path totals"
         radius = float(geometry["radius"])
+        start_angle = float(geometry["start_angle_degrees"])
+        end_angle = float(geometry["end_angle_degrees"])
+        _require_finite((radius, start_angle, end_angle), "ARC parameters")
         if radius <= 0.0:
             raise ValueError("Arc radius must be positive")
-        sweep = (
-            geometry["end_angle_degrees"] - geometry["start_angle_degrees"]
-        ) % 360.0
+        sweep = (end_angle - start_angle) % 360.0
         return radius * sweep * pi / 180.0, "exact", None, None
     if kind == "POLYLINE" and not bool(entity.is_2d_polyline):
         return None, None, None, "3D POLYLINE is not supported for 2D laser path totals"
     if kind in {"LWPOLYLINE", "POLYLINE"} and geometry is not None:
         if not _is_xy_planar_ocs(geometry):
             return None, None, None, f"Non-XY {kind} plane is not supported for 2D laser path totals"
+        vertices = geometry["vertices_xy_bulge"]
+        _require_finite(
+            (value for vertex in vertices for value in vertex),
+            f"{kind} vertices",
+        )
         return (
             _polyline_length(
-                geometry["vertices_xy_bulge"],
+                vertices,
                 bool(geometry["closed"]),
             ),
             "exact",
@@ -224,6 +244,11 @@ def _measure_entity(
             None,
         )
     if kind == "ELLIPSE" and geometry is not None:
+        _require_finite(
+            (*geometry["center"], *geometry["major_axis"], geometry["ratio"],
+             geometry["start_parameter"], geometry["end_parameter"]),
+            "ELLIPSE parameters",
+        )
         if not _is_xy_planar_ocs(geometry):
             return None, None, None, "Non-XY ELLIPSE plane is not supported for 2D laser path totals"
         integration_tolerance = max(tolerance * 0.01, 1e-10)
@@ -235,6 +260,10 @@ def _measure_entity(
         )
     if kind == "SPLINE":
         points = tuple(entity.flattening(distance=tolerance))
+        _require_finite(
+            (coordinate for point in points for coordinate in (point.x, point.y, point.z)),
+            "SPLINE coordinates",
+        )
         if len(points) < 2:
             return 0.0, "adaptive_flattening", tolerance, None
         z_values = [float(point.z) for point in points]
