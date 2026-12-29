@@ -856,7 +856,9 @@ impl AppRepository for SqliteLocalRepository {
                     (SELECT COALESCE(SUM(amount_rial), 0) FROM payments WHERE direction = 'in'),
                     (SELECT COALESCE(SUM(amount_rial), 0) FROM payments WHERE direction = 'out'),
                     (SELECT COALESCE(SUM(amount_rial), 0) FROM payments
-                     WHERE direction = 'out' AND category IS NOT NULL AND category <> 'material_purchase'),
+                     WHERE direction = 'out' AND category IS NOT NULL
+                       AND length(trim(category)) > 0
+                       AND trim(category) <> 'material_purchase'),
                     (SELECT COALESCE(SUM(MAX(o.total_rial - COALESCE((
                         SELECT SUM(p.amount_rial) FROM payments p
                         WHERE p.order_id = o.id AND p.direction = 'in'
