@@ -167,7 +167,13 @@ export default function App() {
   }, [activeSection, loadPersistentMachines]);
 
   useEffect(() => {
-    const refreshProfiles = () => void loadPersistentMachines();
+    const refreshProfiles = () => {
+      void loadPersistentMachines().catch((error) => setToast({
+        id: Date.now(),
+        text: error instanceof Error ? error.message : 'بارگذاری مجدد پروفایل دستگاه ناموفق بود.',
+        tone: 'info',
+      }));
+    };
     window.addEventListener('lasercalc:profiles-updated', refreshProfiles);
     return () => window.removeEventListener('lasercalc:profiles-updated', refreshProfiles);
   }, [loadPersistentMachines]);
