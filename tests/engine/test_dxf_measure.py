@@ -242,5 +242,32 @@ class DxfPathMeasurementTests(unittest.TestCase):
                 measure_modelspace_paths(path, max_entities=5)
 
 
+    def test_2d_polyline_vec3_vertices_are_measured(self) -> None:
+        """Regression: ezdxf exposes POLYLINE vertex locations as Vec3 objects."""
+        import ezdxf
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "2d-polyline-vec3.dxf"
+            doc = ezdxf.new("R2013")
+            doc.header["$INSUNITS"] = 4
+            doc.modelspace().add_polyline2d(
+                [(0, 0), (3, 4), (6, 4)],
+                dxfattribs={"layer": "CUT"},
+            )
+            doc.saveas(path)
+
+            report = measure_modelspace_paths(path)
+
+            self.assertEqual(report.entity_count, 1)
+            self.assertEqual(report.measured_path_count, 1)
+            self.assertEqual(report.measurements[0].entity_type, "POLYLINE")
+            self.assertIsNone(report.measurements[0].warning)
+            self.assertAlmostEqual(report.total_length_drawing_units, 8.0)
+            self.assertAlmostEqual(report.total_length_mm or 0.0, 8.0)
+            self.assertFalse(
+                any("Unable to measure POLYLINE" in warning for warning in report.warnings)
+            )
+
+
 if __name__ == "__main__":
     unittest.main()
