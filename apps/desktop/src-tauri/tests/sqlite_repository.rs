@@ -820,6 +820,15 @@ fn draft_order_updates_are_atomic_validated_and_persistent() {
         full_name: "Editable Customer".to_string(),
         phone: None, email: None, notes: None,
     }).expect("create customer");
+    let material = repo.create_material(&NewMaterial {
+        name: "MDF 3mm".to_string(),
+        material_type: "mdf".to_string(),
+        thickness_microns: Some(3000),
+        stock_unit: "sheet".to_string(),
+        reorder_level_milli: 1000,
+        default_unit_cost_rial: 800_000,
+    }).expect("create material");
+
     let order = repo.create_order(&NewOrder {
         customer_id: Some(customer.id.clone()),
         items: vec![NewOrderItem {
@@ -836,7 +845,9 @@ fn draft_order_updates_are_atomic_validated_and_persistent() {
         customer_id: Some(customer.id.clone()),
         items: vec![
             NewOrderItem { description: "Updated item".to_string(), quantity_milli: 2000,
-                unit_price_rial: 125_000, materials: vec![] },
+                unit_price_rial: 125_000, materials: vec![NewOrderItemMaterial {
+                    material_id: material.id.clone(), quantity_milli: 1500,
+                }] },
             NewOrderItem { description: "Second line".to_string(), quantity_milli: 1000,
                 unit_price_rial: 50_000, materials: vec![] },
         ],
@@ -848,6 +859,10 @@ fn draft_order_updates_are_atomic_validated_and_persistent() {
     assert_eq!(updated.total_rial, 280_000);
     assert_eq!(updated.items.len(), 2);
     assert_eq!(updated.items[0].description, "Updated item");
+    assert_eq!(updated.items[0].material_cost_rial, 1_200_000);
+    assert_eq!(updated.items[0].materials.len(), 1);
+    assert_eq!(updated.items[0].materials[0].material_name, "MDF 3mm");
+    assert_eq!(updated.items[0].materials[0].quantity_milli, 1500);
     assert_eq!(updated.notes.as_deref(), Some("after"));
 
     let invalid = repo.update_order(&UpdateOrder {
@@ -872,5 +887,7 @@ fn draft_order_updates_are_atomic_validated_and_persistent() {
     assert_eq!(persisted.total_rial, 280_000);
     assert_eq!(persisted.items.len(), 2);
     assert_eq!(persisted.items[0].description, "Updated item");
+    assert_eq!(persisted.items[0].material_cost_rial, 1_200_000);
+    assert_eq!(persisted.items[0].materials[0].material_id, material.id);
     reopened.close().expect("close reopened repository");
 }
