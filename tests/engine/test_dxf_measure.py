@@ -1060,5 +1060,65 @@ class DxfPathMeasurementTests(unittest.TestCase):
             )
 
 
+
+    def test_generated_block_instances_preserve_lengths_under_rigid_and_uniform_transforms(self) -> None:
+        import random
+        import ezdxf
+
+        rng = random.Random(20261230)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "transform-invariance.dxf"
+            doc = ezdxf.new("R2013")
+            doc.header["$INSUNITS"] = 4
+            block = doc.blocks.new("TRANSFORM_PROBE")
+            block.add_line((-7, 2), (11, -10))
+            block.add_circle((3, 5), 4.25)
+            block.add_arc((-2, 8), 6.5, 17, 203)
+            block.add_lwpolyline(
+                [(-4, -3, 0.35), (8, 1, -0.8), (5, 9, 0.0)],
+                format="xyb",
+            )
+
+            base_length = (
+                math.hypot(18, -12)
+                + 2.0 * math.pi * 4.25
+                + 6.5 * math.radians(186)
+                + math.hypot(12, 4) * (1 + 0.35**2) * math.atan(0.35) / 0.35
+                + math.hypot(-3, 8) * (1 + 0.8**2) * math.atan(0.8) / 0.8
+            )
+            msp = doc.modelspace()
+            expected_total = 0.0
+            scales = (0.05, 0.2, 0.75, 1.0, 1.7, 4.0, 12.0)
+            for index in range(35):
+                scale = scales[index % len(scales)]
+                rotation = rng.uniform(-1440.0, 1440.0)
+                insert = msp.add_blockref(
+                    "TRANSFORM_PROBE",
+                    (rng.uniform(-1e5, 1e5), rng.uniform(-1e5, 1e5)),
+                    dxfattribs={
+                        "xscale": -scale if index % 5 == 0 else scale,
+                        "yscale": scale,
+                        "rotation": rotation,
+                    },
+                )
+                expected_total += base_length * scale
+
+            doc.saveas(path)
+            report = measure_modelspace_paths(path)
+            self.assertEqual(report.entity_count, 35)
+            self.assertEqual(report.expanded_entity_count, 140)
+            self.assertEqual(report.measured_path_count, 140)
+            self.assertAlmostEqual(
+                report.total_length_drawing_units,
+                expected_total,
+                delta=max(1e-7, expected_total * 1e-10),
+            )
+            self.assertAlmostEqual(
+                report.total_length_mm,
+                expected_total,
+                delta=max(1e-7, expected_total * 1e-10),
+            )
+
+
 if __name__ == "__main__":
     unittest.main()
