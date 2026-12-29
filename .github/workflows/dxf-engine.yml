@@ -37,6 +37,7 @@ jobs:
           tests/engine/test_dxf_metadata.py
           tests/engine/test_dxf_entities.py
           tests/engine/test_dxf_measure.py
+          tests/engine/test_dxf_preview.py
           tests/engine/test_dxf_operations.py
           tests/engine/test_dxf_time_estimation.py
           tests/engine/test_dxf_raster_estimation.py
