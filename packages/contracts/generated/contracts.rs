@@ -14,6 +14,29 @@ pub struct BootstrapConfig {
     pub preferred_theme: String,
 }
 
+/// Versioned summary returned by the dxf.analyze JSON-RPC method. Geometry is read-only; this payload contains analysis summaries, not editable drawing data.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DxfAnalysisResponse {
+    pub analysis_version: String,
+    pub file_name: String,
+    pub dxf_version: String,
+    pub unit: Value,
+    pub layers: Vec<Value>,
+    pub entity_count: i64,
+    pub source_entity_type_counts: Value,
+    pub expanded_entity_count: i64,
+    pub expanded_entity_type_counts: Value,
+    pub measured_path_count: i64,
+    pub total_length_drawing_units: f64,
+    pub total_length_mm: Value,
+    pub by_layer: Vec<Value>,
+    pub warnings: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub operation_summary: Option<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub vector_time_estimate: Option<Value>,
+}
+
 /// Streaming progress event emitted by Python sidecar jobs.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct JobProgressNotification {
