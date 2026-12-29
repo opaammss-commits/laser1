@@ -686,10 +686,11 @@ impl AppRepository for SqliteLocalRepository {
                         (SELECT id FROM order_items WHERE order_id = ?1)
                      GROUP BY material_id"
                 ).map_err(|e| map_sqlite_error(&self.db_path, e))?;
-                stmt.query_map([id], |row| Ok((
+                let rows = stmt.query_map([id], |row| Ok((
                     row.get::<_, String>(0)?, row.get::<_, i64>(1)?, row.get::<_, i64>(2)?
-                ))).map_err(|e| map_sqlite_error(&self.db_path, e))?
-                    .collect::<Result<Vec<_>, _>>().map_err(|e| map_sqlite_error(&self.db_path, e))?
+                ))).map_err(|e| map_sqlite_error(&self.db_path, e))?;
+                rows.collect::<Result<Vec<_>, _>>()
+                    .map_err(|e| map_sqlite_error(&self.db_path, e))?
             };
             for (material_id, quantity, unit_cost) in requirements {
                 let active: bool = tx.query_row(
