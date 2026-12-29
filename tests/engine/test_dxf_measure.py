@@ -237,14 +237,14 @@ class DxfPathMeasurementTests(unittest.TestCase):
             with patch(
                 "lasercalc_engine.dxf.measure._measure_entity",
                 side_effect=[
-                    (8e307, "exact", None, None),
-                    (8e307, "exact", None, None),
+                    (1e308, "exact", None, None),
+                    (1e308, "exact", None, None),
                 ],
             ):
                 report = measure_modelspace_paths(path, unit_override_code=4)
 
         self.assertEqual(report.measured_path_count, 1)
-        self.assertEqual(report.total_length_drawing_units, 8e307)
+        self.assertEqual(report.total_length_drawing_units, 1e308)
         self.assertEqual(report.by_layer[0].path_count, 1)
         self.assertIsNone(report.measurements[1].length_drawing_units)
         self.assertTrue(any("accumulated path total" in item
