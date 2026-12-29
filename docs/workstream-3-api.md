@@ -31,7 +31,7 @@ Allowed order states: `draft`, `quoted`, `confirmed`, `in_production`, `ready`, 
 - `create_material(input)`, `update_material(id,input)`, `list_materials()`, `set_material_active(id,active)`
 - `record_inventory_movement(input)`, `list_inventory_movements(material_id)`
 
-Movement types: `receipt`, `consumption`, `adjustment`, `reversal`. Quantity deltas are append-only; receipts must be positive, consumption negative, and the current stock cannot fall below zero. Material list records include derived `stock_milli` and `is_low_stock`.
+Movement types: `receipt`, `consumption`, `adjustment`, `reversal`. Quantity deltas are append-only; receipts must be positive, consumption negative, and the current stock cannot fall below zero. If a movement references an order item whose product specifies a material, the movement material must match that product material. Material list records include derived `stock_milli` and `is_low_stock`.
 
 ## Manual pricing
 
