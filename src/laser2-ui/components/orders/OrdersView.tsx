@@ -593,6 +593,39 @@ export function OrdersView({
             )}
           </section>
 
+          <section className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 rounded-xl border border-slate-200 dark:border-[#252c38] p-3.5">
+            <div>
+              <label className="block text-xs font-medium text-slate-700 dark:text-[#c5cede] mb-1.5">
+                هزینه خدمات برش و حکاکی (تومان)
+              </label>
+              <input
+                type="number"
+                min={0}
+                step={1000}
+                value={laserServiceCost}
+                data-testid="order-laser-cost"
+                onChange={(event) => setLaserServiceCost(Math.max(0, Number(event.target.value) || 0))}
+                dir="ltr"
+                className="w-full h-10 px-3 rounded-lg border border-slate-200 dark:border-[#2b3342] bg-slate-50 dark:bg-[#0f131a] text-sm font-mono tabular-nums text-slate-900 dark:text-[#edf0f5]"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-700 dark:text-[#c5cede] mb-1.5">
+                سایر هزینه‌های مستقیم سفارش (تومان)
+              </label>
+              <input
+                type="number"
+                min={0}
+                step={1000}
+                value={otherCost}
+                data-testid="order-other-cost"
+                onChange={(event) => setOtherCost(Math.max(0, Number(event.target.value) || 0))}
+                dir="ltr"
+                className="w-full h-10 px-3 rounded-lg border border-slate-200 dark:border-[#2b3342] bg-slate-50 dark:bg-[#0f131a] text-sm font-mono tabular-nums text-slate-900 dark:text-[#edf0f5]"
+              />
+            </div>
+          </section>
+
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
             <div>
               <label className="block text-xs font-medium text-slate-700 dark:text-[#c5cede] mb-1.5">
