@@ -66,6 +66,7 @@ pub fn run() {
             commands::archive_customer,
             commands::list_materials,
             commands::create_material,
+            commands::create_material_with_opening_stock,
             commands::update_material,
             commands::archive_material,
             commands::record_inventory_movement,
