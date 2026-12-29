@@ -56,7 +56,7 @@ export function FinanceView({
   const [reportPeriod, setReportPeriod] = useState<'monthly' | 'yearly'>('monthly');
   const [hoveredBarIndex, setHoveredBarIndex] = useState<number | null>(null);
 
-  const [txFilterType, setTxFilterType] = useState<'all' | 'income' | 'expense'>('all');
+  const [txFilterType, setTxFilterType] = useState<'all' | 'income' | 'expense' | 'refund'>('all');
   const [txCategoryFilter, setTxCategoryFilter] = useState<string>('all');
   const [txSearch, setTxSearch] = useState('');
 
@@ -83,9 +83,14 @@ export function FinanceView({
     [transactions],
   );
 
+  const totalRefunds = useMemo(
+    () => transactions.filter((t) => t.type === 'refund').reduce((sum, t) => sum + t.amount, 0),
+    [transactions],
+  );
+
   const netProfit = financialSummary
     ? Math.round(financialSummary.net_profit_rial / 10)
-    : totalRevenue - totalExpenses;
+    : totalRevenue - totalExpenses - totalRefunds;
 
   const calculatedReceivables = useMemo(
     () => orders
@@ -148,7 +153,7 @@ export function FinanceView({
           ? new Intl.DateTimeFormat('fa-IR', { month: 'short' }).format(period)
           : new Intl.NumberFormat('fa-IR', { useGrouping: false }).format(period.getFullYear()),
         revenue: rows.filter((tx) => tx.type === 'income').reduce((sum, tx) => sum + tx.amount, 0),
-        expenses: rows.filter((tx) => tx.type === 'expense').reduce((sum, tx) => sum + tx.amount, 0),
+        expenses: rows.filter((tx) => tx.type === 'expense' || tx.type === 'refund').reduce((sum, tx) => sum + tx.amount, 0),
       };
     });
   }, [transactions, reportPeriod]);
@@ -215,7 +220,7 @@ export function FinanceView({
       {loading && <div role="status" className="rounded-lg border border-slate-200 dark:border-[#252c38] px-4 py-3 text-sm text-slate-500 dark:text-[#a5b0c2]">در حال بارگذاری دفتر مالی از SQLite…</div>}
       {error && <div role="alert" className="flex items-center justify-between gap-3 rounded-lg border border-rose-300/70 bg-rose-50 px-4 py-3 text-sm text-rose-800 dark:border-rose-900/60 dark:bg-rose-950/30 dark:text-rose-200"><span>{error}</span><button type="button" onClick={onRetry} className="rounded-md border border-current/30 px-3 py-1.5 text-xs font-medium">تلاش دوباره</button></div>}
       {/* KPI Summary Strip */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-4">
         <div className="p-5 rounded-xl border border-slate-200 dark:border-[#252c38] bg-white dark:bg-[#141820]">
           <div className="flex items-center justify-between text-xs text-slate-500 dark:text-[#8b96aa]">
             <span>کل درآمد</span>
@@ -236,6 +241,12 @@ export function FinanceView({
             {formatToman(totalExpenses)}
           </div>
           <div className="mt-1 text-xs text-slate-400 dark:text-[#6e7a90]">مواد، برق، نگهداری و کارگاه</div>
+        </div>
+
+        <div className="p-5 rounded-xl border border-slate-200 dark:border-[#252c38] bg-white dark:bg-[#141820]">
+          <div className="text-xs text-slate-500 dark:text-[#8b96aa]">بازپرداخت‌ها</div>
+          <div className="mt-2 text-xl font-bold tabular-nums text-rose-600 dark:text-rose-400">{formatToman(totalRefunds)}</div>
+          <div className="mt-1 text-xs text-slate-400 dark:text-[#6e7a90]">مبالغ برگشت‌داده‌شده به مشتریان</div>
         </div>
 
         <div className="p-5 rounded-xl border border-slate-200 dark:border-[#252c38] bg-white dark:bg-[#141820]">
@@ -322,7 +333,7 @@ export function FinanceView({
                   </span>
                   <span className="inline-flex items-center gap-1.5">
                     <span className="w-2.5 h-2.5 rounded-sm bg-amber-500/80" />
-                    هزینه
+                    هزینه و بازپرداخت
                   </span>
                 </div>
               </div>
@@ -451,6 +462,7 @@ export function FinanceView({
                   { id: 'all' as const, label: 'همه' },
                   { id: 'income' as const, label: 'درآمدها' },
                   { id: 'expense' as const, label: 'هزینه‌ها' },
+                  { id: 'refund' as const, label: 'بازپرداخت‌ها' },
                 ].map((opt) => (
                   <button
                     key={opt.id}
@@ -535,7 +547,7 @@ export function FinanceView({
                           )}
                         </td>
                         <td className="py-3.5 px-4 text-xs text-slate-600 dark:text-[#a5b0c2] whitespace-nowrap">
-                          {tx.type === 'expense'
+                          {tx.type === 'refund' ? 'بازپرداخت سفارش' : tx.type === 'expense'
                             ? EXPENSE_CATEGORY_LABELS[tx.expenseCategory ?? 'other']
                             : PAYMENT_TYPE_LABELS[tx.paymentType ?? 'other_income']}
                         </td>
