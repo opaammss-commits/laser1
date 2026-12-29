@@ -1,9 +1,7 @@
 import {
   ClipboardList,
   Cpu,
-  Database,
   FileCode2,
-  Gauge,
   Home,
   Layers,
   Moon,
@@ -37,8 +35,6 @@ const MANAGEMENT_ITEMS: {
   { id: 'customers', label: 'مدیریت مشتریان', icon: Users },
   { id: 'inventory', label: 'مدیریت مواد و انبار', icon: Layers },
   { id: 'finance', label: 'مدیریت مالی', icon: Wallet },
-  { id: 'profiles', label: 'پروفایل دستگاه و مواد', icon: Database },
-  { id: 'benchmark', label: 'آزمون کارایی فنی', icon: Gauge },
 ];
 
 export function Sidebar({
