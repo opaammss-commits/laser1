@@ -30,7 +30,7 @@ import type {
   OrderStatus,
   Transaction,
 } from './types/lasercalc';
-import { createId, getTodayIso, toPersianDigits } from './utils/formatters';
+import { createId, toPersianDigits } from './utils/formatters';
 
 const THEME_STORAGE_KEY = 'lasercalc_theme';
 
@@ -78,7 +78,7 @@ export default function App() {
   const [consumptionLogs, setConsumptionLogs] = useState<ConsumptionLog[]>(
     INITIAL_CONSUMPTION_LOGS,
   );
-  const [customers, setCustomers] = useState<Customer[]>(INITIAL_CUSTOMERS);
+  const [customers] = useState<Customer[]>(INITIAL_CUSTOMERS);
   const [orders, setOrders] = useState<Order[]>(INITIAL_ORDERS);
   const [persistentOrders, setPersistentOrders] = useState<Order[]>([]);
   const [persistentOrderRecords, setPersistentOrderRecords] = useState<DesktopOrder[]>([]);
