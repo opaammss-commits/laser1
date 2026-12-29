@@ -102,3 +102,118 @@ export async function convertRialToToman(
 export async function pingSidecar<T = Record<string, unknown>>(): Promise<T> {
   return invokeCommand<T>('ping_sidecar');
 }
+
+
+export interface DesktopCustomer {
+  id: string;
+  full_name: string;
+  phone: string | null;
+  email: string | null;
+  notes: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface DesktopOrderItem {
+  id: string;
+  description: string;
+  quantity_milli: number;
+  unit_price_rial: number;
+  line_total_rial: number;
+  material_cost_rial: number;
+}
+
+export interface DesktopOrder {
+  id: string;
+  order_number: string;
+  customer_id: string | null;
+  customer_name: string | null;
+  status: 'draft' | 'confirmed' | 'in_progress' | 'completed' | 'cancelled';
+  subtotal_rial: number;
+  discount_rial: number;
+  tax_rial: number;
+  total_rial: number;
+  paid_rial: number;
+  balance_rial: number;
+  notes: string | null;
+  created_at: string;
+  updated_at: string;
+  completed_at: string | null;
+  items: DesktopOrderItem[];
+}
+
+export interface CreateDesktopOrderInput {
+  customerId: string | null;
+  description: string;
+  totalToman: number;
+  notes?: string;
+}
+
+export interface RecordDesktopPaymentInput {
+  orderId: string;
+  amountToman: number;
+  note?: string;
+  paymentMethod?: 'cash' | 'card' | 'transfer' | 'other';
+}
+
+export async function listCustomers(): Promise<DesktopCustomer[]> {
+  return invokeCommand<DesktopCustomer[]>('list_customers');
+}
+
+export async function listOrders(search?: string): Promise<DesktopOrder[]> {
+  return invokeCommand<DesktopOrder[]>('list_orders', search ? { search } : {});
+}
+
+export async function createOrder(input: CreateDesktopOrderInput): Promise<DesktopOrder> {
+  const description = input.description.trim();
+  if (!description) throw new Error('شرح سفارش الزامی است.');
+  if (!Number.isSafeInteger(input.totalToman) || input.totalToman < 0) {
+    throw new Error('مبلغ سفارش باید عدد صحیح و معتبر باشد.');
+  }
+  const unitPriceRial = input.totalToman * 10;
+  if (!Number.isSafeInteger(unitPriceRial)) throw new Error('مبلغ سفارش از محدوده مجاز بیشتر است.');
+  return invokeCommand<DesktopOrder>('create_order', {
+    order: {
+      customer_id: input.customerId || null,
+      items: [{
+        description,
+        quantity_milli: 1000,
+        unit_price_rial: unitPriceRial,
+        materials: [],
+      }],
+      discount_rial: 0,
+      tax_rial: 0,
+      notes: input.notes?.trim() || null,
+    },
+  });
+}
+
+export async function updateOrderStatus(
+  id: string,
+  status: DesktopOrder['status'],
+): Promise<DesktopOrder> {
+  return invokeCommand<DesktopOrder>('update_order_status', { id, status });
+}
+
+export async function recordOrderPayment(input: RecordDesktopPaymentInput): Promise<DesktopOrder> {
+  if (!Number.isSafeInteger(input.amountToman) || input.amountToman <= 0) {
+    throw new Error('مبلغ پرداخت باید عدد صحیح و بیشتر از صفر باشد.');
+  }
+  const amountRial = input.amountToman * 10;
+  if (!Number.isSafeInteger(amountRial)) throw new Error('مبلغ پرداخت از محدوده مجاز بیشتر است.');
+  return invokeCommand<DesktopOrder>('record_order_payment', {
+    payment: {
+      order_id: input.orderId,
+      amount_rial: amountRial,
+      payment_method: input.paymentMethod ?? 'cash',
+      reference: null,
+      note: input.note?.trim() || null,
+      paid_at: null,
+    },
+  });
+}
+
+export function toTomanFromRial(amountRial: number): number {
+  if (!Number.isSafeInteger(amountRial)) throw new Error('مبلغ ریالی نامعتبر است.');
+  return Math.round(amountRial / 10);
+}
