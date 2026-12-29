@@ -900,5 +900,82 @@ class DxfPathMeasurementTests(unittest.TestCase):
             )
 
 
+
+    def test_combined_realistic_drawing_preserves_layers_nested_blocks_and_units(self) -> None:
+        import ezdxf
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "combined-workshop-part.dxf"
+            doc = ezdxf.new("R2013")
+            # Inches are intentional: every reported millimeter value must be
+            # converted from the drawing's source units, not assumed to be mm.
+            doc.header["$INSUNITS"] = 1
+            doc.layers.new("CUT", dxfattribs={"color": 1})
+            doc.layers.new("ENGRAVE", dxfattribs={"color": 3})
+
+            inner = doc.blocks.new("INNER_DETAIL")
+            inner.add_line((0, 0), (3, 4))  # 5 in; inherited layer 0
+
+            outer = doc.blocks.new("OUTER_PART")
+            outer.add_blockref(
+                "INNER_DETAIL",
+                (10, 0),
+                dxfattribs={"xscale": 2.0},
+            )
+
+            msp = doc.modelspace()
+            msp.add_line((0, 0), (3, 4), dxfattribs={"layer": "CUT"})
+            msp.add_arc(
+                (10, 10), 2, 0, 90, dxfattribs={"layer": "CUT"}
+            )
+            msp.add_lwpolyline(
+                [(0, 0), (3, 0), (3, 4), (0, 4)],
+                close=True,
+                dxfattribs={"layer": "CUT"},
+            )
+            msp.add_circle((20, 20), 1, dxfattribs={"layer": "ENGRAVE"})
+            msp.add_blockref("OUTER_PART", (30, 30), dxfattribs={"layer": "CUT"})
+            doc.saveas(path)
+
+            report = measure_modelspace_paths(path)
+            by_layer = {item.layer: item for item in report.by_layer}
+
+            self.assertEqual(report.entity_count, 5)
+            self.assertEqual(report.expanded_entity_count, 5)
+            self.assertEqual(report.measured_path_count, 5)
+            self.assertEqual(set(by_layer), {"CUT", "ENGRAVE"})
+            self.assertAlmostEqual(
+                by_layer["CUT"].total_length_drawing_units,
+                32.0 + math.pi,
+                places=8,
+            )
+            self.assertAlmostEqual(
+                by_layer["ENGRAVE"].total_length_drawing_units,
+                2.0 * math.pi,
+                places=8,
+            )
+            expected_total = 32.0 + 3.0 * math.pi
+            self.assertAlmostEqual(
+                report.total_length_drawing_units,
+                expected_total,
+                places=8,
+            )
+            self.assertAlmostEqual(
+                report.total_length_mm,
+                expected_total * 25.4,
+                places=7,
+            )
+            nested = next(
+                item for item in report.measurements
+                if item.instance_path
+            )
+            self.assertEqual(nested.layer, "CUT")
+            self.assertEqual(
+                nested.instance_path,
+                ("OUTER_PART[0]", "INNER_DETAIL[0]"),
+            )
+            self.assertAlmostEqual(nested.length_drawing_units, 10.0, places=8)
+
+
 if __name__ == "__main__":
     unittest.main()
