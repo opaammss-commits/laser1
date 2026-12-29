@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Duration;
 
-pub const CURRENT_SCHEMA_VERSION: i64 = 5;
+pub const CURRENT_SCHEMA_VERSION: i64 = 6;
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 
 struct Migration {
@@ -182,6 +182,27 @@ const MIGRATIONS: &[Migration] = &[Migration {
     sql: "
         CREATE INDEX payments_category_date_idx
             ON payments(category, paid_at DESC) WHERE direction = 'out';
+    "
+}, Migration {
+    version: 6,
+    name: "persistent_product_catalog",
+    sql: "
+        CREATE TABLE products (
+            id                      TEXT PRIMARY KEY NOT NULL CHECK (length(trim(id)) BETWEEN 1 AND 64),
+            sku                     TEXT UNIQUE,
+            name                    TEXT NOT NULL CHECK (length(trim(name)) BETWEEN 1 AND 200),
+            description             TEXT,
+            specifications_json     TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(specifications_json) AND json_type(specifications_json) = 'object'),
+            material_id             TEXT REFERENCES materials(id) ON UPDATE RESTRICT ON DELETE RESTRICT,
+            material_quantity_milli INTEGER CHECK (material_quantity_milli IS NULL OR material_quantity_milli >= 0),
+            base_price_rial         INTEGER CHECK (base_price_rial IS NULL OR base_price_rial >= 0),
+            created_at              TEXT NOT NULL,
+            updated_at              TEXT NOT NULL,
+            archived_at             TEXT,
+            CHECK (sku IS NULL OR length(trim(sku)) BETWEEN 1 AND 80)
+        );
+        CREATE INDEX products_active_name_idx ON products(name COLLATE NOCASE) WHERE archived_at IS NULL;
+        CREATE INDEX products_material_idx ON products(material_id);
     "
 }];
 
