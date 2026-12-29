@@ -720,6 +720,12 @@ impl ActiveSidecar {
             Ok(result) => result,
             Err(mpsc::RecvTimeoutError::Timeout) => {
                 self.pending.lock().unwrap().map.remove(&id);
+
+                // A timed-out request may still be executing in the synchronous Python RPC
+                // loop. Retire the whole process so abandoned work cannot block later calls.
+                self.faulted.store(true, Ordering::SeqCst);
+                self.shutdown_blocking(self.shutdown_timeout);
+
                 Err(SidecarError::Timeout {
                     method: method.to_string(),
                     timeout_ms: timeout.as_millis() as u64,
@@ -1165,6 +1171,64 @@ mod tests {
             Some("last".to_string())
         );
         assert_eq!(read_bounded_line(&mut input, 8).unwrap(), None);
+    }
+
+    #[test]
+    fn timed_out_request_kills_sidecar_and_next_call_restarts_it() {
+        use std::fs;
+        use std::time::{SystemTime, UNIX_EPOCH};
+
+        let unique = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!(
+            "lasercalc-sidecar-timeout-{}-{unique}",
+            std::process::id()
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        let script = dir.join("fake_sidecar.py");
+        fs::write(
+            &script,
+            r#"import json, struct, sys, time
+while True:
+    header = sys.stdin.buffer.read(4)
+    if not header:
+        break
+    size = struct.unpack(">I", header)[0]
+    request = json.loads(sys.stdin.buffer.read(size))
+    if request["method"] == "slow":
+        time.sleep(5)
+        continue
+    response = {"jsonrpc": "2.0", "id": request["id"], "result": {"pong": True}}
+    payload = json.dumps(response).encode("utf-8")
+    sys.stdout.buffer.write(struct.pack(">I", len(payload)) + payload)
+    sys.stdout.buffer.flush()
+"#,
+        )
+        .unwrap();
+
+        let python = find_python_executable();
+        let spec = SidecarLaunchSpec::custom(
+            python,
+            vec!["-u".to_string(), script.to_string_lossy().into_owned()],
+        );
+        let supervisor = SidecarSupervisor::with_timeouts(
+            spec,
+            Duration::from_secs(1),
+            Duration::from_millis(300),
+        );
+
+        let timed_out = supervisor.call("slow", json!({}), Duration::from_millis(100));
+        assert!(matches!(timed_out, Err(SidecarError::Timeout { .. })));
+        assert!(!supervisor.status().running, "timed-out sidecar must be stopped");
+
+        let restarted = supervisor.call("engine.ping", json!({}), Duration::from_secs(2));
+        assert_eq!(restarted.unwrap(), json!({"pong": true}));
+        assert!(supervisor.status().running);
+
+        supervisor.shutdown();
+        let _ = fs::remove_dir_all(dir);
     }
 
     #[test]
