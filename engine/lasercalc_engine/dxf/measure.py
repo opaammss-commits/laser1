@@ -357,6 +357,8 @@ def _expand_insert(
                     continue
 
                 for child in block_layout:
+                    if child.dxftype() == "ATTDEF":
+                        continue
                     child_layer = str(child.dxf.get("layer", "0"))
                     effective_layer = (
                         inherited_layer if child_layer == "0" else child_layer
