@@ -28,8 +28,9 @@ export function MachinesView({
   const [workWidthCm, setWorkWidthCm] = useState(130);
   const [workHeightCm, setWorkHeightCm] = useState(90);
   const [powerWatts, setPowerWatts] = useState(100);
-  const [cutSpeedMmPerSec, setCutSpeedMmPerSec] = useState(18);
-  const [engraveSpeedMmPerSec, setEngraveSpeedMmPerSec] = useState(280);
+  const [cutSpeedMmPerSec, setCutSpeedMmPerSec] = useState(22);
+  const [engraveSpeedMmPerSec, setEngraveSpeedMmPerSec] = useState(300);
+  const [laserRateTomanPerMeter, setLaserRateTomanPerMeter] = useState(0);
   const [isDefault, setIsDefault] = useState(false);
   const [notes, setNotes] = useState('');
   const [busy, setBusy] = useState(false);
@@ -52,11 +53,12 @@ export function MachinesView({
   const openNew = () => {
     setEditing(null);
     setName('');
-    setWorkWidthCm(130);
+    setWorkWidthCm(60);
     setWorkHeightCm(90);
     setPowerWatts(100);
-    setCutSpeedMmPerSec(18);
-    setEngraveSpeedMmPerSec(280);
+    setCutSpeedMmPerSec(22);
+    setEngraveSpeedMmPerSec(300);
+    setLaserRateTomanPerMeter(0);
     setIsDefault(machines.length === 0);
     setNotes('');
     setFormOpen(true);
@@ -70,6 +72,7 @@ export function MachinesView({
     setPowerWatts(machine.powerWatts);
     setCutSpeedMmPerSec(machine.cutSpeedMmPerSec);
     setEngraveSpeedMmPerSec(machine.engraveSpeedMmPerSec);
+    setLaserRateTomanPerMeter(machine.laserRateTomanPerMeter ?? 0);
     setIsDefault(machine.isDefault);
     setNotes(machine.notes ?? '');
     setFormOpen(true);
@@ -86,6 +89,7 @@ export function MachinesView({
       powerWatts: Math.max(10, powerWatts),
       cutSpeedMmPerSec: Math.max(1, cutSpeedMmPerSec),
       engraveSpeedMmPerSec: Math.max(10, engraveSpeedMmPerSec),
+      laserRateTomanPerMeter: Math.max(0, laserRateTomanPerMeter),
       isDefault,
       notes: notes.trim() || undefined,
     }));
@@ -320,6 +324,21 @@ export function MachinesView({
                 className="w-full h-10 px-3 rounded-lg border border-slate-200 dark:border-[#2b3342] bg-slate-50 dark:bg-[#0f131a] text-sm font-mono tabular-nums text-slate-900 dark:text-[#edf0f5]"
               />
             </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-slate-700 dark:text-[#c5cede] mb-1.5">
+              تعرفه خدمات لیزر به‌ازای هر متر (تومان)
+            </label>
+            <input
+              type="number"
+              min={0}
+              data-testid="machine-laser-rate"
+              value={laserRateTomanPerMeter}
+              onChange={(e) => setLaserRateTomanPerMeter(Math.max(0, Number(e.target.value) || 0))}
+              dir="ltr"
+              className="w-full h-10 px-3 rounded-lg border border-slate-200 dark:border-[#2b3342] bg-slate-50 dark:bg-[#0f131a] text-sm font-mono tabular-nums text-slate-900 dark:text-[#edf0f5]"
+            />
           </div>
 
           <div>
