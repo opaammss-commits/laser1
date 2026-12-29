@@ -1,4 +1,4 @@
-use lasercalc_desktop::repository::{AppRepository,InventoryFinanceRepository,ManagementRepository,CustomerInput,OrderInput,OrderItemInput,MaterialInput,InventoryMovementInput,PricingRateInput,FinancialTransactionInput,OrderCostInput,ManualPriceInput,ReportDateRange,SqliteLocalRepository,RepoError};
+use lasercalc_desktop::repository::{AppRepository,InventoryFinanceRepository,ManagementRepository,CustomerInput,ProductInput,OrderInput,OrderItemInput,MaterialInput,InventoryMovementInput,PricingRateInput,FinancialTransactionInput,OrderCostInput,ManualPriceInput,ReportDateRange,SqliteLocalRepository,RepoError};
 use std::{fs,path::PathBuf,sync::atomic::{AtomicU64,Ordering},time::{SystemTime,UNIX_EPOCH}};
 static N:AtomicU64=AtomicU64::new(0);
 struct Root(PathBuf);
@@ -91,5 +91,43 @@ fn profit_loss_cash_net_includes_manual_income_without_double_counting_payment_l
  repo.record_financial_transaction(FinancialTransactionInput{kind:"income".into(),amount_rial:75000,entry_currency:"IRT".into(),category:"other-income".into(),description:None,order_id:None,occurred_at:Some("2026-03-01T10:00:00Z".into())}).unwrap();
  let report=repo.profit_loss_report().unwrap();
  assert_eq!(report.cash_net_rial,75000);
+ repo.close().unwrap();
+}
+
+
+#[test]
+fn inventory_movement_rejects_order_items_for_a_different_material() {
+ let root=Root::new();let repo=SqliteLocalRepository::open_in_data_root(&root.0).unwrap();
+ let material_a=repo.create_material(material()).unwrap();
+ let mut other=material();other.name="Plywood 3mm".into();
+ let material_b=repo.create_material(other).unwrap();
+ repo.record_inventory_movement(InventoryMovementInput{
+  material_id:material_a.id.clone(),movement_type:"receipt".into(),quantity_delta_milli:1000,
+  unit_cost_rial:None,order_item_id:None,reference:None,notes:None
+ }).unwrap();
+ let product=repo.create_product(ProductInput{
+  sku:None,name:"MDF panel".into(),description:None,specifications_json:"{}".into(),
+  material_id:Some(material_a.id.clone()),material_quantity_milli:Some(1000),
+  base_price_rial:Some(10000),entry_currency:"IRT".into()
+ }).unwrap();
+ let order=repo.create_order(OrderInput{
+  order_number:"MATERIAL-LINK-01".into(),customer_id:None,status:"confirmed".into(),notes:None,
+  items:vec![OrderItemInput{
+   product_id:Some(product.id),description:"MDF panel".into(),quantity_milli:1000,
+   unit_price_rial:10000,material_cost_rial:None,cutting_length_mm:None,engraving_time_ms:None,
+   cutting_rate_rial_per_meter:None,engraving_rate_rial_per_minute:None,additional_cost_rial:0
+  }]
+ }).unwrap();
+ let item_id=order.items[0].id.clone();
+ let wrong=repo.record_inventory_movement(InventoryMovementInput{
+  material_id:material_b.id,movement_type:"consumption".into(),quantity_delta_milli:-1,
+  unit_cost_rial:None,order_item_id:Some(item_id.clone()),reference:None,notes:None
+ });
+ assert!(matches!(wrong,Err(RepoError::Validation(_))));
+ let right=repo.record_inventory_movement(InventoryMovementInput{
+  material_id:material_a.id,movement_type:"consumption".into(),quantity_delta_milli:-1,
+  unit_cost_rial:None,order_item_id:Some(item_id),reference:None,notes:None
+ });
+ assert!(right.is_ok());
  repo.close().unwrap();
 }
