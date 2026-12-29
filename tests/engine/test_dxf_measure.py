@@ -443,7 +443,7 @@ class DxfPathMeasurementTests(unittest.TestCase):
             doc.saveas(path)
 
             source_spline = block.query("SPLINE").first
-            matrix = insert.matrix44()
+            matrix = next(insert.multi_insert()).matrix44()
             reference_points = [
                 matrix.transform(point)
                 for point in source_spline.flattening(distance=1e-5)
