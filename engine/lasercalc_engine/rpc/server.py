@@ -33,6 +33,8 @@ ERR_INVALID_REQUEST = -32600
 ERR_METHOD_NOT_FOUND = -32601
 ERR_INVALID_PARAMS = -32602
 ERR_INTERNAL = -32603
+ERR_SERVER_BUSY = -32000
+MAX_ACTIVE_JOBS = 8
 
 CAPABILITIES = [
     "engine.ping",
@@ -58,16 +60,26 @@ class RpcServer:
             try:
                 msg = read_frame(self._reader)
             except FrameError as exc:
-                logger.warning("Malformed incoming frame: %s", exc)
+                logger.warning("Malformed incoming frame; closing RPC input: %s", exc)
                 self._send_error(None, ERR_PARSE, str(exc))
-                continue
+                # A framing violation may leave the stream position ambiguous
+                # (for example, an oversized length header). Do not interpret
+                # subsequent bytes as a new request after losing frame sync.
+                break
             if msg is None:
                 logger.info("EOF received on stdin; shutting down cleanly")
                 break
             self._dispatch(msg)
 
+        # Stop cooperative workers before exiting. Use one shared deadline so
+        # shutdown time stays bounded regardless of the number of active jobs.
+        self._jobs.cancel_all()
+        deadline = time.monotonic() + 2.0
         for thread in self._workers:
-            thread.join(timeout=2.0)
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            thread.join(timeout=remaining)
         return 0
 
     def _dispatch(self, msg: dict[str, Any]) -> None:
@@ -389,6 +401,14 @@ class RpcServer:
             self._send_error(req_id, ERR_INVALID_PARAMS, "step_delay_ms must be integer in [0, 2000]")
             return
 
+        if self._jobs.active_count() >= MAX_ACTIVE_JOBS:
+            self._send_error(
+                req_id,
+                ERR_SERVER_BUSY,
+                f"Maximum number of active jobs reached ({MAX_ACTIVE_JOBS})",
+            )
+            return
+
         job_id = str(uuid.uuid4())
         handle = self._jobs.register(job_id)
         self._send_result(req_id, {"job_id": job_id, "status": "accepted"})
@@ -408,7 +428,18 @@ class RpcServer:
                             },
                         )
                         return
-                    time.sleep(step_delay_ms / 1000.0)
+                    if handle.cancel_event.wait(step_delay_ms / 1000.0):
+                        self._send_notification(
+                            "job.progress",
+                            {
+                                "job_id": job_id,
+                                "stage": "phase0_demo",
+                                "percent": int(((i - 1) / steps) * 100),
+                                "status": "cancelled",
+                                "message": "Job cancelled cooperatively",
+                            },
+                        )
+                        return
                     pct = int((i / steps) * 100)
                     self._send_notification(
                         "job.progress",

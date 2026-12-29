@@ -374,10 +374,18 @@ def measure_modelspace_paths(
     if unit_override_code is not None and not unit.is_resolved:
         raise ValueError("unit_override_code must identify a supported linear unit")
 
-    source_type_counts = Counter(
-        str(entity.dxftype()).upper() for entity in document.modelspace()
-    )
-    source_entity_count = sum(source_type_counts.values())
+    # Enforce the source-entity budget before doing any unbounded counting.
+    # The parser has already loaded the bounded-size DXF, but this pass must stop
+    # as soon as the configured entity ceiling is crossed.
+    source_type_counts: Counter[str] = Counter()
+    source_entity_count = 0
+    for entity in document.modelspace():
+        source_entity_count += 1
+        if source_entity_count > max_entities:
+            raise DxfImportError(
+                f"DXF exceeds the configured Modelspace entity limit ({max_entities})"
+            )
+        source_type_counts[str(entity.dxftype()).upper()] += 1
     layers = tuple(
         DxfLayerMetadata(
             name=str(layer.dxf.name),
