@@ -1,4 +1,4 @@
-use lasercalc_desktop::repository::{AppRepository,CustomerInput,ManagementRepository,OrderInput,OrderItemInput,PaymentInput,ProductInput,SqliteLocalRepository,RepoError};
+use lasercalc_desktop::repository::{AppRepository,CustomerInput,ManagementRepository,OrderInput,OrderItemInput,PaymentInput,ProductInput,SqliteLocalRepository,RepoError,InventoryFinanceRepository};
 use std::{fs,path::PathBuf,sync::atomic::{AtomicU64,Ordering},time::{SystemTime,UNIX_EPOCH}};
 static N:AtomicU64=AtomicU64::new(0);struct Root(PathBuf);
 impl Root{fn new()->Self{let p=std::env::temp_dir().join(format!("lc-orders-{}-{}",N.fetch_add(1,Ordering::Relaxed),SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()));fs::create_dir_all(&p).unwrap();Self(p)}}
@@ -25,5 +25,25 @@ impl Drop for Root{fn drop(&mut self){let _=fs::remove_dir_all(&self.0);}}
  assert!(matches!(repo.record_payment(bad),Err(RepoError::Validation(_))));
  let cross=PaymentInput{order_id:b.id,direction:"refund".into(),amount_rial:1,entry_currency:"IRT".into(),method:None,reference:None,related_payment_id:Some(receipt.id),paid_at:None};
  assert!(matches!(repo.record_payment(cross),Err(RepoError::Validation(_))));
+ repo.close().unwrap();
+}
+
+
+#[test]
+fn paid_order_cannot_be_cancelled_until_all_receipts_are_refunded() {
+ let root=Root::new();let repo=SqliteLocalRepository::open_in_data_root(&root.0).unwrap();
+ let customer=repo.create_customer(CustomerInput{name:"Settlement customer".into(),phone:None,email:None,address:None,notes:None}).unwrap();
+ let order=repo.create_order(OrderInput{
+  order_number:"SETTLE-001".into(),customer_id:Some(customer.id.clone()),status:"confirmed".into(),notes:None,
+  items:vec![OrderItemInput{product_id:None,description:"Custom work".into(),quantity_milli:1000,unit_price_rial:5000,material_cost_rial:None,cutting_length_mm:None,engraving_time_ms:None,cutting_rate_rial_per_meter:None,engraving_rate_rial_per_minute:None,additional_cost_rial:0}]
+ }).unwrap();
+ let receipt=repo.record_payment(PaymentInput{order_id:order.id.clone(),direction:"receipt".into(),amount_rial:2000,entry_currency:"IRR".into(),method:None,reference:None,related_payment_id:None,paid_at:None}).unwrap();
+ assert!(matches!(repo.transition_order_status(&order.id,"cancelled".into()),Err(RepoError::Validation(_))));
+ let refund=repo.record_payment(PaymentInput{order_id:order.id.clone(),direction:"refund".into(),amount_rial:2000,entry_currency:"IRR".into(),method:None,reference:None,related_payment_id:Some(receipt.id),paid_at:None}).unwrap();
+ assert_eq!(refund.direction,"refund");
+ let cancelled=repo.transition_order_status(&order.id,"cancelled".into()).unwrap();
+ assert_eq!(cancelled.status,"cancelled");
+ let balances=repo.customer_balances().unwrap();
+ assert_eq!(balances.iter().find(|b|b.customer_id==customer.id).unwrap().balance_rial,0);
  repo.close().unwrap();
 }
