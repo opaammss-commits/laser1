@@ -501,6 +501,12 @@ class DxfPathMeasurementTests(unittest.TestCase):
             )
             doc.saveas(path)
 
+            root_insert = doc.modelspace()[0]
+            root_children = list(root_insert.virtual_entities())
+            print("ROOT_CHILDREN", [(e.dxftype(), e.dxfattribs()) for e in root_children])
+            if root_children and root_children[0].dxftype() == "INSERT":
+                nested_children = list(root_children[0].virtual_entities())
+                print("NESTED_CHILDREN", [(e.dxftype(), e.dxfattribs()) for e in nested_children])
             report = measure_modelspace_paths(path)
             self.assertEqual(report.entity_count, 1)
             self.assertEqual(report.expanded_entity_count, 1)
