@@ -1346,7 +1346,7 @@ class DxfPathMeasurementTests(unittest.TestCase):
 
                     # Re-open through the same parser used by production.
                     inventory = inspect_modelspace_entities(path)
-                    report = measure_modelspace_paths(path)
+                    report = measure_modelspace_paths(path, unit_override_code=4)
                     self.assertEqual(inventory.modelspace_entity_count, 5)
                     self.assertEqual(report.entity_count, 5)
                     self.assertEqual(report.measured_path_count, 4)
