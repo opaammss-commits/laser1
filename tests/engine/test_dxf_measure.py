@@ -250,5 +250,28 @@ class DxfPathMeasurementTests(unittest.TestCase):
             self.assertIn("3D POLYLINE is not supported", report.measurements[0].warning or "")
 
 
+    def test_closed_2d_polyline_includes_closing_segment(self) -> None:
+        import ezdxf
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "closed-2d-polyline.dxf"
+            doc = ezdxf.new("R2013")
+            doc.header["$INSUNITS"] = 4
+            polyline = doc.modelspace().add_polyline2d(
+                [(0, 0), (3, 0), (3, 4)],
+                close=True,
+                dxfattribs={"layer": "CUT"},
+            )
+            self.assertEqual(polyline.get_mode(), "AcDb2dPolyline")
+            doc.saveas(path)
+
+            report = measure_modelspace_paths(path)
+
+            self.assertEqual(report.measured_path_count, 1)
+            self.assertAlmostEqual(report.total_length_drawing_units, 12.0)
+            self.assertAlmostEqual(report.total_length_mm or 0.0, 12.0)
+            self.assertIsNone(report.measurements[0].warning)
+
+
 if __name__ == "__main__":
     unittest.main()
