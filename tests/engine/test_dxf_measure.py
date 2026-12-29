@@ -1429,5 +1429,39 @@ class DxfPathMeasurementTests(unittest.TestCase):
                 measure_modelspace_paths(path, max_entities=100)
 
 
+    def test_nested_block_heavy_drawing_expands_and_measures_all_leaf_paths(self) -> None:
+        import ezdxf
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "nested-block-heavy.dxf"
+            doc = ezdxf.new("R2013")
+            doc.header["$INSUNITS"] = 4
+            part = doc.blocks.new("PART")
+            for index in range(10):
+                part.add_line((0, index), (3, index + 4))
+            assembly = doc.blocks.new("ASSEMBLY")
+            for index in range(5):
+                assembly.add_blockref("PART", (index * 10, 0))
+            msp = doc.modelspace()
+            for index in range(20):
+                msp.add_blockref("ASSEMBLY", (index * 100, 0))
+            doc.saveas(path)
+
+            started = time.perf_counter()
+            report = measure_modelspace_paths(
+                path, max_entities=2000, include_measurements=False
+            )
+            elapsed = time.perf_counter() - started
+
+            self.assertEqual(report.entity_count, 20)
+            self.assertEqual(report.measured_path_count, 1000)
+            self.assertAlmostEqual(
+                report.total_length_drawing_units, 1000 * math.sqrt(25.0),
+                places=7,
+            )
+            self.assertEqual(report.measurements, ())
+            self.assertLess(elapsed, 15.0, f"nested DXF took {elapsed:.2f}s")
+
+
 if __name__ == "__main__":
     unittest.main()
