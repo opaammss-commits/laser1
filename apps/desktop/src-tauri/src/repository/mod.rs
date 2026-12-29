@@ -264,6 +264,8 @@ pub struct FinancialSummary {
     pub completed_orders_count: i64,
     pub completed_revenue_rial: i64,
     pub material_cost_rial: i64,
+    pub order_cost_rial: i64,
+    pub standalone_income_rial: i64,
     pub gross_profit_rial: i64,
     pub customer_receipts_rial: i64,
     pub cash_outflows_rial: i64,
