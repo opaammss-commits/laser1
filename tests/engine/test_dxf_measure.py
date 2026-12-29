@@ -1228,7 +1228,7 @@ class DxfPathMeasurementTests(unittest.TestCase):
             doc = ezdxf.new("R2013")
             msp = doc.modelspace()
             for points in control_sets:
-                msp.add_spline(control_points=points, degree=3)
+                msp.add_open_spline(points, degree=3)
             doc.saveas(path)
 
             coarse = measure_modelspace_paths(path, spline_tolerance=0.05)
