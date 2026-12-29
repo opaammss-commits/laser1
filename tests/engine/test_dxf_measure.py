@@ -45,6 +45,21 @@ class DxfPathMeasurementTests(unittest.TestCase):
             with self.assertRaisesRegex(DxfImportError, "Expanded DXF exceeds"):
                 measure_modelspace_paths(path, max_entities=3)
 
+    def test_source_modelspace_scan_obeys_entity_limit(self) -> None:
+        import ezdxf
+        from lasercalc_engine.dxf.metadata import DxfImportError
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "source-limit.dxf"
+            doc = ezdxf.new()
+            msp = doc.modelspace()
+            msp.add_line((0, 0), (1, 0))
+            msp.add_line((0, 1), (1, 1))
+            doc.saveas(path)
+
+            with self.assertRaisesRegex(DxfImportError, "Modelspace entity limit"):
+                measure_modelspace_paths(path, max_entities=1)
+
     def test_expansion_safety_limits_reject_unbounded_configuration(self) -> None:
         import ezdxf
 
