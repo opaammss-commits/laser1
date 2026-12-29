@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 DEFAULT_MAX_FILE_BYTES = 100 * 1024 * 1024
+MAX_FILE_BYTES_LIMIT = 100 * 1024 * 1024
 
 # AutoCAD INSUNITS values mapped to millimeters per drawing unit.
 _UNIT_FACTORS_TO_MM: dict[int, tuple[str, float]] = {
@@ -92,8 +93,14 @@ def _validated_path(
         raise DxfImportError(f"Unable to inspect DXF file: {exc}") from exc
     if size <= 0:
         raise DxfImportError("DXF file is empty")
+    if isinstance(max_file_bytes, bool) or not isinstance(max_file_bytes, int):
+        raise ValueError("max_file_bytes must be an integer")
     if max_file_bytes <= 0:
         raise ValueError("max_file_bytes must be greater than zero")
+    if max_file_bytes > MAX_FILE_BYTES_LIMIT:
+        raise ValueError(
+            f"max_file_bytes cannot exceed the safety limit ({MAX_FILE_BYTES_LIMIT})"
+        )
     if size > max_file_bytes:
         raise DxfImportError(
             f"DXF file exceeds the configured size limit ({max_file_bytes} bytes)"
