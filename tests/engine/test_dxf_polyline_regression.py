@@ -27,7 +27,7 @@ class ClassicPolylineRegressionTests(unittest.TestCase):
             path = Path(tmp) / "2d-polyline-vec3.dxf"
             doc = ezdxf.new("R2013")
             doc.header["$INSUNITS"] = 4
-            entity = doc.modelspace().add_polyline2d([(0, 0), (3, 4), (6, 4)])
+            entity = doc.modelspace().add_polyline2d([(0, 0), (3, 4), (6, 4)], dxfattribs={"layer": "CUT"})
             self.assertEqual(entity.get_mode(), "AcDb2dPolyline")
             doc.saveas(path)
             report = measure_modelspace_paths(path)
@@ -53,7 +53,7 @@ class ClassicPolylineRegressionTests(unittest.TestCase):
             path = Path(tmp) / "closed-polyline.dxf"
             doc = ezdxf.new("R2013")
             doc.header["$INSUNITS"] = 4
-            doc.modelspace().add_polyline2d([(0, 0), (3, 0), (3, 4)], close=True)
+            doc.modelspace().add_polyline2d([(0, 0), (3, 0), (3, 4)], close=True, dxfattribs={"layer": "CUT"})
             doc.saveas(path)
             report = measure_modelspace_paths(path)
         self.assertEqual(report.measured_path_count, 1)
@@ -67,7 +67,7 @@ class ClassicPolylineRegressionTests(unittest.TestCase):
                 doc = ezdxf.new("R2013")
                 doc.header["$INSUNITS"] = 4
                 doc.modelspace().add_polyline2d(
-                    [(0, 0, bulge), (2, 0, 0.0)], format="xyb"
+                    [(0, 0, bulge), (2, 0, 0.0)], format="xyb", dxfattribs={"layer": "CUT"}
                 )
                 doc.saveas(path)
                 report = measure_modelspace_paths(path)
