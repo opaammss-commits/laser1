@@ -43,6 +43,18 @@ jobs:
           pip-audit --strict
       - name: Generate Rust dependency lock for audit
         run: cargo generate-lockfile --manifest-path apps/desktop/src-tauri/Cargo.toml
+      - name: Generate Python dependency lock for review
+        run: |
+          python -m pip install --upgrade uv
+          uv lock --project engine
+      - name: Upload generated Python lockfile for review
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lasercalc-generated-python-lock
+          path: engine/uv.lock
+          if-no-files-found: error
+          retention-days: 14
       - name: Install RustSec cargo-audit
         run: cargo install cargo-audit --locked
       - name: Audit Rust dependencies
