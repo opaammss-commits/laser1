@@ -678,6 +678,17 @@ impl AppRepository for SqliteLocalRepository {
         if !valid {
             return Err(RepoError::Storage(format!("Invalid order status transition: {current} -> {status}")));
         }
+        if status == "cancelled" {
+            let has_payments: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM payments WHERE order_id = ?1 AND direction = 'in')",
+                [id], |row| row.get(0)
+            ).map_err(|e| map_sqlite_error(&self.db_path, e))?;
+            if has_payments {
+                return Err(RepoError::Storage(
+                    "An order with recorded payments cannot be cancelled until its refund is handled".to_string()
+                ));
+            }
+        }
         if status == "completed" {
             let requirements = {
                 let mut stmt = tx.prepare(
