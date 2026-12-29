@@ -518,33 +518,6 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen flex
-    setTransactions((prev) => [{ ...tx, id: createId('tr') }, ...prev]);
-
-    if (tx.type === 'income' && tx.orderId) {
-      setOrders((prev) =>
-        prev.map((o) =>
-          o.id === tx.orderId
-            ? { ...o, paidAmount: Math.min(o.totalAmount, o.paidAmount + tx.amount) }
-            : o,
-        ),
-      );
-    }
-
-    notify(tx.type === 'income' ? 'درآمد جدید ثبت شد.' : 'هزینه جدید ثبت شد.');
-    pushActivity(
-      tx.type === 'income' ? 'ثبت درآمد جدید' : 'ثبت هزینه جدید',
-      tx.title,
-      'finance',
-    );
-  };
-
-  const handleDeleteTransaction = (txId: string) => {
-    setTransactions((prev) => prev.filter((t) => t.id !== txId));
-    notify('تراکنش حذف شد.', 'info');
-  };
-
-  return (
     <div className="min-h-screen flex bg-[#f4f5f7] dark:bg-[#0d1014] text-slate-900 dark:text-[#edf0f5]">
       <Sidebar
         activeSection={activeSection}
