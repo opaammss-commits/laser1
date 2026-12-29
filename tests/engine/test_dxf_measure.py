@@ -296,5 +296,26 @@ class DxfPathMeasurementTests(unittest.TestCase):
             self.assertIsNone(report.measurements[0].warning)
 
 
+    def test_clockwise_2d_polyline_bulge_has_positive_arc_length(self) -> None:
+        import ezdxf
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "clockwise-2d-polyline-bulge.dxf"
+            doc = ezdxf.new("R2013")
+            doc.header["$INSUNITS"] = 4
+            doc.modelspace().add_polyline2d(
+                [(0, 0, -1.0), (2, 0, 0.0)],
+                format="xyb",
+                dxfattribs={"layer": "CUT"},
+            )
+            doc.saveas(path)
+
+            report = measure_modelspace_paths(path)
+
+            self.assertEqual(report.measured_path_count, 1)
+            self.assertAlmostEqual(report.total_length_drawing_units, math.pi)
+            self.assertIsNone(report.measurements[0].warning)
+
+
 if __name__ == "__main__":
     unittest.main()
