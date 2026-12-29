@@ -2,6 +2,7 @@ export type NavSection =
   | 'dashboard'
   | 'dxf'
   | 'orders'
+  | 'products'
   | 'machines'
   | 'customers'
   | 'inventory'
