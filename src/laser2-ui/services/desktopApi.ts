@@ -49,8 +49,20 @@ function invokeCommand<T>(
   return getInvoke()(command, args) as Promise<T>;
 }
 
+declare global {
+  interface Window {
+    __LASERCALC_E2E__?: { consumeDxfPath?: () => string | null };
+  }
+}
+
 /** Select a real DXF file through the native desktop dialog. */
 export async function pickDxfFile(): Promise<string | null> {
+  // The hook is compiled out of production builds and keeps WebView2 E2E
+  // independent from native file-dialog automation.
+  const testPath = import.meta.env.DEV
+    ? window.__LASERCALC_E2E__?.consumeDxfPath?.()
+    : null;
+  if (testPath) return testPath;
   return invokeCommand<string | null>('pick_dxf_file');
 }
 
