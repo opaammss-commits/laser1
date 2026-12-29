@@ -17,7 +17,7 @@ use lasercalc_desktop::config::{
     resolve_data_root, BootstrapConfig, DataDirectories, BOOTSTRAP_SCHEMA_VERSION, DB_FILENAME,
 };
 use lasercalc_desktop::repository::{
-    AppRepository, CustomerUpdate, MaterialUpdate, NewCustomer, NewInventoryMovement, NewMaterial, NewOrder, NewOrderItem, NewOrderItemMaterial, NewPayment, RepoError, SqliteLocalRepository, CURRENT_SCHEMA_VERSION,
+    AppRepository, CustomerUpdate, MaterialUpdate, NewCustomer, NewInventoryMovement, NewMaterial, NewOrder, NewOrderItem, NewOrderItemMaterial, NewPayment, NewCashOutflow, RepoError, SqliteLocalRepository, CURRENT_SCHEMA_VERSION,
 };
 use rusqlite::Connection;
 use std::fs;
@@ -724,6 +724,8 @@ fn orders_status_and_partial_payments_are_transactional_and_persistent() {
     assert_eq!(summary.gross_profit_rial, -957_400);
     assert_eq!(summary.customer_receipts_rial, 1000);
     assert_eq!(summary.cash_outflows_rial, 0);
+    assert_eq!(summary.operating_expenses_rial, 0);
+    assert_eq!(summary.net_profit_rial, -957_400);
     assert_eq!(summary.outstanding_order_balance_rial, 2600);
 
     assert!(repo.record_order_payment(&NewPayment {
@@ -748,3 +750,52 @@ fn orders_status_and_partial_payments_are_transactional_and_persistent() {
     reopened.close().expect("close reopened repository");
 }
 
+
+#[test]
+fn cash_outflows_are_categorized_persistent_and_separated_from_material_purchases() {
+    let root = TempDataRoot::new("cash-outflows");
+    let repo = SqliteLocalRepository::open_in_data_root(root.path()).expect("open repository");
+
+    let rent = repo.record_cash_outflow(&NewCashOutflow {
+        amount_rial: 1_250_000,
+        payment_method: "transfer".to_string(),
+        category: "rent".to_string(),
+        reference: Some("RENT-2026-12".to_string()),
+        note: Some("Workshop rent".to_string()),
+        paid_at: Some("2026-12-01T10:00:00Z".to_string()),
+    }).expect("record rent");
+    assert_eq!(rent.direction, "out");
+    assert_eq!(rent.order_id, None);
+    assert_eq!(rent.category.as_deref(), Some("rent"));
+
+    repo.record_cash_outflow(&NewCashOutflow {
+        amount_rial: 3_000_000,
+        payment_method: "card".to_string(),
+        category: "material_purchase".to_string(),
+        reference: None,
+        note: Some("MDF stock purchase".to_string()),
+        paid_at: None,
+    }).expect("record material purchase");
+
+    assert_eq!(repo.list_cash_outflows().unwrap().len(), 2);
+    assert!(repo.record_cash_outflow(&NewCashOutflow {
+        amount_rial: 100,
+        payment_method: "cash".to_string(),
+        category: "  ".to_string(),
+        reference: None,
+        note: None,
+        paid_at: None,
+    }).is_err(), "category must not be empty");
+
+    let summary = repo.get_financial_summary().expect("load summary");
+    assert_eq!(summary.cash_outflows_rial, 4_250_000);
+    assert_eq!(summary.operating_expenses_rial, 1_250_000);
+    assert_eq!(summary.net_profit_rial, -1_250_000);
+
+    repo.close().expect("close repository");
+    let reopened = SqliteLocalRepository::open_in_data_root(root.path()).expect("reopen repository");
+    let outflows = reopened.list_cash_outflows().expect("list persisted outflows");
+    assert_eq!(outflows.len(), 2);
+    assert!(outflows.iter().any(|entry| entry.category.as_deref() == Some("material_purchase")));
+    reopened.close().expect("close reopened repository");
+}
