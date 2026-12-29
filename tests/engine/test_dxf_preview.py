@@ -134,14 +134,26 @@ class DxfPreviewTests(unittest.TestCase):
     def test_complex_workshop_drawing_measurement_and_preview(self) -> None:
         """Exercise mixed laser geometry, layers, units, and transformed blocks."""
         import ezdxf
+        from lasercalc_engine.dxf.metadata import inspect_dxf
         from lasercalc_engine.dxf.measure import measure_modelspace_paths
+        from lasercalc_engine.dxf.operations import classify_layer_operations
+        from lasercalc_engine.dxf.time_estimation import (
+            VectorMachineProfile,
+            estimate_vector_job_time,
+        )
 
         with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "complex-workshop.dxf"
+            path = Path(tmp) / "synthetic-workshop-sample.dxf"
             doc = ezdxf.new("R2013")
-            doc.header["$INSUNITS"] = 4  # millimeters
+            doc.header["$INSUNITS"] = 4  # millimeters, as explicitly authored
+            for layer, color in (
+                ("CUT", 1), ("PROFILE", 1), ("CIRCLE", 3),
+                ("CURVE", 3), ("SPLINE", 3), ("BLOCK", 1), ("NOT_CUT", 7),
+            ):
+                doc.layers.new(layer, dxfattribs={"color": color})
             msp = doc.modelspace()
 
+            # A 3-4-5 calibration segment and a closed 10 x 10 mm profile.
             msp.add_line((0, 0), (3, 4), dxfattribs={"layer": "CUT"})
             msp.add_lwpolyline(
                 [(0, 10), (10, 10), (10, 20), (0, 20)],
@@ -170,9 +182,34 @@ class DxfPreviewTests(unittest.TestCase):
             msp.add_text("ANNOTATION ONLY", dxfattribs={"layer": "NOT_CUT"})
             doc.saveas(path)
 
+            metadata = inspect_dxf(path)
             preview = build_dxf_preview(path, tolerance=0.1)
             report = measure_modelspace_paths(path, spline_tolerance=0.01)
+            operations = classify_layer_operations(
+                report,
+                {
+                    "CUT": "cut",
+                    "PROFILE": "cut",
+                    "BLOCK": "cut",
+                    "CIRCLE": "vector_engrave",
+                    "CURVE": "vector_engrave",
+                    "SPLINE": "vector_engrave",
+                    "NOT_CUT": "ignore",
+                },
+            )
+            time_report = estimate_vector_job_time(
+                operations,
+                VectorMachineProfile(
+                    operation_speeds_mm_per_min={"cut": 1200, "vector_engrave": 3000},
+                    acceleration_mm_per_s2=500,
+                    pierce_delay_seconds={"cut": 0.2},
+                    path_start_overhead_seconds=0.05,
+                ),
+            )
 
+        self.assertEqual(metadata.unit.name, "mm")
+        self.assertEqual(metadata.modelspace_entity_count, 8)
+        self.assertEqual(metadata.layer_count, 8)
         self.assertEqual(preview["unit"]["name"], "mm")
         self.assertGreaterEqual(preview["path_count"], 7)
         preview_types = {item["entity_type"] for item in preview["paths"]}
@@ -207,6 +244,16 @@ class DxfPreviewTests(unittest.TestCase):
         self.assertAlmostEqual(block_measurements[0].length_mm, 8.0, places=6)
         self.assertGreater(report.total_length_mm, 0.0)
         self.assertTrue(math.isfinite(report.total_length_mm))
+
+        # The known exact geometries provide independent sanity checks.
+        self.assertAlmostEqual(report.total_length_mm, report.total_length_drawing_units, places=9)
+        cut_lengths = [item.length_mm for item in operations.paths if item.operation == "cut"]
+        self.assertAlmostEqual(sum(cut_lengths), 5.0 + 40.0 + 8.0, places=6)
+        self.assertEqual(operations.unassigned_layers, ())
+        self.assertGreater(time_report.estimated_paths, 0)
+        self.assertGreater(time_report.total_estimated_seconds, 0.0)
+        self.assertTrue(math.isfinite(time_report.total_estimated_seconds))
+        self.assertTrue(any("Simplified estimate" in warning for warning in time_report.warnings))
 
 
 if __name__ == "__main__":
