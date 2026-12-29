@@ -538,6 +538,19 @@ jobs:
           }
           Set-Content -Path $manifestPath -Value $manifestLines -Encoding ascii
           Write-Host "SHA-256 manifest: $manifestPath"
+      - name: Install 7-Zip for NSIS payload inspection
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          choco install 7zip --no-progress --yes
+          if ($LASTEXITCODE -ne 0) { throw "7-Zip installation failed with exit code $LASTEXITCODE." }
+          $sevenZip = Join-Path $env:ProgramFiles "7-Zip/7z.exe"
+          if (-not (Test-Path $sevenZip -PathType Leaf)) {
+            $cmd = Get-Command 7z.exe -ErrorAction SilentlyContinue
+            if ($cmd) { $sevenZip = $cmd.Source }
+          }
+          if (-not (Test-Path $sevenZip -PathType Leaf)) { throw "7-Zip installation completed but 7z.exe was not found." }
+          Write-Host "7-Zip ready: $sevenZip"
       - name: Extract NSIS installer and verify embedded offline WebView2 runtime
         shell: pwsh
         run: |
@@ -579,16 +592,26 @@ jobs:
           $nsisDir = "apps/desktop/src-tauri/target/release/bundle/nsis"
           $installer = Get-ChildItem -Path $nsisDir -Filter "*.exe" -File | Select-Object -First 1
           if (-not $installer) { throw "NSIS installer not found for smoke installation." }
-          $install = Start-Process -FilePath $installer.FullName -ArgumentList "/S" -Wait -PassThru
+          $installDir = Join-Path $env:RUNNER_TEMP "LaserCalc-SmokeInstall"
+          if (Test-Path $installDir) { Remove-Item $installDir -Recurse -Force }
+          $installArgs = "/S /D=$installDir"
+          $install = Start-Process -FilePath $installer.FullName -ArgumentList $installArgs -Wait -PassThru
           if ($install.ExitCode -ne 0) { throw "Silent installer failed with exit code $($install.ExitCode)." }
-          $programsDir = Join-Path $env:LOCALAPPDATA "Programs/LaserCalc"
-          $appExe = Get-ChildItem -Path $programsDir -Recurse -File -Filter "lasercalc-desktop.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
-          if (-not $appExe) {
-            $appExe = Get-ChildItem -Path $programsDir -Recurse -File -Filter "LaserCalc.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not (Test-Path $installDir -PathType Container)) {
+            throw "Silent installer exited successfully but did not create the requested install directory: $installDir"
           }
-          if (-not $appExe) { throw "Installed LaserCalc executable was not found under $programsDir." }
+          $executables = @(Get-ChildItem -Path $installDir -Recurse -File -Filter "*.exe")
+          $executables | ForEach-Object { Write-Host "Installed executable candidate: $($_.FullName)" }
+          $appExe = $executables | Where-Object { $_.Name -ieq "lasercalc-desktop.exe" } | Select-Object -First 1
+          if (-not $appExe) {
+            $appExe = $executables | Where-Object { $_.Name -ieq "LaserCalc.exe" } | Select-Object -First 1
+          }
+          if (-not $appExe) {
+            $appExe = $executables | Where-Object { $_.Name -notmatch "^(unins|lasercalc-engine|WebView2)" } | Select-Object -First 1
+          }
+          if (-not $appExe) { throw "No application executable was found inside install directory: $installDir" }
           $app = Start-Process -FilePath $appExe.FullName -PassThru
-          Start-Sleep -Seconds 10
+          Start-Sleep -Seconds 15
           $app.Refresh()
           if ($app.HasExited) { throw "LaserCalc exited during startup smoke test (exit code $($app.ExitCode))." }
           Write-Host "Clean-runner installation and startup succeeded: $($appExe.FullName)"
