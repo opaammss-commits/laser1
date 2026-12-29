@@ -1,11 +1,15 @@
 import {
   ClipboardList,
+  Cpu,
   Database,
   FileCode2,
   Gauge,
+  Home,
   Layers,
   Moon,
   Sun,
+  Users,
+  Wallet,
   X,
 } from 'lucide-react';
 import type { NavSection } from '../../types/lasercalc';
@@ -27,8 +31,12 @@ const MANAGEMENT_ITEMS: {
   label: string;
   icon: typeof FileCode2;
 }[] = [
+  { id: 'dashboard', label: 'داشبورد کارگاه', icon: Home },
   { id: 'orders', label: 'مدیریت سفارش‌ها', icon: ClipboardList },
+  { id: 'machines', label: 'مدیریت دستگاه‌ها', icon: Cpu },
+  { id: 'customers', label: 'مدیریت مشتریان', icon: Users },
   { id: 'inventory', label: 'مدیریت مواد و انبار', icon: Layers },
+  { id: 'finance', label: 'مدیریت مالی', icon: Wallet },
   { id: 'profiles', label: 'پروفایل دستگاه و مواد', icon: Database },
   { id: 'benchmark', label: 'آزمون کارایی فنی', icon: Gauge },
 ];
