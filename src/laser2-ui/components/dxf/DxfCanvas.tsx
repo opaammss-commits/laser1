@@ -29,6 +29,12 @@ const LAYER_STYLES: Record<
     dash: '5 3',
     strokeWidth: 1.35,
   },
+  ignore: {
+    label: 'بدون عملیات',
+    stroke: '#64748b',
+    dash: '2 4',
+    strokeWidth: 1,
+  },
 };
 
 export function DxfCanvas({ file, visibleLayers, onToggleLayer }: DxfCanvasProps) {
@@ -94,7 +100,7 @@ export function DxfCanvas({ file, visibleLayers, onToggleLayer }: DxfCanvasProps
       <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 border-b border-[#1f2633] bg-[#0f131a]">
         {/* Layer visibility toggles (view-only) */}
         <div className="flex items-center gap-1.5 flex-wrap">
-          {(['cut', 'engrave', 'score'] as DxfLayerType[]).map((layer) => {
+          {(['cut', 'engrave', 'score', 'ignore'] as DxfLayerType[]).map((layer) => {
             const style = LAYER_STYLES[layer];
             const active = visibleLayers[layer];
             return (
@@ -218,7 +224,7 @@ export function DxfCanvas({ file, visibleLayers, onToggleLayer }: DxfCanvasProps
               fontFamily="IBM Plex Mono, monospace"
               textAnchor="middle"
             >
-              {file.widthMm} mm
+              {file.widthMm} {file.unitLabel ?? 'mm'}
             </text>
 
             {/* Height Dimension Line (Left) */}
@@ -236,7 +242,7 @@ export function DxfCanvas({ file, visibleLayers, onToggleLayer }: DxfCanvasProps
               textAnchor="middle"
               transform={`rotate(-90 -16 ${file.heightMm / 2})`}
             >
-              {file.heightMm} mm
+              {file.heightMm} {file.unitLabel ?? 'mm'}
             </text>
 
             {/* Origin Marker */}
@@ -276,7 +282,7 @@ export function DxfCanvas({ file, visibleLayers, onToggleLayer }: DxfCanvasProps
           <span>
             ابعاد کل:{' '}
             <strong className="font-mono tabular-nums text-slate-100" dir="ltr">
-              {file.widthMm} × {file.heightMm} mm
+              {file.widthMm} × {file.heightMm} {file.unitLabel ?? 'mm'}
             </strong>
           </span>
           <span className="text-slate-600">·</span>
@@ -289,15 +295,15 @@ export function DxfCanvas({ file, visibleLayers, onToggleLayer }: DxfCanvasProps
         </div>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 tabular-nums">
           <span className="text-rose-400">
-            برش {formatNumber(file.cutLengthMm / 1000, 2)} م
+            برش {file.unitResolved ? `${formatNumber(file.cutLengthMm / 1000, 2)} م` : `${formatNumber(file.cutLengthMm, 2)} ${file.unitLabel ?? 'واحد'}`}
           </span>
           <span className="text-slate-600">·</span>
           <span className="text-sky-400">
-            حکاکی {formatNumber(file.engraveLengthMm / 1000, 2)} م
+            حکاکی {file.unitResolved ? `${formatNumber(file.engraveLengthMm / 1000, 2)} م` : `${formatNumber(file.engraveLengthMm, 2)} ${file.unitLabel ?? 'واحد'}`}
           </span>
           <span className="text-slate-600">·</span>
           <span className="text-amber-400">
-            خط‌اندازی {formatNumber(file.scoreLengthMm / 1000, 2)} م
+            خط‌اندازی {file.unitResolved ? `${formatNumber(file.scoreLengthMm / 1000, 2)} م` : `${formatNumber(file.scoreLengthMm, 2)} ${file.unitLabel ?? 'واحد'}`}
           </span>
         </div>
       </div>
