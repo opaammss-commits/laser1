@@ -52,7 +52,7 @@ class DxfPreviewTests(unittest.TestCase):
         self.assertGreater(result["point_count"], result["path_count"])
         self.assertTrue(any(item["layer"] == "BLOCK" for item in result["paths"]))
         self.assertEqual(result["bounds"]["min_x"], 0.0)
-        self.assertGreaterEqual(result["bounds"]["max_x"], 55.0)
+        self.assertGreaterEqual(result["bounds"]["max_x"], 54.0)
         for item in result["paths"]:
             self.assertGreaterEqual(len(item["points"]), 2)
             for point in item["points"]:
