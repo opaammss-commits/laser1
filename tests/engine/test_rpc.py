@@ -115,6 +115,61 @@ class SidecarSubprocessTests(unittest.TestCase):
             env=env,
         )
 
+    def test_rpc_rejects_falsey_non_object_params_and_boolean_job_limits(self) -> None:
+        proc = self._spawn()
+        try:
+            assert proc.stdin and proc.stdout
+            for request_id, invalid_params in enumerate(([], False, 0, ""), start=100):
+                write_frame(
+                    proc.stdin,
+                    {
+                        "jsonrpc": "2.0",
+                        "id": request_id,
+                        "method": "engine.ping",
+                        "params": invalid_params,
+                    },
+                )
+                response = read_frame(proc.stdout)
+                assert response is not None
+                self.assertEqual(response["id"], request_id)
+                self.assertEqual(response["error"]["code"], -32602)
+
+            invalid_jobs = (
+                {"steps": True},
+                {"step_delay_ms": False},
+            )
+            for request_id, params in enumerate(invalid_jobs, start=110):
+                write_frame(
+                    proc.stdin,
+                    {
+                        "jsonrpc": "2.0",
+                        "id": request_id,
+                        "method": "job.demo",
+                        "params": params,
+                    },
+                )
+                response = read_frame(proc.stdout)
+                assert response is not None
+                self.assertEqual(response["id"], request_id)
+                self.assertEqual(response["error"]["code"], -32602)
+
+            write_frame(
+                proc.stdin,
+                {"jsonrpc": "2.0", "id": 120, "method": "engine.shutdown", "params": {}},
+            )
+            shutdown = read_frame(proc.stdout)
+            assert shutdown is not None
+            self.assertTrue(shutdown["result"]["shutting_down"])
+            proc.stdin.close()
+            self.assertEqual(proc.wait(timeout=5), 0)
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait(timeout=5)
+            for stream in (proc.stdin, proc.stdout, proc.stderr):
+                if stream is not None and not stream.closed:
+                    stream.close()
+
     def test_ping_progress_cancel_and_clean_shutdown(self) -> None:
         proc = self._spawn()
         try:
