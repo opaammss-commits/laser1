@@ -110,6 +110,13 @@ pub struct NewOrderItem {
     pub quantity_milli: i64,
     pub unit_price_rial: i64,
     pub material_cost_rial: i64,
+    pub materials: Vec<NewOrderItemMaterial>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct NewOrderItemMaterial {
+    pub material_id: String,
+    pub quantity_milli: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
