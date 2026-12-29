@@ -17,7 +17,7 @@ use lasercalc_desktop::config::{
     resolve_data_root, BootstrapConfig, DataDirectories, BOOTSTRAP_SCHEMA_VERSION, DB_FILENAME,
 };
 use lasercalc_desktop::repository::{
-    AppRepository, CustomerUpdate, MaterialUpdate, NewCustomer, NewInventoryMovement, NewMaterial, NewOrder, NewOrderItem, NewPayment, RepoError, SqliteLocalRepository, CURRENT_SCHEMA_VERSION,
+    AppRepository, CustomerUpdate, MaterialUpdate, NewCustomer, NewInventoryMovement, NewMaterial, NewOrder, NewOrderItem, NewOrderItemMaterial, NewPayment, RepoError, SqliteLocalRepository, CURRENT_SCHEMA_VERSION,
 };
 use rusqlite::Connection;
 use std::fs;
@@ -643,6 +643,16 @@ fn orders_status_and_partial_payments_are_transactional_and_persistent() {
         notes: None,
     }).expect("create customer");
 
+    let material = repo.create_material(&NewMaterial {
+        name: "MDF 3mm".to_string(), material_type: "mdf".to_string(),
+        thickness_microns: Some(3000), stock_unit: "sheet".to_string(),
+        reorder_level_milli: 0, default_unit_cost_rial: 800_000,
+    }).expect("create material");
+    repo.record_inventory_movement(&NewInventoryMovement {
+        material_id: material.id.clone(), quantity_delta_milli: 3000,
+        unit_cost_rial: 800_000, movement_type: "purchase".to_string(),
+        reference_type: None, reference_id: None, note: None,
+    }).expect("stock material");
     let order = repo.create_order(&NewOrder {
         customer_id: Some(customer.id.clone()),
         items: vec![NewOrderItem {
@@ -650,6 +660,7 @@ fn orders_status_and_partial_payments_are_transactional_and_persistent() {
             quantity_milli: 1500,
             unit_price_rial: 2000,
             material_cost_rial: 700,
+            materials: vec![NewOrderItemMaterial { material_id: material.id.clone(), quantity_milli: 1200 }],
         }],
         discount_rial: 500,
         tax_rial: 100,
@@ -666,6 +677,12 @@ fn orders_status_and_partial_payments_are_transactional_and_persistent() {
     assert_eq!(confirmed.status, "confirmed");
     assert!(repo.update_order_status(&order.id, "completed").is_err(),
         "must not skip the in-progress state");
+
+    let in_progress = repo.update_order_status(&order.id, "in_progress").expect("start production");
+    assert_eq!(in_progress.status, "in_progress");
+    let completed = repo.update_order_status(&order.id, "completed").expect("complete and consume stock");
+    assert_eq!(completed.status, "completed");
+    assert_eq!(repo.list_materials(None).unwrap()[0].stock_quantity_milli, 1800);
 
     let partial = repo.record_order_payment(&NewPayment {
         order_id: order.id.clone(),
