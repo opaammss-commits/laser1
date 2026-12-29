@@ -47,6 +47,9 @@ fn material()->MaterialInput{MaterialInput{name:"MDF 3mm".into(),material_type:"
  let customer=repo.create_customer(CustomerInput{name:"Balance Customer".into(),phone:None,email:None,address:None,notes:None}).unwrap();
  let order=repo.create_order(OrderInput{order_number:"PROFIT-01".into(),customer_id:Some(customer.id.clone()),status:"confirmed".into(),notes:None,items:vec![OrderItemInput{product_id:None,description:"Laser job".into(),quantity_milli:1000,unit_price_rial:100000,material_cost_rial:Some(20000),cutting_length_mm:Some(1000),engraving_time_ms:None,cutting_rate_rial_per_meter:Some(5000),engraving_rate_rial_per_minute:None,additional_cost_rial:5000}]}).unwrap();
  repo.create_order_cost(OrderCostInput{order_id:order.id.clone(),order_item_id:Some(order.items[0].id.clone()),material_id:Some(mat.id.clone()),cost_type:"labor".into(),description:"Workshop labor".into(),amount_rial:10000}).unwrap();
+ for (number,status) in [("DRAFT-01","draft"),("QUOTE-01","quoted")] {
+  repo.create_order(OrderInput{order_number:number.into(),customer_id:Some(customer.id.clone()),status:status.into(),notes:None,items:vec![OrderItemInput{product_id:None,description:"Unconfirmed job".into(),quantity_milli:1000,unit_price_rial:900000,material_cost_rial:None,cutting_length_mm:None,engraving_time_ms:None,cutting_rate_rial_per_meter:None,engraving_rate_rial_per_minute:None,additional_cost_rial:0}]}).unwrap();
+ }
  let balances=repo.customer_balances().unwrap();assert_eq!(balances[0].balance_rial,100000);
  let report=repo.profit_loss_report().unwrap();assert_eq!(report.sales_rial,100000);assert_eq!(report.order_costs_rial,35000);assert_eq!(report.gross_profit_rial,65000);
  assert_eq!(repo.list_order_costs(&order.id).unwrap().len(),1);
