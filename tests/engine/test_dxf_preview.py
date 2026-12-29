@@ -1,6 +1,7 @@
 """Safety and geometry tests for bounded DXF preview payloads."""
 from __future__ import annotations
 
+import hashlib
 import math
 import sys
 import tempfile
@@ -254,6 +255,30 @@ class DxfPreviewTests(unittest.TestCase):
         self.assertGreater(time_report.total_estimated_seconds, 0.0)
         self.assertTrue(math.isfinite(time_report.total_estimated_seconds))
         self.assertTrue(any("Simplified estimate" in warning for warning in time_report.warnings))
+
+
+    def test_analysis_pipeline_never_modifies_source_dxf(self) -> None:
+        """Metadata, preview, and measurement must remain strictly read-only."""
+        from lasercalc_engine.dxf.metadata import inspect_dxf
+        from lasercalc_engine.dxf.measure import measure_modelspace_paths
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self._drawing(tmp)
+            original_bytes = path.read_bytes()
+            original_digest = hashlib.sha256(original_bytes).hexdigest()
+
+            metadata = inspect_dxf(path)
+            preview = build_dxf_preview(path)
+            report = measure_modelspace_paths(path)
+
+            final_bytes = path.read_bytes()
+            final_digest = hashlib.sha256(final_bytes).hexdigest()
+
+        self.assertEqual(metadata.modelspace_entity_count, 5)
+        self.assertGreater(preview["path_count"], 0)
+        self.assertGreater(report.measured_path_count, 0)
+        self.assertEqual(final_digest, original_digest)
+        self.assertEqual(final_bytes, original_bytes)
 
 
 if __name__ == "__main__":
