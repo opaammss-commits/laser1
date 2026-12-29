@@ -85,7 +85,7 @@ def _entity_geometry(entity: Any) -> tuple[str | None, dict[str, Any] | None]:
                 (float(x), float(y), float(bulge))
                 for x, y, bulge in entity.get_points("xyb")
             ),
-            "elevation": _point3(dxf.get("elevation", (0.0, 0.0, 0.0))),
+            "elevation": float(dxf.get("elevation", 0.0)),
             "closed": bool(entity.closed),
             "extrusion": _point3(dxf.get("extrusion", (0, 0, 1))),
         }
@@ -101,7 +101,7 @@ def _entity_geometry(entity: Any) -> tuple[str | None, dict[str, Any] | None]:
                 for vertex in entity.vertices
             ),
             "closed": bool(entity.is_closed),
-            "elevation": float(dxf.get("elevation", 0.0)),
+            "elevation": _point3(dxf.get("elevation", (0.0, 0.0, 0.0))),
             "extrusion": _point3(dxf.get("extrusion", (0, 0, 1))),
         }
 
