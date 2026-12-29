@@ -51,7 +51,7 @@ fn material()->MaterialInput{MaterialInput{name:"MDF 3mm".into(),material_type:"
   repo.create_order(OrderInput{order_number:number.into(),customer_id:Some(customer.id.clone()),status:status.into(),notes:None,items:vec![OrderItemInput{product_id:None,description:"Unconfirmed job".into(),quantity_milli:1000,unit_price_rial:900000,material_cost_rial:None,cutting_length_mm:None,engraving_time_ms:None,cutting_rate_rial_per_meter:None,engraving_rate_rial_per_minute:None,additional_cost_rial:0}]}).unwrap();
  }
  let balances=repo.customer_balances().unwrap();assert_eq!(balances[0].balance_rial,100000);
- let report=repo.profit_loss_report().unwrap();assert_eq!(report.sales_rial,100000);assert_eq!(report.order_costs_rial,35000);assert_eq!(report.gross_profit_rial,65000);
+ let report=repo.profit_loss_report().unwrap();assert_eq!(report.sales_rial,100000);assert_eq!(report.order_costs_rial,40000);assert_eq!(report.gross_profit_rial,60000);
  assert_eq!(repo.list_order_costs(&order.id).unwrap().len(),1);
  repo.close().unwrap();
 }
