@@ -37,7 +37,7 @@ jobs:
         run: |
           python -m pip install --upgrade pip pip-audit
           python -m pip install -e "./engine[dev,geometry]"
-          pip-audit --strict
+          pip-audit --strict --skip-editable
       - name: Generate Rust dependency lock for audit
         run: cargo generate-lockfile --manifest-path apps/desktop/src-tauri/Cargo.toml
       - name: Install RustSec cargo-audit
