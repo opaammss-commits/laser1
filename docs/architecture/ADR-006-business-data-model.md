@@ -6,7 +6,7 @@
 
 ## Decision
 
-Extend the existing SQLite schema additively with migration v2. Do not create a second database, a second repository implementation, or a parallel financial arithmetic layer.
+Extend the existing SQLite schema additively with migrations v2 and v3. Do not create a second database, a second repository implementation, or a parallel financial arithmetic layer.
 
 All persisted monetary values use signed 64-bit integer Rial, matching the existing Rust `MoneyAmount` core and ADR-001. Quantities use integer milli-units to avoid floating-point storage. Dates are stored as ISO-8601 text.
 
@@ -16,9 +16,16 @@ All persisted monetary values use signed 64-bit integer Rial, matching the exist
 |---|---|
 | `customers` | Customer contact details and archive state; active phone numbers are unique |
 | `materials` | Material catalogue, stock unit, thickness and reorder threshold |
-| `orders` / `order_items` | Order lifecycle, immutable line descriptions and price/cost snapshots |
+| `orders` / `order_items` | Order lifecycle, immutable line descriptions and price/cost snapshots |\n| `order_item_materials` | Per-line material requirements with material name, stock unit, quantity and unit-cost snapshots; links order lines to inventory consumption |
 | `inventory_movements` | Append-only stock deltas; current stock is derived from their sum |
 | `payments` | Unified cash movement ledger; `direction='in'` is receipt and `direction='out'` is expense/outflow |
+
+## Order material snapshots (migration v3)
+
+- `order_item_materials` records the materials required by each order line. The required quantity is the total quantity for that order line, stored in milli-units.
+- Material name, stock unit and unit cost are snapshotted when the requirement is recorded, so later catalogue edits do not rewrite historical order costing.
+- The material foreign key is restrictive; order-line deletion cascades its requirement rows. Inventory movements remain the authoritative stock ledger.
+- Completing an order must aggregate its requirements by material and append consumption movements in the same SQLite transaction as the status transition. Insufficient stock must roll back the entire completion; a completed order must not be consumed twice.
 
 ## Reporting rules
 
@@ -31,7 +38,7 @@ All persisted monetary values use signed 64-bit integer Rial, matching the exist
 
 ## Safety and migration
 
-Migration v2 runs inside the existing migration transaction and does not rewrite or reseed `bootstrap_config`. Existing v1 data remains in place. Foreign keys, check constraints, parameterized queries, and integer monetary columns remain mandatory. The migration is intentionally additive; no destructive table or column changes are included.
+Migrations v2 and v3 run inside the existing migration transaction and does not rewrite or reseed `bootstrap_config`. Existing v1 data remains in place. Foreign keys, check constraints, parameterized queries, and integer monetary columns remain mandatory. The migration is intentionally additive; no destructive table or column changes are included.
 
 ## Repository invariants implemented so far
 
