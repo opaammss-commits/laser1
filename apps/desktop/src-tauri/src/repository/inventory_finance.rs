@@ -254,9 +254,10 @@ impl InventoryFinanceRepository for SqliteLocalRepository {
             let expenses:i64=c.query_row("SELECT COALESCE(SUM(amount_rial),0) FROM financial_transactions WHERE kind='expense' AND (?1 IS NULL OR occurred_at>=?1) AND (?2 IS NULL OR occurred_at<?2)",params![from,to],|r|r.get(0)).map_err(storage)?;
             let receipts:i64=c.query_row("SELECT COALESCE(SUM(amount_rial),0) FROM payments WHERE direction='receipt' AND (?1 IS NULL OR paid_at>=?1) AND (?2 IS NULL OR paid_at<?2)",params![from,to],|r|r.get(0)).map_err(storage)?;
             let refunds:i64=c.query_row("SELECT COALESCE(SUM(amount_rial),0) FROM payments WHERE direction='refund' AND (?1 IS NULL OR paid_at>=?1) AND (?2 IS NULL OR paid_at<?2)",params![from,to],|r|r.get(0)).map_err(storage)?;
+            let other_income:i64=c.query_row("SELECT COALESCE(SUM(amount_rial),0) FROM financial_transactions WHERE kind='income' AND payment_id IS NULL AND (?1 IS NULL OR occurred_at>=?1) AND (?2 IS NULL OR occurred_at<?2)",params![from,to],|r|r.get(0)).map_err(storage)?;
             let costs=item_costs.checked_add(manual_costs).ok_or_else(||RepoError::Storage("Order cost total overflow".into()))?;
             let gross=sales.checked_sub(costs).ok_or_else(||RepoError::Storage("Gross profit overflow".into()))?;
-            let cash=receipts.checked_sub(refunds).and_then(|v|v.checked_sub(expenses)).ok_or_else(||RepoError::Storage("Cash net overflow".into()))?;
+            let cash=receipts.checked_add(other_income).and_then(|v|v.checked_sub(refunds)).and_then(|v|v.checked_sub(expenses)).ok_or_else(||RepoError::Storage("Cash net overflow".into()))?;
             Ok(ProfitLossReport{sales_rial:sales,order_costs_rial:costs,other_expenses_rial:expenses,receipts_rial:receipts,refunds_rial:refunds,cash_net_rial:cash,gross_profit_rial:gross})
         })
     }
