@@ -17,7 +17,7 @@ use lasercalc_desktop::config::{
     resolve_data_root, BootstrapConfig, DataDirectories, BOOTSTRAP_SCHEMA_VERSION, DB_FILENAME,
 };
 use lasercalc_desktop::repository::{
-    AppRepository, CustomerUpdate, MaterialUpdate, NewCustomer, NewInventoryMovement, NewMaterial, RepoError, SqliteLocalRepository, CURRENT_SCHEMA_VERSION,
+    AppRepository, CustomerUpdate, MaterialUpdate, NewCustomer, NewInventoryMovement, NewMaterial, NewOrder, NewOrderItem, NewPayment, RepoError, SqliteLocalRepository, CURRENT_SCHEMA_VERSION,
 };
 use rusqlite::Connection;
 use std::fs;
@@ -630,3 +630,71 @@ fn material_crud_and_inventory_ledger_preserve_stock_invariants() {
     assert!(reopened.list_materials(None).unwrap().is_empty());
     reopened.close().expect("reopened close failed");
 }
+
+
+#[test]
+fn orders_status_and_partial_payments_are_transactional_and_persistent() {
+    let root = TempDataRoot::new("orders-payments");
+    let repo = SqliteLocalRepository::open_in_data_root(root.path()).expect("open repository");
+    let customer = repo.create_customer(&NewCustomer {
+        full_name: "Order Customer".to_string(),
+        phone: Some("09121112233".to_string()),
+        email: None,
+        notes: None,
+    }).expect("create customer");
+
+    let order = repo.create_order(&NewOrder {
+        customer_id: Some(customer.id.clone()),
+        items: vec![NewOrderItem {
+            description: "MDF laser cut".to_string(),
+            quantity_milli: 1500,
+            unit_price_rial: 2000,
+            material_cost_rial: 700,
+        }],
+        discount_rial: 500,
+        tax_rial: 100,
+        notes: Some("Test order".to_string()),
+    }).expect("create order");
+    assert!(order.order_number.starts_with("LC-"));
+    assert_eq!(order.subtotal_rial, 3000);
+    assert_eq!(order.total_rial, 2600);
+    assert_eq!(order.balance_rial, 2600);
+    assert_eq!(order.items.len(), 1);
+    assert_eq!(repo.list_orders(Some(&order.order_number)).unwrap().len(), 1);
+
+    let confirmed = repo.update_order_status(&order.id, "confirmed").expect("confirm");
+    assert_eq!(confirmed.status, "confirmed");
+    assert!(repo.update_order_status(&order.id, "completed").is_err(),
+        "must not skip the in-progress state");
+
+    let partial = repo.record_order_payment(&NewPayment {
+        order_id: order.id.clone(),
+        amount_rial: 1000,
+        payment_method: "card".to_string(),
+        reference: Some("TRACE-1".to_string()),
+        note: None,
+        paid_at: None,
+    }).expect("record partial payment");
+    assert_eq!(partial.paid_rial, 1000);
+    assert_eq!(partial.balance_rial, 1600);
+    assert_eq!(repo.list_order_payments(&order.id).unwrap().len(), 1);
+
+    assert!(repo.record_order_payment(&NewPayment {
+        order_id: order.id.clone(),
+        amount_rial: 1601,
+        payment_method: "cash".to_string(),
+        reference: None,
+        note: None,
+        paid_at: None,
+    }).is_err(), "overpayment must be rejected");
+
+    repo.close().expect("close repository");
+    let reopened = SqliteLocalRepository::open_in_data_root(root.path()).expect("reopen repository");
+    let persisted = reopened.list_orders(None).expect("list persisted orders");
+    assert_eq!(persisted.len(), 1);
+    assert_eq!(persisted[0].paid_rial, 1000);
+    assert_eq!(persisted[0].balance_rial, 1600);
+    assert_eq!(persisted[0].items[0].description, "MDF laser cut");
+    reopened.close().expect("close reopened repository");
+}
+
