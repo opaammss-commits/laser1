@@ -119,14 +119,15 @@ def _load_document(
     path, size = _validated_path(file_path, max_file_bytes)
     try:
         import ezdxf
-        from ezdxf import DXFError
     except ImportError as exc:
         raise DxfImportError(
             "DXF support is not installed; install the engine geometry extra"
         ) from exc
     try:
         return path, size, ezdxf.readfile(path)
-    except (OSError, DXFError, ValueError, TypeError) as exc:
+    except Exception as exc:
+        # Parser internals can raise unexpected ordinary exceptions on damaged files.
+        # Exception deliberately excludes process-control signals and MemoryError.
         raise DxfImportError(f"Unable to read DXF document: {exc}") from exc
 
 
