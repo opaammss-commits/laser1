@@ -11,6 +11,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "engine"))
 
 from lasercalc_engine.dxf.measure import measure_modelspace_paths  # noqa: E402
+from lasercalc_engine.dxf.metadata import DxfImportError  # noqa: E402
 
 
 class DxfPathMeasurementTests(unittest.TestCase):
@@ -201,6 +202,44 @@ class DxfPathMeasurementTests(unittest.TestCase):
             self.assertEqual(report.measured_path_count, 0)
             self.assertIsNone(report.measurements[0].length_drawing_units)
             self.assertTrue(report.measurements[0].warning)
+
+
+    def test_enforces_file_size_and_expanded_entity_limits(self) -> None:
+        import ezdxf
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "resource-limits.dxf"
+            doc = ezdxf.new("R2013")
+            modelspace = doc.modelspace()
+            modelspace.add_line((0, 0), (1, 0))
+            modelspace.add_line((0, 1), (1, 1))
+            doc.saveas(path)
+
+            with self.assertRaises(DxfImportError):
+                measure_modelspace_paths(path, max_file_bytes=1)
+
+            with self.assertRaises(DxfImportError):
+                measure_modelspace_paths(path, max_entities=1)
+
+    def test_enforces_entity_limit_after_minsert_expansion(self) -> None:
+        import ezdxf
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "expanded-limit.dxf"
+            doc = ezdxf.new("R2013")
+            block = doc.blocks.new("REPEATED_PART")
+            block.add_line((0, 0), (1, 0))
+            array = doc.modelspace().add_blockref("REPEATED_PART", (0, 0))
+            array.dxf.row_count = 2
+            array.dxf.column_count = 3
+            array.dxf.row_spacing = 10
+            array.dxf.column_spacing = 10
+            doc.saveas(path)
+
+            # One source INSERT expands to six measured leaves. The expanded
+            # count must be bounded too, not only the number of source entities.
+            with self.assertRaises(DxfImportError):
+                measure_modelspace_paths(path, max_entities=5)
 
 
 if __name__ == "__main__":
