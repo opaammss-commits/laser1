@@ -48,6 +48,51 @@ class SidecarSubprocessTests(unittest.TestCase):
             env=env,
         )
 
+
+    def test_limits_concurrent_jobs_and_cancels_them_on_shutdown(self) -> None:
+        proc = self._spawn()
+        try:
+            assert proc.stdin and proc.stdout
+            for request_id in range(100, 109):
+                write_frame(
+                    proc.stdin,
+                    {
+                        "jsonrpc": "2.0",
+                        "id": request_id,
+                        "method": "job.demo",
+                        "params": {"steps": 100, "step_delay_ms": 2000},
+                    },
+                )
+
+            responses = {}
+            while len(responses) < 9:
+                frame = read_frame(proc.stdout)
+                self.assertIsNotNone(frame)
+                assert frame is not None
+                if "id" in frame:
+                    responses[frame["id"]] = frame
+
+            self.assertEqual(len(responses[100].get("result", {}).get("job_id", "")), 36)
+            self.assertEqual(responses[108]["error"]["code"], -32000)
+            self.assertIn("Maximum number of active jobs", responses[108]["error"]["message"])
+
+            write_frame(
+                proc.stdin,
+                {"jsonrpc": "2.0", "id": 109, "method": "engine.shutdown", "params": {}},
+            )
+            shutdown = read_frame(proc.stdout)
+            self.assertEqual(shutdown["id"], 109)
+            self.assertTrue(shutdown["result"]["shutting_down"])
+            proc.stdin.close()
+            self.assertEqual(proc.wait(timeout=3), 0)
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait(timeout=5)
+            for stream in (proc.stdin, proc.stdout, proc.stderr):
+                if stream is not None and not stream.closed:
+                    stream.close()
+
     def test_ping_progress_cancel_and_clean_shutdown(self) -> None:
         proc = self._spawn()
         try:
