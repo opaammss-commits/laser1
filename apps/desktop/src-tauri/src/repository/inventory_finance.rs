@@ -45,6 +45,12 @@ pub struct FinancialTransactionRecord {
     pub occurred_at: String, pub created_at: String,
 }
 
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ManualPriceInput { pub cutting_length_mm:i64, pub engraving_time_ms:i64, pub material_cost_rial:i64, pub additional_cost_rial:i64, pub markup_basis_points:i64 }
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ManualPriceEstimate { pub cutting_cost_rial:i64, pub engraving_cost_rial:i64, pub material_cost_rial:i64, pub additional_cost_rial:i64, pub direct_cost_rial:i64, pub markup_rial:i64, pub suggested_price_rial:i64 }
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct OrderCostInput { pub order_id:String, pub order_item_id:Option<String>, pub material_id:Option<String>, pub cost_type:String, pub description:String, pub amount_rial:i64 }
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -75,6 +81,7 @@ pub trait InventoryFinanceRepository: Send + Sync {
     fn list_order_costs(&self,order_id:&str)->Result<Vec<OrderCostRecord>,RepoError>;
     fn customer_balances(&self)->Result<Vec<CustomerBalanceRecord>,RepoError>;
     fn profit_loss_report(&self)->Result<ProfitLossReport,RepoError>;
+    fn calculate_manual_price(&self,input:ManualPriceInput)->Result<ManualPriceEstimate,RepoError>;
 }
 impl InventoryFinanceRepository for SqliteLocalRepository {
     fn create_material(&self, mut i: MaterialInput) -> Result<MaterialRecord, RepoError> {
@@ -209,6 +216,21 @@ impl InventoryFinanceRepository for SqliteLocalRepository {
             let gross=sales.checked_sub(costs).ok_or_else(||RepoError::Storage("Gross profit overflow".into()))?;
             let cash=receipts.checked_sub(refunds).and_then(|v|v.checked_sub(expenses)).ok_or_else(||RepoError::Storage("Cash net overflow".into()))?;
             Ok(ProfitLossReport{sales_rial:sales,order_costs_rial:costs,other_expenses_rial:expenses,receipts_rial:receipts,refunds_rial:refunds,cash_net_rial:cash,gross_profit_rial:gross})
+        })
+    }
+
+
+    fn calculate_manual_price(&self,i:ManualPriceInput)->Result<ManualPriceEstimate,RepoError>{
+        if i.cutting_length_mm<0||i.engraving_time_ms<0||i.material_cost_rial<0||i.additional_cost_rial<0||!(0..=100000).contains(&i.markup_basis_points){return Err(RepoError::Validation("Lengths, time and costs must be non-negative; markup must be between 0 and 100000 basis points".into()));}
+        self.with_connection(|c|{
+            let (cut_rate,cut_enabled):(Option<i64>,i64)=c.query_row("SELECT rate_rial,is_enabled FROM pricing_rates WHERE operation_kind='cutting' AND billing_unit='per_meter'",[],|r|Ok((r.get(0)?,r.get(1)?))).optional().map_err(storage)?.unwrap_or((None,0));
+            let (engrave_rate,engrave_enabled):(Option<i64>,i64)=c.query_row("SELECT rate_rial,is_enabled FROM pricing_rates WHERE operation_kind='engraving' AND billing_unit='per_minute'",[],|r|Ok((r.get(0)?,r.get(1)?))).optional().map_err(storage)?.unwrap_or((None,0));
+            let cutting=if i.cutting_length_mm==0{0}else if cut_enabled!=0{let rate=cut_rate.ok_or_else(||RepoError::Validation("Cutting rate is enabled but has no configured amount".into()))?;i.cutting_length_mm.checked_mul(rate).and_then(|v|v.checked_add(500)).map(|v|v/1000).ok_or_else(||RepoError::Validation("Cutting price calculation overflow".into()))?}else{return Err(RepoError::Validation("Configure and enable a cutting rate before calculating this estimate".into()));};
+            let engraving=if i.engraving_time_ms==0{0}else if engrave_enabled!=0{let rate=engrave_rate.ok_or_else(||RepoError::Validation("Engraving rate is enabled but has no configured amount".into()))?;i.engraving_time_ms.checked_mul(rate).and_then(|v|v.checked_add(30000)).map(|v|v/60000).ok_or_else(||RepoError::Validation("Engraving price calculation overflow".into()))?}else{return Err(RepoError::Validation("Configure and enable an engraving rate before calculating this estimate".into()));};
+            let direct=cutting.checked_add(engraving).and_then(|v|v.checked_add(i.material_cost_rial)).and_then(|v|v.checked_add(i.additional_cost_rial)).ok_or_else(||RepoError::Validation("Direct cost total overflow".into()))?;
+            let markup=direct.checked_mul(i.markup_basis_points).and_then(|v|v.checked_add(5000)).map(|v|v/10000).ok_or_else(||RepoError::Validation("Markup calculation overflow".into()))?;
+            let suggested=direct.checked_add(markup).ok_or_else(||RepoError::Validation("Suggested price overflow".into()))?;
+            Ok(ManualPriceEstimate{cutting_cost_rial:cutting,engraving_cost_rial:engraving,material_cost_rial:i.material_cost_rial,additional_cost_rial:i.additional_cost_rial,direct_cost_rial:direct,markup_rial:markup,suggested_price_rial:suggested})
         })
     }
 
