@@ -5,6 +5,7 @@ import math
 import sys
 import tempfile
 import unittest
+from types import SimpleNamespace
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -12,6 +13,7 @@ sys.path.insert(0, str(ROOT / "engine"))
 
 from lasercalc_engine.dxf.measure import (  # noqa: E402
     _flatten_spline_points,
+    _expand_insert,
     _require_finite,
     MAX_SPLINE_FLATTENED_POINTS,
     measure_modelspace_paths,
@@ -78,6 +80,33 @@ class DxfPathMeasurementTests(unittest.TestCase):
                 with self.subTest(options=options):
                     with self.assertRaises(ValueError):
                         measure_modelspace_paths(path, **options)
+
+    def test_block_expansion_does_not_swallow_fatal_errors(self) -> None:
+        class BrokenInstance:
+            def __init__(self, error):
+                self.error = error
+
+            def virtual_entities(self, *, skipped_entity_callback):
+                raise self.error
+
+        for error in (MemoryError("out of memory"), RuntimeError("fatal expansion")):
+            insert = SimpleNamespace(
+                dxf=SimpleNamespace(name="BROKEN"),
+                multi_insert=lambda error=error: [BrokenInstance(error)],
+            )
+            with self.subTest(error=type(error).__name__):
+                with self.assertRaises(type(error)):
+                    list(_expand_insert(
+                        insert,
+                        source_index=0,
+                        source_handle=None,
+                        inherited_layer="0",
+                        block_stack=(),
+                        instance_path=(),
+                        depth=0,
+                        max_block_depth=8,
+                        warnings=set(),
+                    ))
 
     def test_spline_flattening_stops_at_hard_point_limit(self) -> None:
         class OversizedSpline:
