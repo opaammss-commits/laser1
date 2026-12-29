@@ -18,7 +18,7 @@
 - Current integration base includes PR #3's real DXF analysis, vector/raster time-estimation sidecar methods, Rust/Tauri bridge, read-only analysis workspace, and persistent machine/material profiles (SQLite schema v2).
 - The older main branch alone does not contain those changes; use the integration branch/PR #3 head as the working baseline.
 - Existing frontend still contains the Phase 0 technical foundation UI (overview, 20k benchmark, money verifier, settings), not the six operational screens.
-- Persistent machine/material profiles exist, but full workshop inventory operations (stock receipts, consumption, remnants, waste), customers, orders and transaction ledger are not yet implemented as complete repository-backed modules.
+- Persistent machine/material profiles exist in PR #3. A separate draft PR #5 (`feature/business-domain-foundation`) now adds SQLite customer/material CRUD and inventory movement foundations (schema v3); it is not part of this UI branch yet. Order CRUD, order-item persistence, order status commands and payment commands are still missing from that backend branch. Full workshop inventory operations (remnants/waste) are also incomplete.
 - Rust finance core uses integer Rial values and must remain authoritative; UI must not introduce floating-point money persistence.
 - Tauri security/CSP, data-root behavior, sidecar supervision, versioned SQLite migrations, and offline installer configuration must be preserved.
 
@@ -74,10 +74,11 @@
 - [ ] Add validation and transactional inventory updates.
 
 ### Gate 4 — Customers and orders
-- [ ] Implement customer CRUD and customer history.
-- [ ] Implement manual order creation, oldest-first sorting and unique order numbers.
-- [ ] Implement order status transitions and duplicate prevention.
-- [ ] Implement partial payments and outstanding balances with integer Rial storage.
+- [ ] Integrate the customer repository commands from draft PR #5 only after its branch is included in the UI integration baseline; map `full_name`/optional `phone` to the UI model without inventing fields.
+- [ ] Implement order and order-item repository APIs in a separate backend change: manual order creation, oldest-first listing and server-generated unique order numbers.
+- [ ] Implement validated order status transitions and idempotent completion/inventory consumption.
+- [ ] Implement append-only partial payments and derive outstanding balances from integer-Rial ledger rows.
+- [ ] Connect `OrdersView` only after the required order/payment Tauri commands exist; remove mock state and disable unsupported DENAVAND import action until a real integration exists.
 
 ### Gate 5 — Finance and dashboard
 - [ ] Implement income/expense records and order-linked payments.
@@ -102,3 +103,11 @@ A screen is not complete merely because it renders or its buttons update React s
 - The imported laser2 DXF screen now delegates to `src/components/DxfAnalysisView.tsx`, which uses the existing Tauri commands, persistent machine/material profiles, real DXF analysis and vector-time estimation.
 - The sample DXF picker, fabricated geometry fallback, and client-only path/time/price calculations were removed from this screen.
 - The old laser2 inventory/order callbacks are not wired into this adapter; those modules remain mock-backed and must not be treated as production workflows.
+
+
+### Backend dependency audit — order integration (2026-12-29)
+
+- Draft PR #5 (`feature/business-domain-foundation`) is a separate branch based on `main`; PR #4 does not currently contain its customer/material command work. Do not import calls to those commands into the UI branch until the backend branch is deliberately incorporated.
+- PR #5 currently exposes customer CRUD and material/inventory movement commands, and has schema tables for orders, order items and payments. Table existence alone is not an order API: repository methods and Tauri commands for order CRUD/status transitions/payments are not implemented yet.
+- The next safe order of work is: finish and test order/payment repository APIs on the business-domain backend branch, then connect the imported UI through typed `desktopApi` adapters. Until then, keep the operational laser2 screens isolated and do not activate their mock-backed state.
+- No changes to Rust finance core, SQLite monetary representation, `main`, or merge state were made during this audit.
