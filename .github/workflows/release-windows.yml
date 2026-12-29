@@ -522,16 +522,76 @@ jobs:
           if ($installers.Count -eq 0) {
             throw "No NSIS .exe installer found in $nsisDir"
           }
+          $manifestPath = Join-Path $nsisDir "SHA256SUMS.txt"
+          $manifestLines = @()
           foreach ($inst in $installers) {
             if ($inst.Length -le 0) {
               throw "NSIS installer is empty: $($inst.FullName)"
             }
             $sizeMb = [Math]::Round($inst.Length / 1MB, 2)
-            $sha256 = (Get-FileHash -Path $inst.FullName -Algorithm SHA256).Hash
+            $sha256 = (Get-FileHash -Path $inst.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            $manifestLines += "$sha256  $($inst.Name)"
             Write-Host "Installer path : $($inst.FullName)"
             Write-Host "Size           : $($inst.Length) bytes ($sizeMb MB)"
             Write-Host "SHA-256        : $sha256"
           }
+          Set-Content -Path $manifestPath -Value $manifestLines -Encoding ascii
+          Write-Host "SHA-256 manifest: $manifestPath"
+      - name: Extract NSIS installer and verify embedded offline WebView2 runtime
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $sevenZip = Join-Path $env:ProgramFiles "7-Zip/7z.exe"
+          if (-not (Test-Path $sevenZip -PathType Leaf)) {
+            $cmd = Get-Command 7z.exe -ErrorAction SilentlyContinue
+            if ($cmd) { $sevenZip = $cmd.Source }
+          }
+          if (-not (Test-Path $sevenZip -PathType Leaf)) {
+            throw "7-Zip was not found; refusing to claim the NSIS payload was inspected."
+          }
+          $nsisDir = "apps/desktop/src-tauri/target/release/bundle/nsis"
+          $installers = Get-ChildItem -Path $nsisDir -Filter "*.exe" -File
+          foreach ($inst in $installers) {
+            $extractDir = Join-Path $env:RUNNER_TEMP ("lasercalc-nsis-" + [Guid]::NewGuid().ToString("N"))
+            New-Item -ItemType Directory -Force -Path $extractDir | Out-Null
+            & $sevenZip x $inst.FullName "-o$extractDir" -y
+            if ($LASTEXITCODE -ne 0) {
+              throw "7-Zip could not extract NSIS installer: $($inst.Name)"
+            }
+            $payloads = Get-ChildItem -Path $extractDir -Recurse -File -Filter "*WebView2*.exe"
+            if (-not $payloads -or $payloads.Count -eq 0) {
+              throw "No embedded WebView2 executable was found after extracting $($inst.Name)."
+            }
+            foreach ($payload in $payloads) {
+              if ($payload.Length -le 0) { throw "Embedded WebView2 payload is empty: $($payload.FullName)" }
+              $signature = Get-AuthenticodeSignature -FilePath $payload.FullName
+              if ($signature.Status -ne "Valid" -or $signature.SignerCertificate.Subject -notmatch "Microsoft Corporation") {
+                throw "Embedded WebView2 payload does not have a valid Microsoft Authenticode signature: $($payload.Name)"
+              }
+              Write-Host "Verified embedded WebView2 payload: $($payload.Name) ($($payload.Length) bytes; signer=$($signature.SignerCertificate.Subject))"
+            }
+          }
+      - name: Clean-runner silent installation and application startup smoke test
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $nsisDir = "apps/desktop/src-tauri/target/release/bundle/nsis"
+          $installer = Get-ChildItem -Path $nsisDir -Filter "*.exe" -File | Select-Object -First 1
+          if (-not $installer) { throw "NSIS installer not found for smoke installation." }
+          $install = Start-Process -FilePath $installer.FullName -ArgumentList "/S" -Wait -PassThru
+          if ($install.ExitCode -ne 0) { throw "Silent installer failed with exit code $($install.ExitCode)." }
+          $programsDir = Join-Path $env:LOCALAPPDATA "Programs/LaserCalc"
+          $appExe = Get-ChildItem -Path $programsDir -Recurse -File -Filter "lasercalc-desktop.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $appExe) {
+            $appExe = Get-ChildItem -Path $programsDir -Recurse -File -Filter "LaserCalc.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+          }
+          if (-not $appExe) { throw "Installed LaserCalc executable was not found under $programsDir." }
+          $app = Start-Process -FilePath $appExe.FullName -PassThru
+          Start-Sleep -Seconds 10
+          $app.Refresh()
+          if ($app.HasExited) { throw "LaserCalc exited during startup smoke test (exit code $($app.ExitCode))." }
+          Write-Host "Clean-runner installation and startup succeeded: $($appExe.FullName)"
+          Stop-Process -Id $app.Id -Force -ErrorAction SilentlyContinue
       - name: Inspect build evidence for embedded offline WebView2 payload
         shell: pwsh
         run: |
@@ -565,5 +625,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: lasercalc-windows-nsis-installer
-          path: apps/desktop/src-tauri/target/release/bundle/nsis/*.exe
+          path: |
+            apps/desktop/src-tauri/target/release/bundle/nsis/*.exe
+            apps/desktop/src-tauri/target/release/bundle/nsis/SHA256SUMS.txt
           if-no-files-found: error
