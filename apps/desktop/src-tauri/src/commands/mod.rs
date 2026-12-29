@@ -1,6 +1,6 @@
-pub mod inventory_finance;
-
 //! Phase 0 Tauri invoke commands.
+
+pub mod inventory_finance;
 
 use crate::config::BootstrapConfig;
 use crate::money::{MoneyAmount, WholeTomanRoundingResult};
