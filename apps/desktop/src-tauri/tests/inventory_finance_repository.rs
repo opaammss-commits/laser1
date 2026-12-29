@@ -1,4 +1,4 @@
-use lasercalc_desktop::repository::{AppRepository,InventoryFinanceRepository,ManagementRepository,CustomerInput,OrderInput,OrderItemInput,MaterialInput,InventoryMovementInput,PricingRateInput,FinancialTransactionInput,OrderCostInput,SqliteLocalRepository,RepoError};
+use lasercalc_desktop::repository::{AppRepository,InventoryFinanceRepository,ManagementRepository,CustomerInput,OrderInput,OrderItemInput,MaterialInput,InventoryMovementInput,PricingRateInput,FinancialTransactionInput,OrderCostInput,ManualPriceInput,SqliteLocalRepository,RepoError};
 use std::{fs,path::PathBuf,sync::atomic::{AtomicU64,Ordering},time::{SystemTime,UNIX_EPOCH}};
 static N:AtomicU64=AtomicU64::new(0);
 struct Root(PathBuf);
@@ -22,6 +22,9 @@ fn material()->MaterialInput{MaterialInput{name:"MDF 3mm".into(),material_type:"
  let rate=repo.set_pricing_rate(PricingRateInput{operation_kind:"cutting".into(),rate_rial:Some(120000),entry_currency:"IRT".into(),is_enabled:true}).unwrap();
  let updated=repo.set_pricing_rate(PricingRateInput{operation_kind:"cutting".into(),rate_rial:Some(150000),entry_currency:"IRT".into(),is_enabled:true}).unwrap();
  assert_eq!(rate.id,updated.id);assert_eq!(updated.rate_rial,Some(150000));
+ let estimate=repo.calculate_manual_price(ManualPriceInput{cutting_length_mm:2000,engraving_time_ms:0,material_cost_rial:5000,additional_cost_rial:1000,markup_basis_points:1000}).unwrap();
+ assert_eq!(estimate.cutting_cost_rial,300000);assert_eq!(estimate.direct_cost_rial,306000);assert_eq!(estimate.markup_rial,30600);assert_eq!(estimate.suggested_price_rial,336600);
+
  repo.record_financial_transaction(FinancialTransactionInput{kind:"income".into(),amount_rial:1000000,entry_currency:"IRT".into(),category:"sale".into(),description:None,order_id:None,occurred_at:None}).unwrap();
  repo.record_financial_transaction(FinancialTransactionInput{kind:"expense".into(),amount_rial:250000,entry_currency:"IRT".into(),category:"material".into(),description:None,order_id:None,occurred_at:None}).unwrap();
  repo.record_financial_transaction(FinancialTransactionInput{kind:"refund".into(),amount_rial:50000,entry_currency:"IRT".into(),category:"refund".into(),description:None,order_id:None,occurred_at:None}).unwrap();
