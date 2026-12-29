@@ -23,8 +23,8 @@ describe('LaserCalc persistent machine profiles', () => {
 
     // A full WebView reload discards React state; the profile must return from SQLite.
     await browser.refresh();
-    await machineNav.waitForDisplayed({ timeout: 15000 });
-    await machineNav.click();
+    await byTestId('nav-machines-tab').waitForDisplayed({ timeout: 15000 });
+    await byTestId('nav-machines-tab').click();
     await browser.waitUntil(async () => (
       (await $('body').getText()).includes('E2E Persistent CO2 Machine')
     ), {
@@ -33,6 +33,6 @@ describe('LaserCalc persistent machine profiles', () => {
     });
 
     const bodyText = await $('body').getText();
-    assert.ok(bodyText.includes('90×'));
+    assert.ok(bodyText.includes('۹۰×'));
   });
 });
