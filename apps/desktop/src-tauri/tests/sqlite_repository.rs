@@ -92,6 +92,10 @@ fn initializes_new_database_under_db_directory_and_persists_defaults() {
         .query_row("SELECT COUNT(*) FROM schema_migrations WHERE version = 1", [], |r| r.get(0))
         .expect("schema_migrations query failed");
     assert_eq!(migration_count, 1);
+    let migration_count_v2: i64 = raw
+        .query_row("SELECT COUNT(*) FROM schema_migrations WHERE version = 2", [], |r| r.get(0))
+        .expect("v2 migration query failed");
+    assert_eq!(migration_count_v2, 1);
 }
 
 #[test]
@@ -193,7 +197,7 @@ fn rejects_unsupported_future_schema_version_without_modifying_file() {
             err,
             RepoError::UnsupportedSchemaVersion {
                 found: 99,
-                supported: 1
+                supported: 2
             }
         ),
         "unexpected error: {err:?}"
@@ -337,13 +341,22 @@ fn schema_contains_no_floating_point_columns() {
     repo.close().expect("close failed");
 
     let conn = Connection::open(&db_path).expect("raw open failed");
-    for table in ["bootstrap_config", "schema_migrations"] {
+    let mut tables_stmt = conn
+        .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")
+        .expect("prepare table list failed");
+    let tables: Vec<String> = tables_stmt
+        .query_map([], |row| row.get(0))
+        .expect("query tables failed")
+        .map(|row| row.expect("read table name failed"))
+        .collect();
+    assert!(tables.len() >= 12, "management schema tables were not migrated: {tables:?}");
+    for table in tables {
         let pragma = format!("PRAGMA table_info({table});");
         let mut stmt = conn.prepare(&pragma).expect("prepare table_info failed");
         let types: Vec<String> = stmt
             .query_map([], |row| row.get::<_, String>(2))
-            .expect("query_map failed")
-            .map(|r| r.expect("row read failed").to_uppercase())
+            .expect("query column types failed")
+            .map(|r| r.expect("read column type failed").to_uppercase())
             .collect();
         assert!(!types.is_empty(), "table {table} must have columns");
         for col_type in types {
@@ -355,4 +368,64 @@ fn schema_contains_no_floating_point_columns() {
             );
         }
     }
+}
+
+
+#[test]
+fn upgrades_existing_v1_database_without_overwriting_bootstrap_data() {
+    let root = TempDataRoot::new("v1-upgrade");
+    let dirs = DataDirectories::from_root(root.path());
+    dirs.ensure_exists().expect("create dirs failed");
+    let db_path = dirs.db_path();
+
+    {
+        let conn = Connection::open(&db_path).expect("create v1 database failed");
+        conn.execute_batch(
+            "CREATE TABLE schema_migrations (
+                version INTEGER PRIMARY KEY NOT NULL,
+                name TEXT NOT NULL,
+                applied_at TEXT NOT NULL
+             );
+             CREATE TABLE bootstrap_config (
+                id INTEGER PRIMARY KEY NOT NULL CHECK (id = 1),
+                schema_version INTEGER NOT NULL CHECK (schema_version = 1),
+                data_root_path TEXT NOT NULL CHECK (length(trim(data_root_path)) > 0),
+                preferred_locale TEXT NOT NULL CHECK (preferred_locale IN ('fa-IR')),
+                preferred_calendar TEXT NOT NULL CHECK (preferred_calendar IN ('jalali', 'gregorian')),
+                preferred_currency TEXT NOT NULL CHECK (preferred_currency IN ('IRT', 'IRR')),
+                preferred_theme TEXT NOT NULL CHECK (preferred_theme IN ('dark', 'light')),
+                updated_at TEXT NOT NULL
+             );
+             INSERT INTO schema_migrations(version,name,applied_at)
+             VALUES(1,'initial_bootstrap_config','2026-12-01T00:00:00Z');
+             INSERT INTO bootstrap_config(
+                id,schema_version,data_root_path,preferred_locale,preferred_calendar,
+                preferred_currency,preferred_theme,updated_at
+             ) VALUES(1,1,'legacy-data-root','fa-IR','gregorian','IRR','light','2026-12-01T00:00:00Z');
+             PRAGMA user_version = 1;"
+        ).expect("seed v1 schema failed");
+        conn.close().expect("close v1 database failed");
+    }
+
+    let repo = SqliteLocalRepository::open_in_data_root(root.path())
+        .expect("v1 database should upgrade to current schema");
+    let config = repo.load_bootstrap_config().expect("legacy config should survive");
+    assert_eq!(config.data_root_path, "legacy-data-root");
+    assert_eq!(config.preferred_calendar, "gregorian");
+    assert_eq!(config.preferred_currency, "IRR");
+    assert_eq!(config.preferred_theme, "light");
+
+    let db_path = repo.db_path().to_path_buf();
+    repo.close().expect("close upgraded repository failed");
+    let conn = Connection::open(db_path).expect("reopen upgraded db failed");
+    let version: i64 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))
+        .expect("read upgraded version failed");
+    assert_eq!(version, 2);
+    let count: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM schema_migrations WHERE version = 2", [], |row| row.get(0)
+    ).expect("read v2 migration record failed");
+    assert_eq!(count, 1);
+    let fk_errors: i64 = conn.query_row("SELECT COUNT(*) FROM pragma_foreign_key_check", [], |row| row.get(0))
+        .expect("foreign key check failed");
+    assert_eq!(fk_errors, 0);
 }
