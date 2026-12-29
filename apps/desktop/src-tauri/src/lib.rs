@@ -73,6 +73,7 @@ pub fn run() {
             commands::convert_rial_to_toman,
             commands::ping_sidecar,
             commands::analyze_dxf,
+            commands::preview_dxf,
             commands::estimate_raster_time,
             commands::pick_dxf_file,
             commands::get_sidecar_status,
