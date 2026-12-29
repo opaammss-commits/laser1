@@ -17,7 +17,7 @@ use lasercalc_desktop::config::{
     resolve_data_root, BootstrapConfig, DataDirectories, BOOTSTRAP_SCHEMA_VERSION, DB_FILENAME,
 };
 use lasercalc_desktop::repository::{
-    AppRepository, CustomerUpdate, MaterialUpdate, NewCustomer, NewInventoryMovement, NewMaterial, NewOrder, NewOrderItem, NewOrderItemMaterial, NewPayment, NewCashOutflow, RepoError, SqliteLocalRepository, CURRENT_SCHEMA_VERSION,
+    AppRepository, CustomerUpdate, MaterialUpdate, NewCustomer, NewInventoryMovement, NewMaterial, NewOrder, NewOrderItem, NewOrderItemMaterial, NewPayment, NewCashOutflow, UpdateOrder, RepoError, SqliteLocalRepository, CURRENT_SCHEMA_VERSION,
 };
 use rusqlite::Connection;
 use std::fs;
@@ -797,5 +797,69 @@ fn cash_outflows_are_categorized_persistent_and_separated_from_material_purchase
     let outflows = reopened.list_cash_outflows().expect("list persisted outflows");
     assert_eq!(outflows.len(), 2);
     assert!(outflows.iter().any(|entry| entry.category.as_deref() == Some("material_purchase")));
+    reopened.close().expect("close reopened repository");
+}
+
+
+#[test]
+fn draft_order_updates_are_atomic_validated_and_persistent() {
+    let root = TempDataRoot::new("order-update");
+    let repo = SqliteLocalRepository::open_in_data_root(root.path()).expect("open repository");
+    let customer = repo.create_customer(&NewCustomer {
+        full_name: "Editable Customer".to_string(),
+        phone: None, email: None, notes: None,
+    }).expect("create customer");
+    let order = repo.create_order(&NewOrder {
+        customer_id: Some(customer.id.clone()),
+        items: vec![NewOrderItem {
+            description: "Initial item".to_string(),
+            quantity_milli: 1000,
+            unit_price_rial: 100_000,
+            materials: vec![],
+        }],
+        discount_rial: 0, tax_rial: 0, notes: Some("before".to_string()),
+    }).expect("create order");
+
+    let updated = repo.update_order(&UpdateOrder {
+        id: order.id.clone(),
+        customer_id: Some(customer.id.clone()),
+        items: vec![
+            NewOrderItem { description: "Updated item".to_string(), quantity_milli: 2000,
+                unit_price_rial: 125_000, materials: vec![] },
+            NewOrderItem { description: "Second line".to_string(), quantity_milli: 1000,
+                unit_price_rial: 50_000, materials: vec![] },
+        ],
+        discount_rial: 25_000, tax_rial: 5_000, notes: Some("after".to_string()),
+    }).expect("update draft order");
+    assert_eq!(updated.id, order.id);
+    assert_eq!(updated.order_number, order.order_number, "editing must preserve the generated order number");
+    assert_eq!(updated.subtotal_rial, 300_000);
+    assert_eq!(updated.total_rial, 280_000);
+    assert_eq!(updated.items.len(), 2);
+    assert_eq!(updated.items[0].description, "Updated item");
+    assert_eq!(updated.notes.as_deref(), Some("after"));
+
+    let invalid = repo.update_order(&UpdateOrder {
+        id: order.id.clone(), customer_id: None,
+        items: vec![NewOrderItem { description: "Bad".to_string(), quantity_milli: 0,
+            unit_price_rial: 1, materials: vec![] }],
+        discount_rial: 0, tax_rial: 0, notes: None,
+    });
+    assert!(invalid.is_err(), "invalid edits must be rejected");
+
+    repo.update_order_status(&order.id, "confirmed").expect("confirm order");
+    assert!(repo.update_order(&UpdateOrder {
+        id: order.id.clone(), customer_id: None,
+        items: vec![NewOrderItem { description: "Late edit".to_string(), quantity_milli: 1000,
+            unit_price_rial: 1, materials: vec![] }],
+        discount_rial: 0, tax_rial: 0, notes: None,
+    }).is_err(), "confirmed orders must not be editable");
+
+    repo.close().expect("close repository");
+    let reopened = SqliteLocalRepository::open_in_data_root(root.path()).expect("reopen repository");
+    let persisted = reopened.list_orders(None).expect("list persisted orders").remove(0);
+    assert_eq!(persisted.total_rial, 280_000);
+    assert_eq!(persisted.items.len(), 2);
+    assert_eq!(persisted.items[0].description, "Updated item");
     reopened.close().expect("close reopened repository");
 }
