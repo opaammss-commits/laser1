@@ -9,6 +9,7 @@ import { Sidebar } from './components/layout/Sidebar';
 import { MachinesView } from './components/machines/MachinesView';
 import { OrdersView } from './components/orders/OrdersView';
 import { Toast, type ToastMessage } from './components/ui/Toast';
+import { createOrder, listCustomers, listOrders, recordOrderPayment, toTomanFromRial, updateOrderStatus, type DesktopOrder } from './services/desktopApi';
 import {
   INITIAL_ACTIVITIES,
   INITIAL_CONSUMPTION_LOGS,
@@ -33,6 +34,30 @@ import { createId, getTodayIso, toPersianDigits } from './utils/formatters';
 
 const THEME_STORAGE_KEY = 'lasercalc_theme';
 
+function mapDesktopOrder(order: DesktopOrder): Order {
+  const status: OrderStatus =
+    order.status === 'draft' || order.status === 'confirmed'
+      ? 'new'
+      : order.status === 'cancelled'
+        ? 'cancelled'
+        : order.status;
+  return {
+    id: order.id,
+    orderNumber: order.order_number,
+    customerId: order.customer_id ?? '',
+    description: order.items.map((item) => item.description).join('، '),
+    date: order.created_at.slice(0, 10),
+    totalAmount: toTomanFromRial(order.total_rial),
+    depositAmount: toTomanFromRial(order.paid_rial),
+    paidAmount: toTomanFromRial(order.paid_rial),
+    materialCost: toTomanFromRial(order.items.reduce((sum, item) => sum + item.material_cost_rial, 0)),
+    laserServiceCost: 0,
+    otherCost: 0,
+    status,
+    source: 'manual',
+  };
+}
+
 export default function App() {
   const [theme, setTheme] = useState<'dark' | 'light'>(() => {
     if (typeof window === 'undefined') return 'dark';
@@ -51,6 +76,11 @@ export default function App() {
   );
   const [customers, setCustomers] = useState<Customer[]>(INITIAL_CUSTOMERS);
   const [orders, setOrders] = useState<Order[]>(INITIAL_ORDERS);
+  const [persistentOrders, setPersistentOrders] = useState<Order[]>([]);
+  const [persistentOrderRecords, setPersistentOrderRecords] = useState<DesktopOrder[]>([]);
+  const [persistentCustomers, setPersistentCustomers] = useState<Customer[]>([]);
+  const [ordersLoading, setOrdersLoading] = useState(false);
+  const [ordersError, setOrdersError] = useState<string | null>(null);
   const [transactions, setTransactions] = useState<Transaction[]>(INITIAL_TRANSACTIONS);
   const [activities, setActivities] = useState<ActivityItem[]>(INITIAL_ACTIVITIES);
 
@@ -83,6 +113,31 @@ export default function App() {
       if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
     };
   }, []);
+
+  const loadPersistentOrders = useCallback(async () => {
+    setOrdersLoading(true);
+    setOrdersError(null);
+    try {
+      const [apiOrders, apiCustomers] = await Promise.all([listOrders(), listCustomers()]);
+      setPersistentOrderRecords(apiOrders);
+      setPersistentOrders(apiOrders.map(mapDesktopOrder));
+      setPersistentCustomers(apiCustomers.map((customer) => ({
+        id: customer.id,
+        name: customer.full_name,
+        phone: customer.phone ?? '',
+        notes: customer.notes ?? undefined,
+        createdAt: customer.created_at.slice(0, 10),
+      })));
+    } catch (error) {
+      setOrdersError(error instanceof Error ? error.message : 'بارگذاری سفارش‌ها ناموفق بود.');
+    } finally {
+      setOrdersLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (activeSection === 'orders') void loadPersistentOrders();
+  }, [activeSection, loadPersistentOrders]);
 
   const notify = useCallback((text: string, tone: 'success' | 'info' = 'success') => {
     if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
@@ -295,86 +350,91 @@ export default function App() {
     notify('مشتری حذف شد.', 'info');
   };
 
-  // Handlers: Orders
-  const handleSaveOrder = (
+  // Handlers: Orders — all reads and writes go through the persistent SQLite repository.
+  const handleSaveOrder = async (
     payload: Omit<Order, 'id' | 'orderNumber'> & { id?: string },
   ) => {
-    if (payload.id) {
-      setOrders((prev) =>
-        prev.map((o) =>
-          o.id === payload.id ? { ...o, ...payload, id: o.id, orderNumber: o.orderNumber } : o,
-        ),
-      );
-      notify('تغییرات سفارش ذخیره شد.');
-    } else {
-      const nextNum = 101 + orders.length;
-      const newOrder: Order = {
-        ...payload,
-        id: createId('ord'),
-        orderNumber: `LC-1405-${nextNum}`,
-      };
-      setOrders((prev) => [...prev, newOrder]);
-
-      if (payload.depositAmount > 0) {
-        setTransactions((prev) => [
-          {
-            id: createId('tr'),
-            date: payload.date,
-            type: 'income',
-            amount: payload.depositAmount,
-            title: `بیعانه سفارش ${newOrder.orderNumber}`,
-            paymentType: 'deposit',
-            customerId: payload.customerId,
-            orderId: newOrder.id,
-          },
-          ...prev,
-        ]);
+    try {
+      if (payload.id) {
+        throw new Error('ویرایش سفارش هنوز در API ذخیره‌سازی پیاده‌سازی نشده است.');
       }
-
-      notify(`سفارش ${newOrder.orderNumber} ثبت شد.`);
-      pushActivity('ثبت سفارش جدید', newOrder.description, 'orders');
+      const created = await createOrder({
+        customerId: payload.customerId || null,
+        description: payload.description,
+        totalToman: payload.totalAmount,
+      });
+      if (payload.depositAmount > 0) {
+        await recordOrderPayment({
+          orderId: created.id,
+          amountToman: payload.depositAmount,
+          note: 'بیعانه سفارش',
+          paymentMethod: 'cash',
+        });
+      }
+      const current = payload.status;
+      if (current === 'in_progress' || current === 'completed' || current === 'cancelled') {
+        await transitionDesktopOrder(created, current);
+      } else if (current === 'delivered') {
+        throw new Error('وضعیت «تحویل شده» هنوز در گردش‌کار backend پشتیبانی نمی‌شود.');
+      }
+      await loadPersistentOrders();
+      notify(`سفارش ${created.order_number} در پایگاه داده ذخیره شد.`);
+    } catch (error) {
+      await loadPersistentOrders();
+      notify(error instanceof Error ? error.message : 'ثبت سفارش ناموفق بود.', 'info');
     }
   };
 
-  const handleUpdateOrderStatus = (orderId: string, status: OrderStatus) => {
-    setOrders((prev) =>
-      prev.map((o) => (o.id === orderId ? { ...o, status } : o)),
-    );
-    notify('وضعیت سفارش به‌روزرسانی شد.');
+  const transitionDesktopOrder = async (order: DesktopOrder, target: OrderStatus) => {
+    if (target === 'delivered') {
+      throw new Error('وضعیت «تحویل شده» هنوز در گردش‌کار backend پشتیبانی نمی‌شود.');
+    }
+    if (target === 'new') return;
+    const sequence: DesktopOrder['status'][] =
+      target === 'in_progress'
+        ? ['confirmed', 'in_progress']
+        : target === 'completed'
+          ? ['confirmed', 'in_progress', 'completed']
+          : ['cancelled'];
+    let current = order.status;
+    for (const next of sequence) {
+      if (current === next) continue;
+      const allowed =
+        (current === 'draft' && (next === 'confirmed' || next === 'cancelled')) ||
+        (current === 'confirmed' && (next === 'in_progress' || next === 'cancelled')) ||
+        (current === 'in_progress' && next === 'completed');
+      if (!allowed) {
+        throw new Error(`تغییر وضعیت سفارش از «${current}» به «${next}» مجاز نیست.`);
+      }
+      await updateOrderStatus(order.id, next);
+      current = next;
+    }
   };
 
-  const handleRecordOrderPayment = (orderId: string, amount: number, note: string) => {
-    const target = orders.find((o) => o.id === orderId);
-    if (!target) return;
-
-    const newPaid = Math.min(target.totalAmount, target.paidAmount + amount);
-    const isFinal = newPaid >= target.totalAmount;
-
-    setOrders((prev) =>
-      prev.map((o) => (o.id === orderId ? { ...o, paidAmount: newPaid } : o)),
-    );
-    setTransactions((prev) => [
-      {
-        id: createId('tr'),
-        date: getTodayIso(),
-        type: 'income',
-        amount,
-        title: `${isFinal ? 'تسویه نهایی' : 'پرداخت مرحله‌ای'} ${target.orderNumber}`,
-        description: note,
-        paymentType: isFinal ? 'settlement' : 'partial',
-        customerId: target.customerId,
-        orderId: target.id,
-      },
-      ...prev,
-    ]);
-
-    notify('پرداخت سفارش با موفقیت ثبت شد.');
-    pushActivity(`دریافت پرداخت ${target.orderNumber}`, note, 'finance');
+  const handleUpdateOrderStatus = async (orderId: string, status: OrderStatus) => {
+    try {
+      const record = persistentOrderRecords.find((order) => order.id === orderId);
+      if (!record) throw new Error('سفارش در پایگاه داده پیدا نشد.');
+      await transitionDesktopOrder(record, status);
+      await loadPersistentOrders();
+      notify('وضعیت سفارش در پایگاه داده به‌روزرسانی شد.');
+    } catch (error) {
+      notify(error instanceof Error ? error.message : 'تغییر وضعیت سفارش ناموفق بود.', 'info');
+    }
   };
 
-  const handleDeleteOrder = (orderId: string) => {
-    setOrders((prev) => prev.filter((o) => o.id !== orderId));
-    notify('سفارش حذف شد.', 'info');
+  const handleRecordOrderPayment = async (orderId: string, amount: number, note: string) => {
+    try {
+      await recordOrderPayment({ orderId, amountToman: amount, note, paymentMethod: 'cash' });
+      await loadPersistentOrders();
+      notify('پرداخت در پایگاه داده ثبت شد.');
+    } catch (error) {
+      notify(error instanceof Error ? error.message : 'ثبت پرداخت ناموفق بود.', 'info');
+    }
+  };
+
+  const handleDeleteOrder = (_orderId: string) => {
+    notify('حذف سفارش تا زمان اضافه‌شدن API امن حذف، غیرفعال است.', 'info');
   };
 
   // Handlers: Finance
@@ -447,8 +507,11 @@ export default function App() {
           {activeSection === 'orders' && (
             <OrdersView
               key={orderPrefill ? orderPrefill.description : 'orders-default'}
-              orders={orders}
-              customers={customers}
+              orders={persistentOrders}
+              customers={persistentCustomers}
+              loading={ordersLoading}
+              error={ordersError}
+              onRetry={() => void loadPersistentOrders()}
               onSaveOrder={handleSaveOrder}
               onUpdateStatus={handleUpdateOrderStatus}
               onRecordPayment={handleRecordOrderPayment}
