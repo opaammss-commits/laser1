@@ -92,6 +92,10 @@ fn initializes_new_database_under_db_directory_and_persists_defaults() {
         .query_row("SELECT COUNT(*) FROM schema_migrations WHERE version = 1", [], |r| r.get(0))
         .expect("schema_migrations query failed");
     assert_eq!(migration_count, 1);
+    let business_migration_count: i64 = raw
+        .query_row("SELECT COUNT(*) FROM schema_migrations WHERE version = 2 AND name = 'business_domain_foundation'", [], |r| r.get(0))
+        .expect("business migration query failed");
+    assert_eq!(business_migration_count, 1);
 }
 
 #[test]
@@ -193,7 +197,7 @@ fn rejects_unsupported_future_schema_version_without_modifying_file() {
             err,
             RepoError::UnsupportedSchemaVersion {
                 found: 99,
-                supported: 1
+                supported: 2
             }
         ),
         "unexpected error: {err:?}"
@@ -337,7 +341,7 @@ fn schema_contains_no_floating_point_columns() {
     repo.close().expect("close failed");
 
     let conn = Connection::open(&db_path).expect("raw open failed");
-    for table in ["bootstrap_config", "schema_migrations"] {
+    for table in ["bootstrap_config", "schema_migrations", "customers", "materials", "orders", "order_items", "inventory_movements", "payments"] {
         let pragma = format!("PRAGMA table_info({table});");
         let mut stmt = conn.prepare(&pragma).expect("prepare table_info failed");
         let types: Vec<String> = stmt
@@ -355,4 +359,75 @@ fn schema_contains_no_floating_point_columns() {
             );
         }
     }
+}
+
+
+#[test]
+fn business_schema_migrates_existing_database_and_enforces_financial_constraints() {
+    let root = TempDataRoot::new("business-schema");
+    let repo = SqliteLocalRepository::open_in_data_root(root.path()).expect("open failed");
+    let original_config = repo.load_bootstrap_config().expect("bootstrap config missing");
+    let db_path = repo.db_path().to_path_buf();
+    repo.close().expect("close failed");
+
+    let conn = Connection::open(&db_path).expect("raw open failed");
+    conn.pragma_update(None, "foreign_keys", 1i64).expect("enable foreign keys");
+    let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
+    assert_eq!(version, 2);
+
+    // Existing v1 user settings survive the additive v2 migration unchanged.
+    let saved_root: String = conn.query_row(
+        "SELECT data_root_path FROM bootstrap_config WHERE id = 1", [], |r| r.get(0)
+    ).unwrap();
+    assert_eq!(saved_root, original_config.data_root_path);
+
+    conn.execute(
+        "INSERT INTO customers (id, full_name, phone, created_at, updated_at)
+         VALUES ('c1', 'Customer One', '09120000001', '2026-01-01', '2026-01-01')", []
+    ).unwrap();
+    assert!(conn.execute(
+        "INSERT INTO customers (id, full_name, phone, created_at, updated_at)
+         VALUES ('c2', 'Duplicate Phone', '09120000001', '2026-01-01', '2026-01-01')", []
+    ).is_err());
+
+    conn.execute(
+        "INSERT INTO materials (id, name, material_type, thickness_microns, stock_unit, created_at, updated_at)
+         VALUES ('m1', 'MDF 3mm', 'mdf', 3000, 'sheet', '2026-01-01', '2026-01-01')", []
+    ).unwrap();
+    conn.execute(
+        "INSERT INTO orders (id, order_number, customer_id, status, subtotal_rial, discount_rial, tax_rial, total_rial, created_at, updated_at)
+         VALUES ('o1', 'LC-0001', 'c1', 'confirmed', 10000, 1000, 900, 9900, '2026-01-01', '2026-01-01')", []
+    ).unwrap();
+    conn.execute(
+        "INSERT INTO order_items (id, order_id, description, quantity_milli, unit_price_rial, line_total_rial, material_cost_rial, created_at)
+         VALUES ('i1', 'o1', 'Laser-cut MDF part', 1000, 10000, 10000, 2500, '2026-01-01')", []
+    ).unwrap();
+    conn.execute(
+        "INSERT INTO inventory_movements (id, material_id, quantity_delta_milli, unit_cost_rial, movement_type, occurred_at)
+         VALUES ('s1', 'm1', 2000, 2500, 'purchase', '2026-01-01')", []
+    ).unwrap();
+    conn.execute(
+        "INSERT INTO payments (id, order_id, direction, amount_rial, payment_method, paid_at, created_at)
+         VALUES ('p1', 'o1', 'in', 5000, 'card', '2026-01-01', '2026-01-01')", []
+    ).unwrap();
+
+    let paid: i64 = conn.query_row(
+        "SELECT COALESCE(SUM(amount_rial), 0) FROM payments WHERE order_id = 'o1' AND direction = 'in'", [], |r| r.get(0)
+    ).unwrap();
+    assert_eq!(paid, 5000);
+    let stock_milli: i64 = conn.query_row(
+        "SELECT COALESCE(SUM(quantity_delta_milli), 0) FROM inventory_movements WHERE material_id = 'm1'", [], |r| r.get(0)
+    ).unwrap();
+    assert_eq!(stock_milli, 2000);
+
+    assert!(conn.execute(
+        "INSERT INTO payments (id, direction, amount_rial, payment_method, paid_at, created_at)
+         VALUES ('bad-payment', 'in', -1, 'cash', '2026-01-01', '2026-01-01')", []
+    ).is_err());
+    assert!(conn.execute(
+        "INSERT INTO orders (id, order_number, status, subtotal_rial, discount_rial, tax_rial, total_rial, created_at, updated_at)
+         VALUES ('bad-order', 'LC-BAD', 'draft', 100, 20, 0, 99, '2026-01-01', '2026-01-01')", []
+    ).is_err());
+
+    conn.close().expect("raw close failed");
 }
