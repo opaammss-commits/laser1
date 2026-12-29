@@ -305,8 +305,8 @@ def _expand_insert(
     depth: int,
     max_block_depth: int,
     warnings: set[str],
-    block_instance_count: list[int],
-    max_entities: int,
+    block_instance_count: list[int] | None = None,
+    max_entities: int = MAX_ENTITIES_LIMIT,
     parent_matrix: Any = None,
 ) -> Iterator[tuple[Any, int, str | None, str, tuple[str, ...]]]:
     """Expand blocks while composing transforms before touching leaf geometry.
@@ -318,6 +318,8 @@ def _expand_insert(
     from ezdxf import transform
     from ezdxf.math import Matrix44
 
+    if block_instance_count is None:
+        block_instance_count = [0]
     block_name = str(insert.dxf.name)
     if block_name in block_stack:
         warnings.add(f"Recursive block reference detected and skipped: {block_name}")
