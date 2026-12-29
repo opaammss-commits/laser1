@@ -203,5 +203,58 @@ class DxfPathMeasurementTests(unittest.TestCase):
             self.assertTrue(report.measurements[0].warning)
 
 
+    def test_non_xy_ocs_curves_are_excluded_with_diagnostics(self) -> None:
+        import ezdxf
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "vertical-curves.dxf"
+            doc = ezdxf.new("R2013")
+            doc.header["$INSUNITS"] = 4
+            msp = doc.modelspace()
+            vertical = {"extrusion": (1, 0, 0)}
+            msp.add_circle((0, 0), 5, dxfattribs=vertical)
+            msp.add_arc((10, 0), 5, 0, 90, dxfattribs=vertical)
+            msp.add_lwpolyline(
+                [(0, 0), (10, 0)],
+                dxfattribs=vertical,
+            )
+            msp.add_ellipse(
+                center=(20, 0),
+                major_axis=(5, 0),
+                ratio=0.5,
+                dxfattribs=vertical,
+            )
+            doc.saveas(path)
+
+            report = measure_modelspace_paths(path)
+            self.assertEqual(report.entity_count, 4)
+            self.assertEqual(report.measured_path_count, 0)
+            self.assertEqual(report.total_length_drawing_units, 0.0)
+            self.assertTrue(
+                all(item.length_drawing_units is None for item in report.measurements)
+            )
+            self.assertTrue(
+                all(item.warning and "Non-XY" in item.warning for item in report.measurements)
+            )
+
+    def test_negative_z_ocs_remains_valid_for_xy_paths(self) -> None:
+        import ezdxf
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "negative-z-ocs.dxf"
+            doc = ezdxf.new("R2013")
+            doc.header["$INSUNITS"] = 4
+            doc.modelspace().add_circle(
+                (0, 0),
+                2,
+                dxfattribs={"extrusion": (0, 0, -1)},
+            )
+            doc.saveas(path)
+
+            report = measure_modelspace_paths(path)
+            self.assertEqual(report.measured_path_count, 1)
+            self.assertAlmostEqual(report.total_length_drawing_units, 4.0 * math.pi)
+
+
 if __name__ == "__main__":
     unittest.main()
