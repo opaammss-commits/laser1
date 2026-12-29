@@ -977,7 +977,7 @@ impl AppRepository for SqliteLocalRepository {
         let guard = self.conn.lock()
             .map_err(|_| RepoError::Storage("Repository lock poisoned".to_string()))?;
         let conn = guard.as_ref().ok_or(RepoError::Closed)?;
-        let (completed_orders_count, completed_revenue_rial, material_cost_rial,
+        let (completed_orders_count, completed_revenue_rial, material_cost_rial, order_cost_rial,
             customer_receipts_rial, cash_outflows_rial, refunds_rial,
             operating_expenses_rial, outstanding_order_balance_rial) =
             conn.query_row(
@@ -986,6 +986,9 @@ impl AppRepository for SqliteLocalRepository {
                     (SELECT COALESCE(SUM(total_rial), 0) FROM orders WHERE status = 'completed'),
                     (SELECT COALESCE(SUM(oi.material_cost_rial), 0)
                      FROM order_items oi JOIN orders o ON o.id = oi.order_id
+                     WHERE o.status = 'completed'),
+                    (SELECT COALESCE(SUM(oc.amount_rial), 0)
+                     FROM order_cost_items oc JOIN orders o ON o.id = oc.order_id
                      WHERE o.status = 'completed'),
                     (SELECT COALESCE(SUM(amount_rial), 0) FROM payments WHERE direction = 'in'),
                     (SELECT COALESCE(SUM(amount_rial), 0) FROM payments WHERE direction = 'out'),
@@ -1003,16 +1006,17 @@ impl AppRepository for SqliteLocalRepository {
                 |row| Ok((
                     row.get::<_, i64>(0)?, row.get::<_, i64>(1)?, row.get::<_, i64>(2)?,
                     row.get::<_, i64>(3)?, row.get::<_, i64>(4)?, row.get::<_, i64>(5)?,
-                    row.get::<_, i64>(6)?, row.get::<_, i64>(7)?,
+                    row.get::<_, i64>(6)?, row.get::<_, i64>(7)?, row.get::<_, i64>(8)?,
                 )),
             ).map_err(|e| map_sqlite_error(&self.db_path, e))?;
         let gross_profit_rial = completed_revenue_rial.checked_sub(material_cost_rial)
+            .and_then(|value| value.checked_sub(order_cost_rial))
             .ok_or_else(|| RepoError::Storage("Gross profit calculation overflow".to_string()))?;
         let net_profit_rial = gross_profit_rial.checked_sub(operating_expenses_rial)
             .and_then(|value| value.checked_sub(refunds_rial))
             .ok_or_else(|| RepoError::Storage("Net profit calculation overflow".to_string()))?;
         Ok(FinancialSummary {
-            completed_orders_count, completed_revenue_rial, material_cost_rial,
+            completed_orders_count, completed_revenue_rial, material_cost_rial, order_cost_rial,
             gross_profit_rial, customer_receipts_rial, cash_outflows_rial,
             operating_expenses_rial, refunds_rial, net_profit_rial, outstanding_order_balance_rial,
         })
@@ -1149,6 +1153,105 @@ impl AppRepository for SqliteLocalRepository {
              FROM payments WHERE direction = 'out' ORDER BY paid_at DESC, created_at DESC"
         ).map_err(|e| map_sqlite_error(&self.db_path, e))?;
         let rows = stmt.query_map([], payment_from_row)
+            .map_err(|e| map_sqlite_error(&self.db_path, e))?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(|e| map_sqlite_error(&self.db_path, e))
+    }
+
+    fn record_cash_inflow(&self, inflow: &NewCashInflow) -> Result<Payment, RepoError> {
+        if inflow.amount_rial <= 0 {
+            return Err(RepoError::Storage("Cash inflow amount must be greater than zero Rial".to_string()));
+        }
+        if !["cash", "card", "transfer", "other"].contains(&inflow.payment_method.as_str()) {
+            return Err(RepoError::Storage("Unsupported payment method".to_string()));
+        }
+        let category = inflow.category.trim();
+        if category.is_empty() || category.chars().count() > 60 {
+            return Err(RepoError::Storage("Cash inflow category must contain 1 to 60 characters".to_string()));
+        }
+        let guard = self.conn.lock().map_err(|_| RepoError::Storage("Repository lock poisoned".to_string()))?;
+        let conn = guard.as_ref().ok_or(RepoError::Closed)?;
+        let id = uuid::Uuid::now_v7().to_string();
+        conn.execute(
+            "INSERT INTO payments (id, order_id, direction, amount_rial, payment_method, category, reference, note, paid_at, created_at)
+             VALUES (?1, NULL, 'in', ?2, ?3, ?4, ?5, ?6,
+                COALESCE(?7, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+                strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
+            params![id, inflow.amount_rial, inflow.payment_method, category,
+                clean_optional(inflow.reference.as_deref()), clean_optional(inflow.note.as_deref()),
+                clean_optional(inflow.paid_at.as_deref())]
+        ).map_err(|e| map_sqlite_error(&self.db_path, e))?;
+        conn.query_row(
+            "SELECT id, order_id, direction, amount_rial, payment_method, category, reference, note, paid_at, created_at
+             FROM payments WHERE id = ?1",
+            [&id], payment_from_row
+        ).map_err(|e| map_sqlite_error(&self.db_path, e))
+    }
+
+    fn list_cash_inflows(&self) -> Result<Vec<Payment>, RepoError> {
+        let guard = self.conn.lock().map_err(|_| RepoError::Storage("Repository lock poisoned".to_string()))?;
+        let conn = guard.as_ref().ok_or(RepoError::Closed)?;
+        let mut stmt = conn.prepare(
+            "SELECT id, order_id, direction, amount_rial, payment_method, category, reference, note, paid_at, created_at
+             FROM payments WHERE direction = 'in' AND order_id IS NULL ORDER BY paid_at DESC, created_at DESC"
+        ).map_err(|e| map_sqlite_error(&self.db_path, e))?;
+        let rows = stmt.query_map([], payment_from_row)
+            .map_err(|e| map_sqlite_error(&self.db_path, e))?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(|e| map_sqlite_error(&self.db_path, e))
+    }
+
+    fn replace_order_costs(&self, order_id: &str, costs: &[NewOrderCost]) -> Result<Vec<OrderCost>, RepoError> {
+        let order_id = order_id.trim();
+        if order_id.is_empty() || order_id.len() > 80 {
+            return Err(RepoError::Storage("Order id is invalid".to_string()));
+        }
+        for cost in costs {
+            if cost.order_id != order_id
+                || !["cutting", "engraving", "labor", "overhead", "other"].contains(&cost.cost_type.as_str())
+                || cost.amount_rial < 0
+                || cost.description.trim().is_empty()
+                || cost.description.chars().count() > 300
+            {
+                return Err(RepoError::Storage("Order cost contains invalid order, category, description, or amount".to_string()));
+            }
+        }
+        let mut guard = self.conn.lock().map_err(|_| RepoError::Storage("Repository lock poisoned".to_string()))?;
+        let conn = guard.as_mut().ok_or(RepoError::Closed)?;
+        let tx = conn.transaction().map_err(|e| map_sqlite_error(&self.db_path, e))?;
+        let status: String = tx.query_row(
+            "SELECT status FROM orders WHERE id = ?1", [order_id], |row| row.get(0)
+        ).optional().map_err(|e| map_sqlite_error(&self.db_path, e))?
+         .ok_or_else(|| RepoError::Storage("Order not found".to_string()))?;
+        let payment_count: i64 = tx.query_row(
+            "SELECT COUNT(*) FROM payments WHERE order_id = ?1", [order_id], |row| row.get(0)
+        ).map_err(|e| map_sqlite_error(&self.db_path, e))?;
+        if status != "draft" || payment_count > 0 {
+            return Err(RepoError::Storage("Order costs can only be edited while the order is a draft with no payment history".to_string()));
+        }
+        tx.execute("DELETE FROM order_cost_items WHERE order_id = ?1", [order_id])
+            .map_err(|e| map_sqlite_error(&self.db_path, e))?;
+        for cost in costs.iter().filter(|cost| cost.amount_rial > 0) {
+            tx.execute(
+                "INSERT INTO order_cost_items (id, order_id, cost_type, description, amount_rial, created_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
+                params![uuid::Uuid::now_v7().to_string(), order_id, cost.cost_type, cost.description.trim(), cost.amount_rial]
+            ).map_err(|e| map_sqlite_error(&self.db_path, e))?;
+        }
+        tx.commit().map_err(|e| map_sqlite_error(&self.db_path, e))?;
+        self.list_order_costs(order_id)
+    }
+
+    fn list_order_costs(&self, order_id: &str) -> Result<Vec<OrderCost>, RepoError> {
+        let order_id = order_id.trim();
+        if order_id.is_empty() || order_id.len() > 80 {
+            return Err(RepoError::Storage("Order id is invalid".to_string()));
+        }
+        let guard = self.conn.lock().map_err(|_| RepoError::Storage("Repository lock poisoned".to_string()))?;
+        let conn = guard.as_ref().ok_or(RepoError::Closed)?;
+        let mut stmt = conn.prepare(
+            "SELECT id, order_id, cost_type, description, amount_rial, created_at
+             FROM order_cost_items WHERE order_id = ?1 ORDER BY created_at, id"
+        ).map_err(|e| map_sqlite_error(&self.db_path, e))?;
+        let rows = stmt.query_map([order_id], order_cost_from_row)
             .map_err(|e| map_sqlite_error(&self.db_path, e))?;
         rows.collect::<Result<Vec<_>, _>>().map_err(|e| map_sqlite_error(&self.db_path, e))
     }
@@ -1656,6 +1759,17 @@ fn query_order(conn: &Connection, id: &str) -> rusqlite::Result<Order> {
         }))?.collect::<Result<Vec<_>, _>>()?;
     }
     Ok(order)
+}
+
+fn order_cost_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<OrderCost> {
+    Ok(OrderCost {
+        id: row.get(0)?,
+        order_id: row.get(1)?,
+        cost_type: row.get(2)?,
+        description: row.get(3)?,
+        amount_rial: row.get(4)?,
+        created_at: row.get(5)?,
+    })
 }
 
 fn payment_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Payment> {
