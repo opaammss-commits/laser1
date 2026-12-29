@@ -145,6 +145,9 @@ class DxfMetadataInspectionTests(unittest.TestCase):
             with patch.object(ezdxf, "readfile", side_effect=RuntimeError("parser failure")):
                 with self.assertRaisesRegex(DxfImportError, "Unable to read DXF document"):
                     inspect_dxf(path)
+            with patch.object(ezdxf, "readfile", side_effect=MemoryError("out of memory")):
+                with self.assertRaises(MemoryError):
+                    inspect_dxf(path)
 
     def test_rejects_malformed_dxf(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
