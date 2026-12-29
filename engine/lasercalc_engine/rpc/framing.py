@@ -18,6 +18,10 @@ class FrameError(ValueError):
     """Raised when an incoming frame violates length or JSON encoding rules."""
 
 
+def _reject_json_constant(value: str) -> None:
+    raise ValueError(f"Non-standard JSON numeric constant: {value}")
+
+
 def read_frame(stream: BinaryIO) -> dict[str, Any] | None:
     """Read a single length-prefixed JSON object frame. Returns None on clean EOF."""
     header = _read_exact(stream, HEADER_STRUCT.size)
@@ -32,9 +36,7 @@ def read_frame(stream: BinaryIO) -> dict[str, Any] | None:
     try:
         decoded = json.loads(
             payload.decode("utf-8"),
-            parse_constant=lambda value: (_ for _ in ()).throw(
-                ValueError(f"Non-standard JSON numeric constant: {value}")
-            ),
+            parse_constant=_reject_json_constant,
         )
     except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
         raise FrameError(f"Invalid UTF-8 JSON payload: {exc}") from exc
