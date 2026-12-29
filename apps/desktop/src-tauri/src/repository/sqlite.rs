@@ -680,9 +680,6 @@ impl AppRepository for SqliteLocalRepository {
                 || item.quantity_milli <= 0 || item.unit_price_rial < 0 {
                 return Err(RepoError::Storage("Order item fields are invalid".to_string()));
             }
-            if !item.materials.is_empty() {
-                return Err(RepoError::Storage("Editing material-linked order items is not supported yet".to_string()));
-            }
             let product = i128::from(item.quantity_milli)
                 .checked_mul(i128::from(item.unit_price_rial))
                 .ok_or_else(|| RepoError::Storage("Order line total overflow".to_string()))?;
@@ -722,14 +719,6 @@ impl AppRepository for SqliteLocalRepository {
                 return Err(RepoError::Storage("Customer not found or archived".to_string()));
             }
         }
-        let has_materials: bool = tx.query_row(
-            "SELECT EXISTS(SELECT 1 FROM order_item_materials WHERE order_item_id IN
-             (SELECT id FROM order_items WHERE order_id = ?1))",
-            [&order.id], |row| row.get(0)
-        ).map_err(|e| map_sqlite_error(&self.db_path, e))?;
-        if has_materials {
-            return Err(RepoError::Storage("Orders linked to inventory materials cannot be edited yet".to_string()));
-        }
         tx.execute(
             "UPDATE orders SET customer_id = ?2, subtotal_rial = ?3, discount_rial = ?4,
              tax_rial = ?5, total_rial = ?6, notes = ?7,
@@ -745,14 +734,44 @@ impl AppRepository for SqliteLocalRepository {
         for item in &order.items {
             let line = i64::try_from((i128::from(item.quantity_milli) * i128::from(item.unit_price_rial) + 500) / 1000)
                 .map_err(|_| RepoError::Storage("Order line total exceeds supported Rial range".to_string()))?;
+            let item_id = uuid::Uuid::now_v7().to_string();
             tx.execute(
                 "INSERT INTO order_items (id, order_id, description, quantity_milli, unit_price_rial,
                  line_total_rial, material_cost_rial, created_at)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0,
                  strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
-                params![uuid::Uuid::now_v7().to_string(), order.id, item.description.trim(),
+                params![item_id, order.id, item.description.trim(),
                     item.quantity_milli, item.unit_price_rial, line]
             ).map_err(|e| map_sqlite_error(&self.db_path, e))?;
+            let mut material_cost_rial = 0i64;
+            for requirement in &item.materials {
+                if requirement.quantity_milli <= 0 {
+                    return Err(RepoError::Storage("Required material quantity must be greater than zero".to_string()));
+                }
+                let snapshot: Option<(String, String, i64)> = tx.query_row(
+                    "SELECT name, stock_unit, default_unit_cost_rial FROM materials
+                     WHERE id = ?1 AND is_active = 1",
+                    [&requirement.material_id],
+                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+                ).optional().map_err(|e| map_sqlite_error(&self.db_path, e))?;
+                let (material_name, stock_unit, unit_cost_rial) = snapshot
+                    .ok_or_else(|| RepoError::Storage("Order references a missing or inactive material".to_string()))?;
+                let cost = i64::try_from(
+                    (i128::from(requirement.quantity_milli) * i128::from(unit_cost_rial) + 500) / 1000
+                ).map_err(|_| RepoError::Storage("Material cost exceeds supported Rial range".to_string()))?;
+                material_cost_rial = material_cost_rial.checked_add(cost)
+                    .ok_or_else(|| RepoError::Storage("Material cost total overflow".to_string()))?;
+                tx.execute(
+                    "INSERT INTO order_item_materials (id, order_item_id, material_id,
+                     material_name_snapshot, stock_unit_snapshot, quantity_milli, unit_cost_rial, created_at)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
+                    params![uuid::Uuid::now_v7().to_string(), item_id, requirement.material_id,
+                        material_name, stock_unit, requirement.quantity_milli, unit_cost_rial]
+                ).map_err(|e| map_sqlite_error(&self.db_path, e))?;
+            }
+            tx.execute("UPDATE order_items SET material_cost_rial = ?2 WHERE id = ?1",
+                params![item_id, material_cost_rial])
+                .map_err(|e| map_sqlite_error(&self.db_path, e))?;
         }
         let updated = query_order(&tx, &order.id).map_err(|e| map_sqlite_error(&self.db_path, e))?;
         tx.commit().map_err(|e| map_sqlite_error(&self.db_path, e))?;
