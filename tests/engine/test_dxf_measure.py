@@ -203,5 +203,119 @@ class DxfPathMeasurementTests(unittest.TestCase):
             self.assertTrue(report.measurements[0].warning)
 
 
+    def test_2d_polyline_vec3_vertices_are_measured(self) -> None:
+        """A classic 2D POLYLINE exposes Vec3 vertex locations in ezdxf."""
+        import ezdxf
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "2d-polyline-vec3.dxf"
+            doc = ezdxf.new("R2013")
+            doc.header["$INSUNITS"] = 4
+            polyline = doc.modelspace().add_polyline2d(
+                [(0, 0), (3, 4), (6, 4)],
+                dxfattribs={"layer": "CUT"},
+            )
+            self.assertEqual(polyline.get_mode(), "AcDb2dPolyline")
+            doc.saveas(path)
+
+            report = measure_modelspace_paths(path)
+
+            self.assertEqual(report.entity_count, 1)
+            self.assertEqual(report.measured_path_count, 1)
+            self.assertEqual(report.measurements[0].entity_type, "POLYLINE")
+            self.assertIsNone(report.measurements[0].warning)
+            self.assertAlmostEqual(report.total_length_drawing_units, 8.0)
+            self.assertAlmostEqual(report.total_length_mm or 0.0, 8.0)
+            self.assertFalse(
+                any("Unable to measure POLYLINE" in warning for warning in report.warnings)
+            )
+
+    def test_3d_polyline_remains_unsupported_for_2d_laser_totals(self) -> None:
+        import ezdxf
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "3d-polyline.dxf"
+            doc = ezdxf.new("R2013")
+            polyline = doc.modelspace().add_polyline3d(
+                [(0, 0, 0), (3, 4, 1), (6, 4, 2)],
+                dxfattribs={"layer": "CUT"},
+            )
+            self.assertEqual(polyline.get_mode(), "AcDb3dPolyline")
+            doc.saveas(path)
+
+            report = measure_modelspace_paths(path)
+
+            self.assertEqual(report.measured_path_count, 0)
+            self.assertEqual(len(report.measurements), 1)
+            self.assertIn("3D POLYLINE is not supported", report.measurements[0].warning or "")
+
+
+    def test_closed_2d_polyline_includes_closing_segment(self) -> None:
+        import ezdxf
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "closed-2d-polyline.dxf"
+            doc = ezdxf.new("R2013")
+            doc.header["$INSUNITS"] = 4
+            polyline = doc.modelspace().add_polyline2d(
+                [(0, 0), (3, 0), (3, 4)],
+                close=True,
+                dxfattribs={"layer": "CUT"},
+            )
+            self.assertEqual(polyline.get_mode(), "AcDb2dPolyline")
+            doc.saveas(path)
+
+            report = measure_modelspace_paths(path)
+
+            self.assertEqual(report.measured_path_count, 1)
+            self.assertAlmostEqual(report.total_length_drawing_units, 12.0)
+            self.assertAlmostEqual(report.total_length_mm or 0.0, 12.0)
+            self.assertIsNone(report.measurements[0].warning)
+
+
+    def test_2d_polyline_bulge_arc_length_is_measured(self) -> None:
+        import ezdxf
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "2d-polyline-bulge.dxf"
+            doc = ezdxf.new("R2013")
+            doc.header["$INSUNITS"] = 4
+            polyline = doc.modelspace().add_polyline2d(
+                [(0, 0, 1.0), (2, 0, 0.0)],
+                format="xyb",
+                dxfattribs={"layer": "CUT"},
+            )
+            self.assertEqual(polyline.get_mode(), "AcDb2dPolyline")
+            doc.saveas(path)
+
+            report = measure_modelspace_paths(path)
+
+            self.assertEqual(report.measured_path_count, 1)
+            self.assertAlmostEqual(report.total_length_drawing_units, math.pi)
+            self.assertAlmostEqual(report.total_length_mm or 0.0, math.pi)
+            self.assertIsNone(report.measurements[0].warning)
+
+
+    def test_clockwise_2d_polyline_bulge_has_positive_arc_length(self) -> None:
+        import ezdxf
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "clockwise-2d-polyline-bulge.dxf"
+            doc = ezdxf.new("R2013")
+            doc.header["$INSUNITS"] = 4
+            doc.modelspace().add_polyline2d(
+                [(0, 0, -1.0), (2, 0, 0.0)],
+                format="xyb",
+                dxfattribs={"layer": "CUT"},
+            )
+            doc.saveas(path)
+
+            report = measure_modelspace_paths(path)
+
+            self.assertEqual(report.measured_path_count, 1)
+            self.assertAlmostEqual(report.total_length_drawing_units, math.pi)
+            self.assertIsNone(report.measurements[0].warning)
+
+
 if __name__ == "__main__":
     unittest.main()

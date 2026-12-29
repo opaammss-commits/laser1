@@ -89,7 +89,7 @@ def _entity_geometry(entity: Any) -> tuple[str | None, dict[str, Any] | None]:
             "extrusion": _point3(dxf.get("extrusion", (0, 0, 1))),
         }
 
-    if kind == "POLYLINE" and bool(entity.is_2d_polyline):
+    if kind == "POLYLINE" and entity.get_mode() == "AcDb2dPolyline":
         return "OCS", {
             "vertices_xy_bulge": tuple(
                 (
@@ -100,7 +100,7 @@ def _entity_geometry(entity: Any) -> tuple[str | None, dict[str, Any] | None]:
                 for vertex in entity.vertices
             ),
             "closed": bool(entity.is_closed),
-            "elevation": float(dxf.get("elevation", 0.0)),
+            "elevation": _point3(dxf.get("elevation", (0.0, 0.0, 0.0))),
             "extrusion": _point3(dxf.get("extrusion", (0, 0, 1))),
         }
 
