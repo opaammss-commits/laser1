@@ -60,6 +60,10 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands::get_bootstrap_info,
             commands::save_bootstrap_info,
+            commands::list_customers,
+            commands::create_customer,
+            commands::update_customer,
+            commands::archive_customer,
             commands::convert_rial_to_toman,
             commands::ping_sidecar,
             commands::get_sidecar_status,
