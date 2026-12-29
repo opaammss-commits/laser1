@@ -3,7 +3,7 @@ name = "lasercalc-desktop"
 version = "0.1.0"
 description = "LaserCalc offline-first Windows desktop laser production and costing software"
 edition = "2021"
-rust-version = "1.78"
+rust-version = "1.89"
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
@@ -17,7 +17,7 @@ serde_json = "1"
 rust_decimal = "1.36"
 uuid = { version = "1.10", features = ["v7", "serde"] }
 thiserror = "2"
-rusqlite = { version = "0.32", features = ["bundled"] }
+rusqlite = { version = "=0.41.0", features = ["bundled"] }
 
 # Windows-only Job Object binding (JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE)
 [target.'cfg(windows)'.dependencies]
