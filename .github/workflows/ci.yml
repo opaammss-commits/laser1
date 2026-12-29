@@ -42,6 +42,12 @@ jobs:
         with:
           python-version: "3.11"
       - uses: dtolnay/rust-toolchain@stable
+      - name: Check Rust formatting
+        working-directory: apps/desktop/src-tauri
+        run: cargo fmt --all -- --check
+      - name: Run Rust Clippy with warnings denied
+        working-directory: apps/desktop/src-tauri
+        run: cargo clippy --all-targets -- -D warnings
       - run: npm ci
       - run: npm run build
       - name: Install Python engine build dependencies from engine/pyproject.toml
