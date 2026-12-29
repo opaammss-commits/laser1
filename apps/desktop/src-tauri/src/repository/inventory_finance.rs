@@ -137,6 +137,19 @@ impl InventoryFinanceRepository for SqliteLocalRepository {
             let tx=c.transaction().map_err(storage)?;
             let exists:i64=tx.query_row("SELECT COUNT(*) FROM materials WHERE id=?1 AND is_active=1",params![i.material_id],|r|r.get(0)).map_err(storage)?;
             if exists!=1{return Err(RepoError::NotFound("Active material not found".into()));}
+            if let Some(order_item_id)=&i.order_item_id {
+                let linked:i64=tx.query_row(
+                    "SELECT COUNT(*) FROM order_items oi
+                     JOIN orders o ON o.id=oi.order_id
+                     LEFT JOIN products p ON p.id=oi.product_id
+                     WHERE oi.id=?1 AND o.archived_at IS NULL
+                       AND (p.material_id IS NULL OR p.material_id=?2)",
+                    params![order_item_id,i.material_id],|r|r.get(0)
+                ).map_err(storage)?;
+                if linked!=1 {
+                    return Err(RepoError::Validation("Inventory movement must reference an active order item using this material".into()));
+                }
+            }
             let current:i64=tx.query_row("SELECT COALESCE(SUM(quantity_delta_milli),0) FROM inventory_movements WHERE material_id=?1",params![i.material_id],|r|r.get(0)).map_err(storage)?;
             let next=current.checked_add(i.quantity_delta_milli).ok_or_else(||RepoError::Validation("Stock quantity overflow".into()))?;
             if next<0{return Err(RepoError::Validation("Insufficient stock: this movement would make stock negative".into()));}
