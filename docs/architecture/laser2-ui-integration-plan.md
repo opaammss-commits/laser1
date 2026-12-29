@@ -48,12 +48,12 @@
 - [x] Inspect both repository structures and key entry points.
 - [x] Create isolated integration branch stacked on the current DXF foundation PR.
 - [x] Record architecture and known gaps in this document.
-- [ ] Run baseline frontend checks and CI on the integration branch.
+- [x] Add CI trigger coverage for the stacked integration PR; Linux frontend/contracts/Python checks passed on the first run (Windows jobs still running).
 - [ ] Confirm package/dependency and CSS compatibility before porting.
 
 ### Gate 1 — UI port
-- [ ] Port laser2 layout, screen components, shared UI, types and styling.
-- [ ] Keep mock data isolated to development/demo fixtures only.
+- [x] Import all 22 laser2 source files under `src/laser2-ui/` as an isolated migration source; active app entry point remains unchanged.
+- [ ] Refactor imported mock state into demo-only fixtures and typed backend adapters before activating the new app shell.
 - [ ] Verify TypeScript and production build.
 - [ ] Verify responsive RTL layout and dark/light themes.
 - [ ] Do not represent mock-backed screens as production-ready.
