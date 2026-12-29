@@ -36,6 +36,13 @@ class JobRegistry:
         handle.cancel()
         return True
 
+    def cancel_all(self) -> None:
+        """Signal cancellation to every currently registered cooperative job."""
+        with self._lock:
+            handles = tuple(self._jobs.values())
+        for handle in handles:
+            handle.cancel()
+
     def finish(self, job_id: str) -> None:
         with self._lock:
             self._jobs.pop(job_id, None)

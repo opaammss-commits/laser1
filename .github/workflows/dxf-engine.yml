@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - feature/dxf-engine-planarity-guard
+      - feature/dxf-engine-completion
   workflow_dispatch:
 
 permissions:

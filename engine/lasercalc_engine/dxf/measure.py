@@ -539,16 +539,15 @@ def measure_modelspace_paths(
         raise ValueError("spline_tolerance must be a finite number greater than zero")
     if not isinstance(include_measurements, bool):
         raise ValueError("include_measurements must be a boolean")
+    override_unit = None
+    if unit_override_code is not None:
+        override_unit = resolve_insunits(unit_override_code)
+        if not override_unit.is_resolved:
+            raise ValueError("unit_override_code must identify a supported linear unit")
 
     path, _size, document = _load_document(file_path, max_file_bytes)
     source_unit = resolve_insunits(int(document.header.get("$INSUNITS", 0) or 0))
-    unit = (
-        resolve_insunits(unit_override_code)
-        if unit_override_code is not None
-        else source_unit
-    )
-    if unit_override_code is not None and not unit.is_resolved:
-        raise ValueError("unit_override_code must identify a supported linear unit")
+    unit = override_unit if override_unit is not None else source_unit
 
     source_type_counts: Counter[str] = Counter()
     for source_index, source_entity in enumerate(document.modelspace()):
@@ -618,6 +617,35 @@ def measure_modelspace_paths(
             if length is not None and unit.is_resolved
             else None
         )
+        if length is not None:
+            if not isfinite(length) or length < 0.0:
+                length = None
+                length_mm = None
+                warning = (
+                    f"Unable to measure {kind}: computed path length is "
+                    "non-finite or negative."
+                )
+            elif length_mm is not None and not isfinite(length_mm):
+                length = None
+                length_mm = None
+                warning = (
+                    f"Unable to measure {kind}: converted millimeter length "
+                    "is non-finite."
+                )
+            else:
+                next_total = total + length
+                next_layer_total = layer_totals[layer] + length
+                if not isfinite(next_total) or not isfinite(next_layer_total):
+                    length = None
+                    length_mm = None
+                    warning = (
+                        f"Unable to measure {kind}: accumulated path total "
+                        "would exceed the finite numeric range."
+                    )
+                else:
+                    total = next_total
+                    layer_totals[layer] = next_layer_total
+                    layer_counts[layer] += 1
         if include_measurements:
             measurements.append(
                 DxfPathMeasurement(
@@ -634,10 +662,7 @@ def measure_modelspace_paths(
                 )
             )
         if length is not None:
-            total += length
             measured_count += 1
-            layer_totals[layer] += length
-            layer_counts[layer] += 1
         if warning:
             warnings.add(warning)
 

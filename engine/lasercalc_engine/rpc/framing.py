@@ -18,6 +18,10 @@ class FrameError(ValueError):
     """Raised when an incoming frame violates length or JSON encoding rules."""
 
 
+def _reject_json_constant(value: str) -> None:
+    raise ValueError(f"Non-standard JSON numeric constant: {value}")
+
+
 def read_frame(stream: BinaryIO) -> dict[str, Any] | None:
     """Read a single length-prefixed JSON object frame. Returns None on clean EOF."""
     header = _read_exact(stream, HEADER_STRUCT.size)
@@ -30,8 +34,11 @@ def read_frame(stream: BinaryIO) -> dict[str, Any] | None:
     if payload is None:
         raise FrameError("Unexpected EOF while reading frame payload")
     try:
-        decoded = json.loads(payload.decode("utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        decoded = json.loads(
+            payload.decode("utf-8"),
+            parse_constant=_reject_json_constant,
+        )
+    except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
         raise FrameError(f"Invalid UTF-8 JSON payload: {exc}") from exc
     if not isinstance(decoded, dict):
         raise FrameError("JSON-RPC frame must be an object")
@@ -40,7 +47,15 @@ def read_frame(stream: BinaryIO) -> dict[str, Any] | None:
 
 def write_frame(stream: BinaryIO, obj: dict[str, Any], lock: threading.Lock | None = None) -> None:
     """Serialize and atomically write a length-prefixed UTF-8 JSON frame."""
-    encoded = json.dumps(obj, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    try:
+        encoded = json.dumps(
+            obj,
+            ensure_ascii=False,
+            allow_nan=False,
+            separators=(",", ":"),
+        ).encode("utf-8")
+    except (TypeError, ValueError) as exc:
+        raise FrameError(f"Outgoing frame is not strict JSON: {exc}") from exc
     if len(encoded) > MAX_FRAME_BYTES:
         raise FrameError(f"Outgoing frame exceeds max size: {len(encoded)}")
     frame = HEADER_STRUCT.pack(len(encoded)) + encoded

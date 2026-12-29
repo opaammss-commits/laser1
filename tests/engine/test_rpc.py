@@ -17,7 +17,25 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "engine"))
 
-from lasercalc_engine.rpc.framing import FrameError, read_frame, write_frame  # noqa: E402
+from lasercalc_engine.rpc.framing import MAX_FRAME_BYTES, FrameError, read_frame, write_frame  # noqa: E402
+from lasercalc_engine.rpc.jobs import JobRegistry  # noqa: E402
+
+
+
+class JobRegistryTests(unittest.TestCase):
+    def test_cancel_all_signals_every_active_job(self) -> None:
+        registry = JobRegistry()
+        first = registry.register("first")
+        second = registry.register("second")
+
+        registry.cancel_all()
+
+        self.assertTrue(first.is_cancelled())
+        self.assertTrue(second.is_cancelled())
+        self.assertTrue(registry.cancel("first"))
+        registry.finish("first")
+        self.assertFalse(registry.cancel("first"))
+
 
 
 class FramingUnitTests(unittest.TestCase):
@@ -35,6 +53,68 @@ class FramingUnitTests(unittest.TestCase):
         with self.assertRaises(FrameError):
             read_frame(io.BytesIO(b"\x00\x00\x00\x00"))
 
+    def test_non_standard_json_numbers_are_rejected_on_read(self) -> None:
+        for payload in (b'{"value":NaN}', b'{"value":Infinity}', b'{"value":-Infinity}'):
+            with self.subTest(payload=payload):
+                frame = len(payload).to_bytes(4, "big") + payload
+                with self.assertRaises(FrameError):
+                    read_frame(io.BytesIO(frame))
+
+    def test_non_finite_numbers_are_rejected_on_write(self) -> None:
+        for value in (float("nan"), float("inf"), float("-inf")):
+            with self.subTest(value=value):
+                with self.assertRaises(FrameError):
+                    write_frame(io.BytesIO(), {"value": value})
+
+    def test_invalid_json_frame_closes_server_without_parsing_following_bytes(self) -> None:
+        proc = SidecarSubprocessTests()._spawn()
+        try:
+            assert proc.stdin and proc.stdout
+            valid_ping = io.BytesIO()
+            write_frame(valid_ping, {"jsonrpc": "2.0", "id": 78, "method": "engine.ping", "params": {}})
+            malformed = b"{bad"
+            proc.stdin.write(len(malformed).to_bytes(4, "big") + malformed)
+            proc.stdin.write(valid_ping.getvalue())
+            proc.stdin.flush()
+            error = read_frame(proc.stdout)
+            self.assertIsNotNone(error)
+            assert error is not None
+            self.assertIsNone(error.get("id"))
+            self.assertEqual(error["error"]["code"], -32700)
+            self.assertEqual(proc.wait(timeout=5), 0)
+            self.assertIsNone(read_frame(proc.stdout))
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait(timeout=5)
+            for stream in (proc.stdin, proc.stdout, proc.stderr):
+                if stream is not None and not stream.closed:
+                    stream.close()
+
+    def test_oversized_frame_closes_server_without_parsing_following_bytes(self) -> None:
+        proc = SidecarSubprocessTests()._spawn()
+        try:
+            assert proc.stdin and proc.stdout
+            valid_ping = io.BytesIO()
+            write_frame(valid_ping, {"jsonrpc": "2.0", "id": 77, "method": "engine.ping", "params": {}})
+            proc.stdin.write((MAX_FRAME_BYTES + 1).to_bytes(4, "big"))
+            proc.stdin.write(valid_ping.getvalue())
+            proc.stdin.flush()
+            error = read_frame(proc.stdout)
+            self.assertIsNotNone(error)
+            assert error is not None
+            self.assertIsNone(error.get("id"))
+            self.assertEqual(error["error"]["code"], -32700)
+            self.assertEqual(proc.wait(timeout=5), 0)
+            self.assertIsNone(read_frame(proc.stdout))
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait(timeout=5)
+            for stream in (proc.stdin, proc.stdout, proc.stderr):
+                if stream is not None and not stream.closed:
+                    stream.close()
+
 
 class SidecarSubprocessTests(unittest.TestCase):
     def _spawn(self) -> subprocess.Popen[bytes]:
@@ -47,6 +127,122 @@ class SidecarSubprocessTests(unittest.TestCase):
             stderr=subprocess.PIPE,
             env=env,
         )
+
+    def test_rpc_rejects_falsey_non_object_params_and_boolean_job_limits(self) -> None:
+        proc = self._spawn()
+        try:
+            assert proc.stdin and proc.stdout
+            for request_id, invalid_params in enumerate(([], False, 0, ""), start=100):
+                write_frame(
+                    proc.stdin,
+                    {
+                        "jsonrpc": "2.0",
+                        "id": request_id,
+                        "method": "engine.ping",
+                        "params": invalid_params,
+                    },
+                )
+                response = read_frame(proc.stdout)
+                assert response is not None
+                self.assertEqual(response["id"], request_id)
+                self.assertEqual(response["error"]["code"], -32602)
+
+            invalid_jobs = (
+                {"steps": True},
+                {"step_delay_ms": False},
+            )
+            for request_id, params in enumerate(invalid_jobs, start=110):
+                write_frame(
+                    proc.stdin,
+                    {
+                        "jsonrpc": "2.0",
+                        "id": request_id,
+                        "method": "job.demo",
+                        "params": params,
+                    },
+                )
+                response = read_frame(proc.stdout)
+                assert response is not None
+                self.assertEqual(response["id"], request_id)
+                self.assertEqual(response["error"]["code"], -32602)
+
+            write_frame(
+                proc.stdin,
+                {"jsonrpc": "2.0", "id": 120, "method": "engine.shutdown", "params": {}},
+            )
+            shutdown = read_frame(proc.stdout)
+            assert shutdown is not None
+            self.assertTrue(shutdown["result"]["shutting_down"])
+            proc.stdin.close()
+            self.assertEqual(proc.wait(timeout=5), 0)
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait(timeout=5)
+            for stream in (proc.stdin, proc.stdout, proc.stderr):
+                if stream is not None and not stream.closed:
+                    stream.close()
+
+    def test_dxf_rpc_validation_errors_are_structured_and_server_remains_usable(self) -> None:
+        proc = self._spawn()
+        try:
+            assert proc.stdin and proc.stdout
+            invalid_requests = (
+                ("dxf.analyze", {"file_path": "/definitely/missing/lasercalc-test.dxf"}),
+                ("dxf.preview", {"file_path": "sample.dxf", "unit_override_code": True}),
+                ("dxf.analyze", {"file_path": "sample.dxf", "layer_mapping": {"0": False}}),
+                (
+                    "dxf.analyze",
+                    {
+                        "file_path": "sample.dxf",
+                        "layer_mapping": {},
+                        "vector_machine_profile": {
+                            "operation_speeds_mm_per_min": {"cut": True},
+                            "acceleration_mm_per_s2": 1000,
+                        },
+                    },
+                ),
+            )
+            for request_id, (method, params) in enumerate(invalid_requests, start=130):
+                write_frame(
+                    proc.stdin,
+                    {
+                        "jsonrpc": "2.0",
+                        "id": request_id,
+                        "method": method,
+                        "params": params,
+                    },
+                )
+                response = read_frame(proc.stdout)
+                assert response is not None
+                self.assertEqual(response["id"], request_id)
+                self.assertEqual(response["error"]["code"], -32602)
+
+            write_frame(
+                proc.stdin,
+                {"jsonrpc": "2.0", "id": 140, "method": "engine.ping", "params": {}},
+            )
+            ping = read_frame(proc.stdout)
+            assert ping is not None
+            self.assertEqual(ping["id"], 140)
+            self.assertIn("dxf.analyze", ping["result"]["capabilities"])
+
+            write_frame(
+                proc.stdin,
+                {"jsonrpc": "2.0", "id": 141, "method": "engine.shutdown", "params": {}},
+            )
+            shutdown = read_frame(proc.stdout)
+            assert shutdown is not None
+            self.assertTrue(shutdown["result"]["shutting_down"])
+            proc.stdin.close()
+            self.assertEqual(proc.wait(timeout=5), 0)
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait(timeout=5)
+            for stream in (proc.stdin, proc.stdout, proc.stderr):
+                if stream is not None and not stream.closed:
+                    stream.close()
 
     def test_ping_progress_cancel_and_clean_shutdown(self) -> None:
         proc = self._spawn()
