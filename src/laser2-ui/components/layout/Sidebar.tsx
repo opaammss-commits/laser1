@@ -133,7 +133,6 @@ export function Sidebar({
           return (
             <button
               key={item.id}
-              type="button"
               onClick={() => handleSelect(item.id)}
               data-testid={`nav-${item.id}-tab`}
               className={`w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors cursor-pointer whitespace-nowrap ${
