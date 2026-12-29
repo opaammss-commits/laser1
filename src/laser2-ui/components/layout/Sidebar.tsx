@@ -53,6 +53,7 @@ export function Sidebar({
       {/* Brand Header */}
       <div className="h-16 px-5 flex items-center justify-between border-b border-slate-200 dark:border-[#222834] shrink-0">
         <button
+          data-testid="nav-dxf-tab"
           type="button"
           onClick={() => handleSelect('dxf')}
           className="flex items-center gap-2.5 text-start cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 rounded-lg"
