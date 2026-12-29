@@ -419,6 +419,78 @@ class DxfPathMeasurementTests(unittest.TestCase):
             self.assertAlmostEqual(report.total_length_drawing_units, 20.0)
             self.assertEqual(len({item.instance_path for item in report.measurements}), 4)
 
+    def test_nonuniformly_scaled_rotated_block_spline_is_measured(self) -> None:
+        import ezdxf
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "transformed-spline.dxf"
+            doc = ezdxf.new("R2013")
+            doc.header["$INSUNITS"] = 4
+            block = doc.blocks.new("SPLINE_PART")
+            block.add_spline(
+                fit_points=[(0, 0), (1, 2), (3, 2), (4, 0)],
+                degree=3,
+            )
+            insert = doc.modelspace().add_blockref(
+                "SPLINE_PART",
+                (10, 20),
+                dxfattribs={
+                    "xscale": 2.0,
+                    "yscale": 0.5,
+                    "rotation": 25.0,
+                },
+            )
+            doc.saveas(path)
+
+            source_spline = block.query("SPLINE").first
+            matrix = insert.matrix44()
+            reference_points = [
+                matrix.transform(point)
+                for point in source_spline.flattening(distance=1e-5)
+            ]
+            expected = sum(
+                math.hypot(b.x - a.x, b.y - a.y)
+                for a, b in zip(reference_points, reference_points[1:])
+            )
+
+            report = measure_modelspace_paths(path, spline_tolerance=1e-4)
+            measurement = report.measurements[0]
+            self.assertEqual(measurement.entity_type, "SPLINE")
+            self.assertEqual(measurement.method, "adaptive_flattening")
+            self.assertIsNone(measurement.warning)
+            self.assertAlmostEqual(
+                measurement.length_drawing_units or 0.0,
+                expected,
+                delta=0.003,
+            )
+
+    def test_inserted_non_xy_ocs_arc_remains_excluded_from_2d_totals(self) -> None:
+        import ezdxf
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "inserted-vertical-arc.dxf"
+            doc = ezdxf.new("R2013")
+            block = doc.blocks.new("VERTICAL_ARC")
+            block.add_arc(
+                (0, 0),
+                5,
+                0,
+                90,
+                dxfattribs={"extrusion": (1, 0, 0)},
+            )
+            doc.modelspace().add_blockref(
+                "VERTICAL_ARC",
+                (10, 10),
+                dxfattribs={"rotation": 37.0},
+            )
+            doc.saveas(path)
+
+            report = measure_modelspace_paths(path)
+            self.assertEqual(report.expanded_entity_count, 1)
+            self.assertEqual(report.measured_path_count, 0)
+            self.assertIsNone(report.measurements[0].length_drawing_units)
+            self.assertIn("Non-XY ARC plane", report.measurements[0].warning or "")
+
     def test_nonplanar_line_is_not_measured_as_a_2d_path(self) -> None:
         import ezdxf
 
