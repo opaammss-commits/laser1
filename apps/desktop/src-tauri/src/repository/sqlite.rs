@@ -458,6 +458,69 @@ impl AppRepository for SqliteLocalRepository {
         Ok(created)
     }
 
+    fn create_material_with_opening_stock(
+        &self,
+        material: &NewMaterial,
+        opening_stock_milli: i64,
+        note: Option<&str>,
+    ) -> Result<Material, RepoError> {
+        validate_material(
+            &material.name,
+            &material.material_type,
+            material.thickness_microns,
+            &material.stock_unit,
+            material.reorder_level_milli,
+            material.default_unit_cost_rial,
+        )?;
+        if opening_stock_milli < 0 {
+            return Err(RepoError::Storage("Opening stock cannot be negative".to_string()));
+        }
+
+        let material_id = uuid::Uuid::now_v7().to_string();
+        let mut guard = self.conn.lock()
+            .map_err(|_| RepoError::Storage("Repository lock poisoned".to_string()))?;
+        let conn = guard.as_mut().ok_or(RepoError::Closed)?;
+        let tx = conn.transaction().map_err(|e| map_sqlite_error(&self.db_path, e))?;
+
+        tx.execute(
+            "INSERT INTO materials (id, name, material_type, thickness_microns, stock_unit,
+                reorder_level_milli, default_unit_cost_rial, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7,
+                strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
+                strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
+            params![
+                material_id,
+                material.name.trim(),
+                material.material_type.trim(),
+                material.thickness_microns,
+                material.stock_unit,
+                material.reorder_level_milli,
+                material.default_unit_cost_rial
+            ],
+        ).map_err(|e| map_sqlite_error(&self.db_path, e))?;
+
+        if opening_stock_milli > 0 {
+            tx.execute(
+                "INSERT INTO inventory_movements (id, material_id, quantity_delta_milli, unit_cost_rial,
+                    movement_type, reference_type, reference_id, note, occurred_at)
+                 VALUES (?1, ?2, ?3, ?4, 'purchase', 'opening_stock', NULL, ?5,
+                    strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
+                params![
+                    uuid::Uuid::now_v7().to_string(),
+                    material_id,
+                    opening_stock_milli,
+                    material.default_unit_cost_rial,
+                    clean_optional(note),
+                ],
+            ).map_err(|e| map_sqlite_error(&self.db_path, e))?;
+        }
+
+        let created = query_material(&tx, &material_id)
+            .map_err(|e| map_sqlite_error(&self.db_path, e))?;
+        tx.commit().map_err(|e| map_sqlite_error(&self.db_path, e))?;
+        Ok(created)
+    }
+
     fn update_material(&self, material: &MaterialUpdate) -> Result<Material, RepoError> {
         validate_material(&material.name, &material.material_type, material.thickness_microns,
             &material.stock_unit, material.reorder_level_milli, material.default_unit_cost_rial)?;
