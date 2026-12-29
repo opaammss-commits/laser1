@@ -435,7 +435,15 @@ def measure_modelspace_paths(
         raise ValueError(
             f"max_block_depth cannot exceed the safety limit ({MAX_BLOCK_DEPTH_LIMIT})"
         )
-    if not isfinite(float(spline_tolerance)) or spline_tolerance <= 0.0:
+    if isinstance(spline_tolerance, bool) or not isinstance(spline_tolerance, (int, float)):
+        raise ValueError("spline_tolerance must be a finite number greater than zero")
+    try:
+        spline_tolerance = float(spline_tolerance)
+    except (OverflowError, TypeError, ValueError) as exc:
+        raise ValueError(
+            "spline_tolerance must be a finite number greater than zero"
+        ) from exc
+    if not isfinite(spline_tolerance) or spline_tolerance <= 0.0:
         raise ValueError("spline_tolerance must be a finite number greater than zero")
     if not isinstance(include_measurements, bool):
         raise ValueError("include_measurements must be a boolean")
