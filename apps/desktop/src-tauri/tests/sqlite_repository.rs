@@ -99,6 +99,67 @@ fn initializes_new_database_under_db_directory_and_persists_defaults() {
 }
 
 #[test]
+fn v1_database_migrates_without_reseeding_legacy_bootstrap_config() {
+    let root = TempDataRoot::new("v1-to-current-migration");
+    let initial = SqliteLocalRepository::open_in_data_root(root.path())
+        .expect("initialize database");
+    let db_path = initial.db_path().to_path_buf();
+    initial.close().expect("close initial repository");
+
+    // Rewind only the business schema to v1 while preserving a real legacy bootstrap row.
+    // This simulates an existing installation upgrading from the pre-business schema.
+    let raw = Connection::open(&db_path).expect("open database for legacy setup");
+    raw.execute_batch(
+        "DROP TABLE order_item_materials;
+         DROP TABLE payments;
+         DROP TABLE inventory_movements;
+         DROP TABLE order_items;
+         DROP TABLE orders;
+         DROP TABLE materials;
+         DROP TABLE customers;
+         DELETE FROM schema_migrations WHERE version > 1;
+         UPDATE bootstrap_config
+            SET data_root_path = 'legacy-data-root',
+                preferred_theme = 'light'
+          WHERE id = 1;
+         PRAGMA user_version = 1;"
+    ).expect("rewind business tables to v1");
+    raw.close().expect("close legacy setup connection");
+
+    let upgraded = SqliteLocalRepository::open_in_data_root(root.path())
+        .expect("upgrade legacy v1 database");
+    let config = upgraded.load_bootstrap_config().expect("load preserved config");
+    assert_eq!(config.data_root_path, "legacy-data-root");
+    assert_eq!(config.preferred_theme, "light");
+
+    let check = Connection::open(upgraded.db_path()).expect("open upgraded database");
+    let user_version: i64 = check
+        .query_row("PRAGMA user_version", [], |row| row.get(0))
+        .expect("read upgraded user_version");
+    assert_eq!(user_version, CURRENT_SCHEMA_VERSION);
+
+    let applied_migrations: i64 = check
+        .query_row("SELECT COUNT(*) FROM schema_migrations WHERE version BETWEEN 1 AND 4", [], |row| row.get(0))
+        .expect("count applied migrations");
+    assert_eq!(applied_migrations, 4);
+
+    let business_tables: i64 = check
+        .query_row(
+            "SELECT COUNT(*) FROM sqlite_master
+             WHERE type = 'table'
+               AND name IN ('customers', 'materials', 'orders', 'order_items',
+                            'inventory_movements', 'payments', 'order_item_materials')",
+            [],
+            |row| row.get(0),
+        )
+        .expect("count migrated business tables");
+    assert_eq!(business_tables, 7);
+
+    check.close().expect("close migration assertions");
+    upgraded.close().expect("close upgraded repository");
+}
+
+#[test]
 fn saves_modified_config_and_survives_close_and_reopen() {
     let root = TempDataRoot::new("persist");
 
