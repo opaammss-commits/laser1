@@ -37,6 +37,8 @@ fn material()->MaterialInput{MaterialInput{name:"MDF 3mm".into(),material_type:"
  let mut m=material();m.unit_cost_rial=Some(-1);assert!(matches!(repo.create_material(m),Err(RepoError::Validation(_))));
  let bad=FinancialTransactionInput{kind:"salary".into(),amount_rial:1,entry_currency:"IRT".into(),category:"x".into(),description:None,order_id:None,occurred_at:None};
  assert!(matches!(repo.record_financial_transaction(bad),Err(RepoError::Validation(_))));
+ let bad_date=FinancialTransactionInput{kind:"income".into(),amount_rial:1,entry_currency:"IRT".into(),category:"x".into(),description:None,order_id:None,occurred_at:Some("2026-02-30T12:00:00Z".into())};
+ assert!(matches!(repo.record_financial_transaction(bad_date),Err(RepoError::Validation(_))));
  repo.close().unwrap();
 }
 
