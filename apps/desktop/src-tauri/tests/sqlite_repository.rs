@@ -1156,3 +1156,51 @@ fn paid_order_cancellation_is_blocked_and_cash_outflows_stay_unlinked() {
     assert_eq!(reopened.list_cash_outflows().unwrap().len(), 1);
     reopened.close().expect("close reopened repository");
 }
+
+#[test]
+fn material_stock_unit_cannot_change_after_order_material_snapshot() {
+    let root = TempDataRoot::new("material-unit-order-snapshot");
+    let repo = SqliteLocalRepository::open_in_data_root(root.path()).expect("open repository");
+    let material = repo.create_material(&NewMaterial {
+        name: "MDF 3mm".to_string(),
+        material_type: "mdf".to_string(),
+        thickness_microns: Some(3000),
+        stock_unit: "sheet".to_string(),
+        reorder_level_milli: 0,
+        default_unit_cost_rial: 800_000,
+    }).expect("create material");
+
+    let order = repo.create_order(&NewOrder {
+        customer_id: None,
+        items: vec![NewOrderItem {
+            description: "Test product".to_string(),
+            quantity_milli: 1000,
+            unit_price_rial: 1_000_000,
+            materials: vec![NewOrderItemMaterial {
+                material_id: material.id.clone(),
+                quantity_milli: 500,
+            }],
+        }],
+        discount_rial: 0,
+        tax_rial: 0,
+        notes: None,
+    }).expect("create order with material snapshot");
+    assert_eq!(order.items[0].materials[0].stock_unit, "sheet");
+
+    assert!(
+        repo.update_material(&MaterialUpdate {
+            id: material.id.clone(),
+            name: "MDF 3mm".to_string(),
+            material_type: "mdf".to_string(),
+            thickness_microns: Some(3000),
+            stock_unit: "meter".to_string(),
+            reorder_level_milli: 0,
+            default_unit_cost_rial: 800_000,
+        }).is_err(),
+        "stock unit must remain stable after an order captures its material unit"
+    );
+
+    let unchanged = repo.list_materials(None).expect("list materials");
+    assert_eq!(unchanged[0].stock_unit, "sheet");
+    repo.close().expect("close repository");
+}
