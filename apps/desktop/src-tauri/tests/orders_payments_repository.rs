@@ -104,3 +104,15 @@ fn draft_and_cancelled_unpaid_orders_can_be_archived() {
  }
  repo.close().unwrap();
 }
+
+
+#[test]
+fn draft_order_with_linked_cost_cannot_be_archived_out_of_cost_reports() {
+ let root=Root::new();let repo=SqliteLocalRepository::open_in_data_root(&root.0).unwrap();
+ let order=repo.create_order(OrderInput{order_number:"ARCHIVE-LINKED-COST".into(),customer_id:None,status:"draft".into(),notes:None,
+  items:vec![OrderItemInput{product_id:None,description:"Draft job".into(),quantity_milli:1000,unit_price_rial:1000,material_cost_rial:None,cutting_length_mm:None,engraving_time_ms:None,cutting_rate_rial_per_meter:None,engraving_rate_rial_per_minute:None,additional_cost_rial:0}]}).unwrap();
+ repo.create_order_cost(lasercalc_desktop::repository::OrderCostInput{order_id:order.id.clone(),order_item_id:Some(order.items[0].id.clone()),material_id:None,cost_type:"labor".into(),description:"Recorded labor".into(),amount_rial:500}).unwrap();
+ assert!(matches!(repo.archive_order(&order.id),Err(RepoError::Validation(_))));
+ assert!(repo.get_order(&order.id).unwrap().unwrap().archived_at.is_none());
+ repo.close().unwrap();
+}
