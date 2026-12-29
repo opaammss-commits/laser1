@@ -2,7 +2,7 @@
 
 use crate::config::BootstrapConfig;
 use crate::money::{MoneyAmount, WholeTomanRoundingResult};
-use crate::repository::{AppRepository, PersistentProfile, Customer, CustomerUpdate, Material, MaterialUpdate, NewCustomer, NewInventoryMovement, NewMaterial, NewOrder, UpdateOrder, NewPayment, NewRefund, NewCashOutflow, Order, Payment, FinancialSummary, Product, NewProduct, ProductUpdate};
+use crate::repository::{AppRepository, PersistentProfile, Customer, CustomerUpdate, Material, MaterialUpdate, NewCustomer, NewInventoryMovement, NewMaterial, NewOrder, UpdateOrder, NewPayment, NewRefund, NewCashOutflow, NewCashInflow, NewOrderCost, OrderCost, Order, Payment, FinancialSummary, Product, NewProduct, ProductUpdate};
 use crate::sidecar::{SidecarPingResult, SidecarStatus, SidecarSupervisor};
 use serde_json::Value;
 use std::sync::Arc;
@@ -437,5 +437,49 @@ pub async fn get_financial_summary(
     let repo = Arc::clone(repo.inner());
     tauri::async_runtime::spawn_blocking(move || repo.get_financial_summary())
         .await.map_err(|e| format!("Load financial summary task failed: {e}"))?
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn record_cash_inflow(
+    repo: State<'_, Arc<dyn AppRepository>>,
+    inflow: NewCashInflow,
+) -> Result<Payment, String> {
+    let repo = Arc::clone(repo.inner());
+    tauri::async_runtime::spawn_blocking(move || repo.record_cash_inflow(&inflow))
+        .await.map_err(|e| format!("Record cash inflow task failed: {e}"))?
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn list_cash_inflows(
+    repo: State<'_, Arc<dyn AppRepository>>,
+) -> Result<Vec<Payment>, String> {
+    let repo = Arc::clone(repo.inner());
+    tauri::async_runtime::spawn_blocking(move || repo.list_cash_inflows())
+        .await.map_err(|e| format!("List cash inflows task failed: {e}"))?
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn replace_order_costs(
+    repo: State<'_, Arc<dyn AppRepository>>,
+    order_id: String,
+    costs: Vec<NewOrderCost>,
+) -> Result<Vec<OrderCost>, String> {
+    let repo = Arc::clone(repo.inner());
+    tauri::async_runtime::spawn_blocking(move || repo.replace_order_costs(&order_id, &costs))
+        .await.map_err(|e| format!("Save order costs task failed: {e}"))?
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn list_order_costs(
+    repo: State<'_, Arc<dyn AppRepository>>,
+    order_id: String,
+) -> Result<Vec<OrderCost>, String> {
+    let repo = Arc::clone(repo.inner());
+    tauri::async_runtime::spawn_blocking(move || repo.list_order_costs(&order_id))
+        .await.map_err(|e| format!("List order costs task failed: {e}"))?
         .map_err(|e| e.to_string())
 }
