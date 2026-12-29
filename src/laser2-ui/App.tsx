@@ -404,15 +404,6 @@ export default function App() {
     notify('تراکنش حذف شد.', 'info');
   };
 
-  const handleCreateOrderFromDxf = (payload: {
-    description: string;
-    totalAmount: number;
-    laserServiceCost: number;
-  }) => {
-    setOrderPrefill(payload);
-    setActiveSection('orders');
-  };
-
   return (
     <div className="min-h-screen flex bg-[#f4f5f7] dark:bg-[#0d1014] text-slate-900 dark:text-[#edf0f5]">
       <Sidebar
@@ -451,15 +442,7 @@ export default function App() {
             />
           )}
 
-          {activeSection === 'dxf' && (
-            <DxfCalculatorView
-              machines={machines}
-              materials={materials}
-              onRecordConsumption={handleRecordConsumption}
-              onCreateOrderFromCalc={handleCreateOrderFromDxf}
-              onNotify={notify}
-            />
-          )}
+          {activeSection === 'dxf' && <DxfCalculatorView />}
 
           {activeSection === 'orders' && (
             <OrdersView
