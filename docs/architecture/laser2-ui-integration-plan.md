@@ -61,7 +61,7 @@
 ### Gate 2 — DXF workflow integration
 - [x] Real DXF analysis and vector/raster time-estimation engine exists in PR #3.
 - [x] Persistent machine/material profiles and profile-to-estimator mapping exist in PR #3.
-- [ ] Replace laser2's sample-file fallback with the existing Tauri file-picker and analysis commands.
+- [x] Replace laser2's sample-file fallback with laser1's existing backend-connected DXF analysis screen; remove fabricated sample geometry and mock DXF calculations from the imported screen.
 - [ ] Render actual geometry/measurements from the target engine in the read-only viewer.
 - [ ] Connect user-entered price-per-meter to the real analyzed path length.
 - [ ] Verify units, layer mapping, unsupported entities and real workshop DXF fixtures.
@@ -95,3 +95,10 @@
 ## Important implementation rule
 
 A screen is not complete merely because it renders or its buttons update React state. It is complete only when its data is loaded from the persistent repository, mutations survive application restart, validation is enforced by the backend, and automated tests cover the behavior.
+
+
+### Latest implementation note — DXF screen adapter
+
+- The imported laser2 DXF screen now delegates to `src/components/DxfAnalysisView.tsx`, which uses the existing Tauri commands, persistent machine/material profiles, real DXF analysis and vector-time estimation.
+- The sample DXF picker, fabricated geometry fallback, and client-only path/time/price calculations were removed from this screen.
+- The old laser2 inventory/order callbacks are not wired into this adapter; those modules remain mock-backed and must not be treated as production workflows.
