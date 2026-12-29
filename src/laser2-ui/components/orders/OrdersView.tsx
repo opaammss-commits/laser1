@@ -2,11 +2,9 @@ import { useMemo, useState } from 'react';
 import {
   ArrowDownUp,
   ClipboardList,
-  Globe,
   Pencil,
   Plus,
   Search,
-  Trash2,
   Wallet,
 } from 'lucide-react';
 import type { Customer, Order, OrderStatus } from '../../types/lasercalc';
@@ -19,7 +17,6 @@ import {
   getTodayIso,
   toPersianDigits,
 } from '../../utils/formatters';
-import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { EmptyState } from '../ui/EmptyState';
 import { Modal } from '../ui/Modal';
 
@@ -34,7 +31,7 @@ interface OrdersViewProps {
   onSaveOrder: (order: Omit<Order, 'id' | 'orderNumber'> & { id?: string }) => void;
   onUpdateStatus: (orderId: string, status: OrderStatus) => void;
   onRecordPayment: (orderId: string, amount: number, note: string) => void;
-  onDeleteOrder: (orderId: string) => void;
+  onRecordRefund: (orderId: string, amount: number, note: string) => Promise<void>;
   prefillOrder?: {
     description: string;
     totalAmount: number;
@@ -63,7 +60,7 @@ export function OrdersView({
   onSaveOrder,
   onUpdateStatus,
   onRecordPayment,
-  onDeleteOrder,
+  onRecordRefund,
   prefillOrder,
   onClearPrefill,
 }: OrdersViewProps) {
@@ -74,8 +71,11 @@ export function OrdersView({
 
   const [formOpen, setFormOpen] = useState(Boolean(prefillOrder));
   const [editingOrder, setEditingOrder] = useState<Order | null>(null);
-  const [denavandModalOpen, setDenavandModalOpen] = useState(false);
-  const [deleteTarget, setDeleteTarget] = useState<Order | null>(null);
+  const [refundTarget, setRefundTarget] = useState<Order | null>(null);
+  const [refundAmount, setRefundAmount] = useState(0);
+  const [refundNote, setRefundNote] = useState('بازپرداخت سفارش');
+  const [refundError, setRefundError] = useState('');
+  const [refundBusy, setRefundBusy] = useState(false);
   const [paymentTarget, setPaymentTarget] = useState<Order | null>(null);
   const [paymentAmount, setPaymentAmount] = useState<number>(0);
   const [paymentNote, setPaymentNote] = useState<string>('');
@@ -159,6 +159,32 @@ export function OrdersView({
     closeForm();
   };
 
+  const handleOpenRefund = (order: Order) => {
+    setRefundTarget(order);
+    setRefundAmount(order.paidAmount);
+    setRefundNote('بازپرداخت سفارش');
+    setRefundError('');
+  };
+
+  const handleConfirmRefund = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!refundTarget || refundBusy || refundAmount <= 0) return;
+    if (refundAmount > refundTarget.paidAmount) {
+      setRefundError('مبلغ بازپرداخت نمی‌تواند از مبلغ پرداخت خالص بیشتر باشد.');
+      return;
+    }
+    setRefundBusy(true);
+    setRefundError('');
+    try {
+      await onRecordRefund(refundTarget.id, refundAmount, refundNote || 'بازپرداخت سفارش');
+      setRefundTarget(null);
+    } catch (cause) {
+      setRefundError(cause instanceof Error ? cause.message : 'ثبت بازپرداخت ناموفق بود.');
+    } finally {
+      setRefundBusy(false);
+    }
+  };
+
   const handleOpenPayment = (order: Order) => {
     const remaining = getOrderRemaining(order.totalAmount, order.paidAmount);
     setPaymentTarget(order);
@@ -208,14 +234,6 @@ export function OrdersView({
             <span>ثبت سفارش جدید</span>
           </button>
 
-          <button
-            type="button"
-            onClick={() => setDenavandModalOpen(true)}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium border border-slate-300 dark:border-[#323c4e] bg-white dark:bg-[#141820] text-slate-800 dark:text-[#e2e7f0] hover:bg-slate-50 dark:hover:bg-[#1c2330] transition-colors cursor-pointer whitespace-nowrap shrink-0"
-          >
-            <Globe className="w-4 h-4 text-sky-600 dark:text-sky-400" />
-            <span>دریافت سفارش‌های سایت DENAVAND</span>
-          </button>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
@@ -396,6 +414,17 @@ export function OrdersView({
                               <Wallet className="w-4 h-4" />
                             </button>
                           )}
+                          {order.paidAmount > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => handleOpenRefund(order)}
+                              className="p-1.5 rounded-md text-slate-500 hover:text-rose-600 hover:bg-rose-500/10 dark:text-[#8b96aa] dark:hover:text-rose-400 transition-colors cursor-pointer"
+                              title="ثبت بازپرداخت"
+                              aria-label="ثبت بازپرداخت"
+                            >
+                              <ArrowDownUp className="w-4 h-4" />
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={() => openEditForm(order)}
@@ -411,15 +440,6 @@ export function OrdersView({
                               : 'ویرایش سفارش (غیرفعال)'}
                           >
                             <Pencil className="w-4 h-4" />
-                          </button>
-                          <button
-                            type="button"
-                            disabled
-                            className="p-1.5 rounded-md text-slate-300 dark:text-[#566174] cursor-not-allowed"
-                            title="حذف تا زمان اضافه‌شدن API امن غیرفعال است"
-                            aria-label="حذف سفارش (به‌زودی)"
-                          >
-                            <Trash2 className="w-4 h-4" />
                           </button>
                         </div>
                       </td>
@@ -654,34 +674,6 @@ export function OrdersView({
         </form>
       </Modal>
 
-      {/* DENAVAND Integration Placeholder Modal */}
-      <Modal
-        open={denavandModalOpen}
-        onClose={() => setDenavandModalOpen(false)}
-        title="دریافت سفارش‌های سایت DENAVAND"
-        maxWidthClass="max-w-md"
-      >
-        <div className="space-y-4">
-          <div className="flex items-start gap-3">
-            <div className="p-2.5 rounded-lg bg-sky-500/10 text-sky-600 dark:text-sky-400 shrink-0">
-              <Globe className="w-5 h-5" />
-            </div>
-            <p className="text-sm leading-6 text-slate-600 dark:text-[#b4bece]">
-              این دکمه برای اتصال مستقیم به فروشگاه اینترنتی <strong dir="ltr">DENAVAND</strong> در نسخه بعدی آماده شده است. در حال حاضر فقط پیش‌نمایش رابط کاربری فعال است و ارتباطی با سرور سایت برقرار نمی‌شود.
-            </p>
-          </div>
-          <div className="flex justify-end pt-3 border-t border-slate-200 dark:border-[#252c38]">
-            <button
-              type="button"
-              onClick={() => setDenavandModalOpen(false)}
-              className="px-4 py-2 rounded-lg text-sm font-medium bg-slate-900 dark:bg-[#242c3b] text-white hover:bg-slate-800 dark:hover:bg-[#2e384b] cursor-pointer"
-            >
-              متوجه شدم
-            </button>
-          </div>
-        </div>
-      </Modal>
-
       {/* Record Payment Modal */}
       <Modal
         open={Boolean(paymentTarget)}
@@ -739,20 +731,43 @@ export function OrdersView({
         </form>
       </Modal>
 
-      {/* Delete Confirmation */}
-      <ConfirmDialog
-        open={Boolean(deleteTarget)}
-        onClose={() => setDeleteTarget(null)}
-        onConfirm={() => {
-          if (deleteTarget) onDeleteOrder(deleteTarget.id);
-        }}
-        title="حذف سفارش"
-        message={
-          deleteTarget
-            ? `آیا از حذف سفارش «${deleteTarget.description}» اطمینان دارید؟ این عملیات قابل بازگشت نیست.`
-            : ''
-        }
-      />
+      <Modal
+        open={Boolean(refundTarget)}
+        onClose={() => !refundBusy && setRefundTarget(null)}
+        title="ثبت بازپرداخت سفارش"
+        description={refundTarget ? `${refundTarget.orderNumber} — مبلغ قابل بازپرداخت: ${formatToman(refundTarget.paidAmount)}` : undefined}
+        maxWidthClass="max-w-md"
+      >
+        <form onSubmit={handleConfirmRefund} className="space-y-4">
+          {refundError && <p role="alert" className="text-sm text-rose-500">{refundError}</p>}
+          <label className="block text-xs font-medium text-slate-700 dark:text-[#c5cede]">
+            مبلغ بازپرداخت (تومان)
+            <input
+              type="number"
+              min={1000}
+              max={refundTarget?.paidAmount ?? 0}
+              value={refundAmount}
+              onChange={(event) => setRefundAmount(Number(event.target.value) || 0)}
+              data-testid="order-refund-amount"
+              dir="ltr"
+              className="mt-1 h-10 w-full rounded-lg border border-slate-200 dark:border-[#2b3342] bg-slate-50 dark:bg-[#0f131a] px-3 text-sm font-mono tabular-nums text-slate-900 dark:text-[#edf0f5]"
+            />
+          </label>
+          <label className="block text-xs font-medium text-slate-700 dark:text-[#c5cede]">
+            توضیح بازپرداخت
+            <input
+              value={refundNote}
+              onChange={(event) => setRefundNote(event.target.value)}
+              className="mt-1 h-10 w-full rounded-lg border border-slate-200 dark:border-[#2b3342] bg-slate-50 dark:bg-[#0f131a] px-3 text-sm text-slate-900 dark:text-[#edf0f5]"
+            />
+          </label>
+          <div className="flex justify-end gap-2 border-t border-slate-200 pt-3 dark:border-[#252c38]">
+            <button type="button" disabled={refundBusy} onClick={() => setRefundTarget(null)} className="rounded-lg border border-slate-200 px-4 py-2 text-sm dark:border-[#2d3646]">انصراف</button>
+            <button type="submit" disabled={refundBusy || refundAmount <= 0} className="rounded-lg bg-rose-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50">{refundBusy ? 'در حال ثبت…' : 'ثبت بازپرداخت'}</button>
+          </div>
+        </form>
+      </Modal>
+
     </div>
   );
 }
