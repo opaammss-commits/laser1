@@ -15,7 +15,7 @@ All commands are registered in the existing Tauri invoke handler. They return ty
 - `create_customer(input)`, `get_customer(id)`, `list_customers(include_archived)`, `update_customer(id,input)`, `archive_customer(id)`
 - `create_product(input)`, `get_product(id)`, `list_products(include_archived)`, `update_product(id,input)`, `archive_product(id)`
 
-Archiving preserves historical order references. Physical deletion is intentionally not exposed for referenced records.
+Archiving preserves historical order references. Customers with a non-zero outstanding balance or credit cannot be archived. Only draft, quoted, or cancelled orders without payment history can be archived; active sales must remain visible in customer balances and financial reports. Physical deletion is intentionally not exposed for referenced records.
 
 ## Orders and payments
 
