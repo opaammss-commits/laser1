@@ -62,6 +62,7 @@ class SidecarSubprocessTests(unittest.TestCase):
             self.assertFalse(ping["result"]["financial_math_enabled"])
             self.assertEqual(ping["result"]["protocol_version"], "1.0")
             self.assertIn("dxf.analyze", ping["result"]["capabilities"])
+            self.assertIn("dxf.preview", ping["result"]["capabilities"])
             self.assertIn("raster.estimate", ping["result"]["capabilities"])
 
             # 2. DXF analysis returns a compact summary without per-entity payloads.
@@ -91,6 +92,27 @@ class SidecarSubprocessTests(unittest.TestCase):
                 self.assertEqual(dxf_response["result"]["measured_path_count"], 1)
                 self.assertAlmostEqual(dxf_response["result"]["total_length_mm"], 5.0)
                 self.assertNotIn("measurements", dxf_response["result"])
+
+
+                # The dedicated preview RPC returns bounded flattened geometry, not raw DXF data.
+                write_frame(
+                    proc.stdin,
+                    {
+                        "jsonrpc": "2.0",
+                        "id": 12,
+                        "method": "dxf.preview",
+                        "params": {"file_path": str(dxf_path)},
+                    },
+                )
+                preview_response = read_frame(proc.stdout)
+                assert preview_response is not None
+                self.assertEqual(preview_response["id"], 12)
+                preview = preview_response["result"]
+                self.assertEqual(preview["preview_version"], "dxf-preview-v1")
+                self.assertEqual(preview["coordinate_space"], "WCS_XY")
+                self.assertEqual(preview["path_count"], 1)
+                self.assertEqual(preview["point_count"], 2)
+                self.assertEqual(preview["paths"][0]["points"], [[0.0, 0.0], [3.0, 4.0]])
 
                 write_frame(
                     proc.stdin,
