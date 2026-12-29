@@ -5,6 +5,7 @@ export type NavSection =
   | 'machines'
   | 'customers'
   | 'inventory'
+  | 'profiles'
   | 'finance';
 
 export type OrderStatus =
