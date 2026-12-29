@@ -2,7 +2,7 @@
 
 use crate::config::BootstrapConfig;
 use crate::money::{MoneyAmount, WholeTomanRoundingResult};
-use crate::repository::AppRepository;
+use crate::repository::{AppRepository, Customer, CustomerUpdate, NewCustomer};
 use crate::sidecar::{SidecarPingResult, SidecarStatus, SidecarSupervisor};
 use std::sync::Arc;
 use tauri::State;
@@ -31,6 +31,54 @@ pub async fn save_bootstrap_info(
     .await
     .map_err(|e| format!("Save bootstrap config task failed: {e}"))?
     .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn list_customers(
+    repo: State<'_, Arc<dyn AppRepository>>,
+    search: Option<String>,
+) -> Result<Vec<Customer>, String> {
+    let repo = Arc::clone(repo.inner());
+    tauri::async_runtime::spawn_blocking(move || repo.list_customers(search.as_deref()))
+        .await
+        .map_err(|e| format!("List customers task failed: {e}"))?
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn create_customer(
+    repo: State<'_, Arc<dyn AppRepository>>,
+    customer: NewCustomer,
+) -> Result<Customer, String> {
+    let repo = Arc::clone(repo.inner());
+    tauri::async_runtime::spawn_blocking(move || repo.create_customer(&customer))
+        .await
+        .map_err(|e| format!("Create customer task failed: {e}"))?
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn update_customer(
+    repo: State<'_, Arc<dyn AppRepository>>,
+    customer: CustomerUpdate,
+) -> Result<Customer, String> {
+    let repo = Arc::clone(repo.inner());
+    tauri::async_runtime::spawn_blocking(move || repo.update_customer(&customer))
+        .await
+        .map_err(|e| format!("Update customer task failed: {e}"))?
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn archive_customer(
+    repo: State<'_, Arc<dyn AppRepository>>,
+    id: String,
+) -> Result<(), String> {
+    let repo = Arc::clone(repo.inner());
+    tauri::async_runtime::spawn_blocking(move || repo.archive_customer(&id))
+        .await
+        .map_err(|e| format!("Archive customer task failed: {e}"))?
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
