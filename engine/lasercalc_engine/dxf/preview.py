@@ -28,6 +28,9 @@ DEFAULT_PREVIEW_TOLERANCE = 0.5
 MAX_PREVIEW_PATHS = 10_000
 MAX_PREVIEW_POINTS = 50_000
 MAX_PREVIEW_TOLERANCE = 10.0
+# Coordinates beyond this magnitude are not useful for a laser-bed preview and
+# can overflow SVG viewBox arithmetic even when the source floats are finite.
+MAX_PREVIEW_COORDINATE = 1_000_000_000_000.0
 
 
 def build_dxf_preview(
@@ -84,6 +87,10 @@ def build_dxf_preview(
                 x, y, z = float(vertex.x), float(vertex.y), float(vertex.z)
                 if not all(isfinite(value) for value in (x, y, z)):
                     raise ValueError("non-finite coordinate")
+                if abs(x) > MAX_PREVIEW_COORDINATE or abs(y) > MAX_PREVIEW_COORDINATE:
+                    raise ValueError(
+                        f"coordinate exceeds the preview safety limit ({MAX_PREVIEW_COORDINATE:g})"
+                    )
                 if plane_z is None:
                     plane_z = z
                 elif abs(z - plane_z) > max(1e-8, tolerance * 1e-6):
