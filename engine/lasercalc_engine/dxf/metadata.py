@@ -8,6 +8,9 @@ from typing import Any
 
 DEFAULT_MAX_FILE_BYTES = 100 * 1024 * 1024
 MAX_FILE_BYTES_LIMIT = 100 * 1024 * 1024
+DEFAULT_MAX_MODELSPACE_ENTITIES = 250_000
+MAX_MODELSPACE_ENTITIES_LIMIT = 1_000_000
+MAX_LAYER_COUNT_LIMIT = 10_000
 
 # AutoCAD INSUNITS values mapped to millimeters per drawing unit.
 _UNIT_FACTORS_TO_MM: dict[int, tuple[str, float]] = {
@@ -159,20 +162,43 @@ def inspect_dxf(
     file_path: str | Path,
     *,
     max_file_bytes: int = DEFAULT_MAX_FILE_BYTES,
+    max_entities: int = DEFAULT_MAX_MODELSPACE_ENTITIES,
 ) -> DxfDocumentMetadata:
     """Read document metadata without modifying the source file."""
+    if isinstance(max_entities, bool) or not isinstance(max_entities, int):
+        raise ValueError("max_entities must be an integer")
+    if max_entities <= 0:
+        raise ValueError("max_entities must be greater than zero")
+    if max_entities > MAX_MODELSPACE_ENTITIES_LIMIT:
+        raise ValueError(
+            "max_entities cannot exceed the safety limit "
+            f"({MAX_MODELSPACE_ENTITIES_LIMIT})"
+        )
     path, size, document = _load_document(file_path, max_file_bytes)
     modelspace = document.modelspace()
-    layers = tuple(
-        DxfLayerMetadata(
-            name=str(layer.dxf.name),
-            color=int(layer.dxf.color),
-            is_off=bool(layer.is_off()),
-            is_frozen=bool(layer.is_frozen()),
-            is_locked=bool(layer.is_locked()),
+    layer_records: list[DxfLayerMetadata] = []
+    for index, layer in enumerate(document.layers):
+        if index >= MAX_LAYER_COUNT_LIMIT:
+            raise DxfImportError(
+                f"DXF exceeds the layer count safety limit ({MAX_LAYER_COUNT_LIMIT})"
+            )
+        layer_records.append(
+            DxfLayerMetadata(
+                name=str(layer.dxf.name),
+                color=int(layer.dxf.color),
+                is_off=bool(layer.is_off()),
+                is_frozen=bool(layer.is_frozen()),
+                is_locked=bool(layer.is_locked()),
+            )
         )
-        for layer in document.layers
-    )
+    layers = tuple(layer_records)
+    modelspace_entity_count = 0
+    for _entity in modelspace:
+        modelspace_entity_count += 1
+        if modelspace_entity_count > max_entities:
+            raise DxfImportError(
+                f"DXF exceeds the configured Modelspace entity limit ({max_entities})"
+            )
     unit = resolve_insunits(int(document.header.get("$INSUNITS", 0) or 0))
     extmin = _vec3_tuple(document.header.get("$EXTMIN"))
     extmax = _vec3_tuple(document.header.get("$EXTMAX"))
@@ -190,7 +216,7 @@ def inspect_dxf(
         unit=unit,
         layer_count=len(layers),
         layers=layers,
-        modelspace_entity_count=sum(1 for _ in modelspace),
+        modelspace_entity_count=modelspace_entity_count,
         extents_min=extmin,
         extents_max=extmax,
         warnings=warnings,
