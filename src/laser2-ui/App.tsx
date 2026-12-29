@@ -209,7 +209,8 @@ export default function App() {
       ]);
       const paymentGroups = await Promise.all(apiOrders.map((order) => listOrderPayments(order.id)));
       const orderById = new Map(apiOrders.map((order) => [order.id, order]));
-      const incoming = paymentGroups.flat().map((payment): Transaction => {
+      const orderPayments = paymentGroups.flat();
+      const incoming = orderPayments.filter((payment) => payment.direction === 'in').map((payment): Transaction => {
         const order = payment.order_id ? orderById.get(payment.order_id) : undefined;
         return {
           id: payment.id,
@@ -223,7 +224,20 @@ export default function App() {
           orderId: payment.order_id ?? undefined,
         };
       });
-      const outgoing = outflows.map((payment): Transaction => {
+      const refunds = orderPayments.filter((payment) => payment.direction === 'out' && payment.category === 'refund').map((payment): Transaction => {
+        const order = payment.order_id ? orderById.get(payment.order_id) : undefined;
+        return {
+          id: payment.id,
+          date: payment.paid_at.slice(0, 10),
+          type: 'refund',
+          amount: toTomanFromRial(payment.amount_rial),
+          title: 'بازپرداخت سفارش',
+          description: payment.note?.trim() || order?.order_number || undefined,
+          expenseCategory: 'other',
+          orderId: payment.order_id ?? undefined,
+        };
+      });
+      const outgoing = outflows.filter((payment) => payment.category !== 'refund').map((payment): Transaction => {
         const category = payment.category === 'material_purchase'
           ? 'materials'
           : ['maintenance', 'electricity', 'workshop', 'tools', 'other'].includes(payment.category ?? '')
@@ -248,7 +262,7 @@ export default function App() {
         notes: customer.notes ?? undefined,
         createdAt: customer.created_at.slice(0, 10),
       })));
-      setTransactions([...incoming, ...outgoing].sort((a, b) => b.date.localeCompare(a.date)));
+      setTransactions([...incoming, ...outgoing, ...refunds].sort((a, b) => b.date.localeCompare(a.date)));
       setFinancialSummary(summary);
     } catch (error) {
       setFinanceError(error instanceof Error ? error.message : 'بارگذاری اطلاعات مالی ناموفق بود.');
