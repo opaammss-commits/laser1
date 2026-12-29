@@ -207,7 +207,8 @@ pub trait AppRepository: Send + Sync {
     fn create_order(&self, order: &NewOrder) -> Result<Order, RepoError>;
     fn update_order_status(&self, id: &str, status: &str) -> Result<Order, RepoError>;
     fn list_order_payments(&self, order_id: &str) -> Result<Vec<Payment>, RepoError>;
-    fn record_order_payment(&self, payment: &NewPayment) -> Result<Order, RepoError>;\n    fn get_financial_summary(&self) -> Result<FinancialSummary, RepoError>;
+    fn record_order_payment(&self, payment: &NewPayment) -> Result<Order, RepoError>;
+    fn get_financial_summary(&self) -> Result<FinancialSummary, RepoError>;
     fn close(&self) -> Result<(), RepoError> {
         Ok(())
     }
