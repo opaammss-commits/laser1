@@ -303,6 +303,7 @@ export function OrdersView({
                   <th className="py-3 px-4 text-start">مشتری</th>
                   <th className="py-3 px-4 text-start">شرح سفارش</th>
                   <th className="py-3 px-4 text-start">مبلغ کل</th>
+                  <th className="py-3 px-4 text-start">هزینه مواد</th>
                   <th className="py-3 px-4 text-start">بیعانه / پرداختی</th>
                   <th className="py-3 px-4 text-start">مانده حساب</th>
                   <th className="py-3 px-4 text-start">وضعیت</th>
@@ -341,6 +342,9 @@ export function OrdersView({
                       </td>
                       <td className="py-3.5 px-4 tabular-nums font-medium text-slate-900 dark:text-[#edf0f5] whitespace-nowrap">
                         {formatToman(order.totalAmount)}
+                      </td>
+                      <td className="py-3.5 px-4 tabular-nums text-slate-600 dark:text-[#a5b0c2] whitespace-nowrap">
+                        {formatToman(order.materialCost)}
                       </td>
                       <td className="py-3.5 px-4 tabular-nums text-slate-600 dark:text-[#a5b0c2] whitespace-nowrap">
                         {formatToman(order.paidAmount)}
