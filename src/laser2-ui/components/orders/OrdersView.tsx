@@ -392,9 +392,6 @@ export function OrdersView({
                           <option value="completed" className="text-slate-900 dark:text-slate-100 bg-white dark:bg-[#141820]">
                             تکمیل شده
                           </option>
-                          <option value="delivered" disabled className="text-slate-900 dark:text-slate-100 bg-white dark:bg-[#141820]">
-                            تحویل شده (به‌زودی)
-                          </option>
                           <option value="cancelled" className="text-slate-900 dark:text-slate-100 bg-white dark:bg-[#141820]">
                             لغو شده
                           </option>
