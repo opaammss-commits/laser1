@@ -9,7 +9,7 @@ import { Sidebar } from './components/layout/Sidebar';
 import { MachinesView } from './components/machines/MachinesView';
 import { OrdersView } from './components/orders/OrdersView';
 import { Toast, type ToastMessage } from './components/ui/Toast';
-import { archiveMaterial, createMaterial, createOrder, listCustomers, listMaterials, listOrders, recordInventoryMovement, recordOrderPayment, toTomanFromRial, updateMaterial, updateOrder, updateOrderStatus, type DesktopMaterial, type DesktopOrder } from './services/desktopApi';
+import { archiveCustomer, archiveMaterial, createCustomer, createMaterial, createOrder, listCustomers, listMaterials, listOrders, recordInventoryMovement, recordOrderPayment, toTomanFromRial, updateCustomer, updateMaterial, updateOrder, updateOrderStatus, type DesktopMaterial, type DesktopOrder } from './services/desktopApi';
 import {
   INITIAL_ACTIVITIES,
   INITIAL_CONSUMPTION_LOGS,
@@ -146,7 +146,7 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (activeSection === 'orders') void loadPersistentOrders();
+    if (activeSection === 'orders' || activeSection === 'customers') void loadPersistentOrders();
   }, [activeSection, loadPersistentOrders]);
 
   const loadPersistentInventory = useCallback(async () => {
@@ -275,27 +275,36 @@ export default function App() {
     notify('متریال بایگانی شد؛ سوابق قبلی حفظ شده‌اند.', 'info');
   };
 
-  // Handlers: Customers
-  const handleSaveCustomer = (
+  // Customer records are stored in SQLite; the UI never mutates a local customer copy.
+  const handleSaveCustomer = async (
     payload: Omit<Customer, 'id' | 'createdAt'> & { id?: string },
   ) => {
-    if (payload.id) {
-      setCustomers((prev) =>
-        prev.map((c) => (c.id === payload.id ? { ...c, ...payload } : c)),
-      );
-      notify('اطلاعات مشتری ذخیره شد.');
-    } else {
-      setCustomers((prev) => [
-        { ...payload, id: createId('c'), createdAt: getTodayIso() },
-        ...prev,
-      ]);
-      notify('مشتری جدید با موفقیت ثبت شد.');
+    try {
+      const input = {
+        fullName: payload.name,
+        phone: payload.phone,
+        notes: payload.notes,
+      };
+      if (payload.id) {
+        await updateCustomer({ ...input, id: payload.id });
+      } else {
+        await createCustomer(input);
+      }
+      await loadPersistentOrders();
+      notify(payload.id ? 'اطلاعات مشتری در پایگاه داده به‌روزرسانی شد.' : 'مشتری در پایگاه داده ثبت شد.');
+    } catch (error) {
+      notify(error instanceof Error ? error.message : 'ذخیره مشتری ناموفق بود.', 'info');
     }
   };
 
-  const handleDeleteCustomer = (customerId: string) => {
-    setCustomers((prev) => prev.filter((c) => c.id !== customerId));
-    notify('مشتری حذف شد.', 'info');
+  const handleDeleteCustomer = async (customerId: string) => {
+    try {
+      await archiveCustomer(customerId);
+      await loadPersistentOrders();
+      notify('مشتری بایگانی شد؛ سوابق سفارش‌ها حفظ شده‌اند.', 'info');
+    } catch (error) {
+      notify(error instanceof Error ? error.message : 'بایگانی مشتری ناموفق بود.', 'info');
+    }
   };
 
   // Handlers: Orders — all reads and writes go through the persistent SQLite repository.
@@ -509,8 +518,8 @@ export default function App() {
 
           {activeSection === 'customers' && (
             <CustomersView
-              customers={customers}
-              orders={orders}
+              customers={persistentCustomers}
+              orders={persistentOrders}
               onSaveCustomer={handleSaveCustomer}
               onDeleteCustomer={handleDeleteCustomer}
             />
