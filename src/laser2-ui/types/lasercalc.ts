@@ -95,6 +95,7 @@ export interface Order {
   depositAmount: number;
   paidAmount: number;
   materialCost: number;
+  materialRequirements?: Array<{ materialId: string; quantityMilli: number }>;
   laserServiceCost: number;
   otherCost: number;
   status: OrderStatus;
