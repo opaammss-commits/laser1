@@ -26,6 +26,7 @@ All persisted monetary values use signed 64-bit integer Rial, matching the exist
 - Material name, stock unit and unit cost are snapshotted when the requirement is recorded, so later catalogue edits do not rewrite historical order costing.
 - The material foreign key is restrictive; order-line deletion cascades its requirement rows. Inventory movements remain the authoritative stock ledger.
 - Completing an order must aggregate its requirements by material and append consumption movements in the same SQLite transaction as the status transition. Insufficient stock must roll back the entire completion; a completed order must not be consumed twice.
+- Archiving a customer or material hides it from active catalogue lists but does not invalidate previously accepted orders. Existing order/customer and order/material snapshots remain readable; an accepted order may still complete against its snapshotted material requirement if sufficient stock remains.
 
 ## Reporting rules
 
