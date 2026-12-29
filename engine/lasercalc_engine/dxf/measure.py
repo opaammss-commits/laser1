@@ -24,8 +24,10 @@ from lasercalc_engine.dxf.metadata import (
 )
 
 DEFAULT_MAX_ENTITIES = 250_000
+MAX_ENTITIES_LIMIT = 1_000_000
 DEFAULT_SPLINE_TOLERANCE = 0.01
 DEFAULT_MAX_BLOCK_DEPTH = 8
+MAX_BLOCK_DEPTH_LIMIT = 32
 
 
 @dataclass(frozen=True)
@@ -403,10 +405,22 @@ def measure_modelspace_paths(
     include_measurements: bool = True,
 ) -> DxfMeasurementReport:
     """Measure supported Modelspace paths, including transformed block contents."""
+    if isinstance(max_entities, bool) or not isinstance(max_entities, int):
+        raise ValueError("max_entities must be an integer")
     if max_entities <= 0:
         raise ValueError("max_entities must be greater than zero")
+    if max_entities > MAX_ENTITIES_LIMIT:
+        raise ValueError(
+            f"max_entities cannot exceed the safety limit ({MAX_ENTITIES_LIMIT})"
+        )
+    if isinstance(max_block_depth, bool) or not isinstance(max_block_depth, int):
+        raise ValueError("max_block_depth must be an integer")
     if max_block_depth <= 0:
         raise ValueError("max_block_depth must be greater than zero")
+    if max_block_depth > MAX_BLOCK_DEPTH_LIMIT:
+        raise ValueError(
+            f"max_block_depth cannot exceed the safety limit ({MAX_BLOCK_DEPTH_LIMIT})"
+        )
     if spline_tolerance <= 0.0:
         raise ValueError("spline_tolerance must be greater than zero")
     if not isinstance(include_measurements, bool):
