@@ -408,7 +408,7 @@ fn business_schema_migrates_existing_database_and_enforces_financial_constraints
     let conn = Connection::open(&db_path).expect("raw open failed");
     conn.pragma_update(None, "foreign_keys", 1i64).expect("enable foreign keys");
     let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
-    assert_eq!(version, 3);
+    assert_eq!(version, 4);
 
     // Existing v1 user settings survive the additive v2 migration unchanged.
     let saved_root: String = conn.query_row(
