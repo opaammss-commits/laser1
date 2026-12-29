@@ -46,14 +46,14 @@ const loadAndMapFixture = async (fixtureName) => {
   const previewSvg = $(byTestId('dxf-preview-svg'));
   await previewSvg.waitForDisplayed({ timeout: 30000 });
   await browser.waitUntil(async () => {
-    const paths = await previewSvg.$('polyline, polygon');
+    const paths = await previewSvg.$$('polyline, polygon');
     return paths.length >= 4;
   }, {
     timeout: 15000,
     interval: 250,
     timeoutMsg: `DXF preview did not render the four rectangle paths for ${fixtureName}`,
   });
-  const previewPaths = await previewSvg.$('polyline, polygon');
+  const previewPaths = await previewSvg.$$('polyline, polygon');
   const previewPathCount = previewPaths.length;
   assert.equal(previewPathCount, 4, 'preview should render all four fixture edges');
 
