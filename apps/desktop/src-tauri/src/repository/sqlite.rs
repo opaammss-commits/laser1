@@ -569,7 +569,7 @@ impl AppRepository for SqliteLocalRepository {
         let mut subtotal: i64 = 0;
         for item in &order.items {
             if item.description.trim().is_empty() || item.description.chars().count() > 240
-                || item.quantity_milli <= 0 || item.unit_price_rial < 0 || item.material_cost_rial < 0 {
+                || item.quantity_milli <= 0 || item.unit_price_rial < 0 {
                 return Err(RepoError::Storage("Order item fields are invalid".to_string()));
             }
             let product = i128::from(item.quantity_milli)
@@ -623,8 +623,9 @@ impl AppRepository for SqliteLocalRepository {
                     line_total_rial, material_cost_rial, created_at)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
                 params![item_id, id, item.description.trim(),
-                    item.quantity_milli, item.unit_price_rial, line, item.material_cost_rial]
+                    item.quantity_milli, item.unit_price_rial, line, 0i64]
             ).map_err(|e| map_sqlite_error(&self.db_path, e))?;
+            let mut material_cost_rial = 0i64;
             for requirement in &item.materials {
                 if requirement.quantity_milli <= 0 {
                     return Err(RepoError::Storage("Required material quantity must be greater than zero".to_string()));
@@ -637,6 +638,11 @@ impl AppRepository for SqliteLocalRepository {
                 ).optional().map_err(|e| map_sqlite_error(&self.db_path, e))?;
                 let (material_name, stock_unit, unit_cost_rial) = snapshot
                     .ok_or_else(|| RepoError::Storage("Order references a missing or inactive material".to_string()))?;
+                let cost = i64::try_from(
+                    (i128::from(requirement.quantity_milli) * i128::from(unit_cost_rial) + 500) / 1000
+                ).map_err(|_| RepoError::Storage("Material cost exceeds supported Rial range".to_string()))?;
+                material_cost_rial = material_cost_rial.checked_add(cost)
+                    .ok_or_else(|| RepoError::Storage("Material cost total overflow".to_string()))?;
                 tx.execute(
                     "INSERT INTO order_item_materials (id, order_item_id, material_id,
                         material_name_snapshot, stock_unit_snapshot, quantity_milli, unit_cost_rial, created_at)
@@ -645,6 +651,9 @@ impl AppRepository for SqliteLocalRepository {
                         material_name, stock_unit, requirement.quantity_milli, unit_cost_rial]
                 ).map_err(|e| map_sqlite_error(&self.db_path, e))?;
             }
+            tx.execute("UPDATE order_items SET material_cost_rial = ?2 WHERE id = ?1",
+                params![item_id, material_cost_rial])
+                .map_err(|e| map_sqlite_error(&self.db_path, e))?;
         }
         let created = query_order(&tx, &id).map_err(|e| map_sqlite_error(&self.db_path, e))?;
         tx.commit().map_err(|e| map_sqlite_error(&self.db_path, e))?;
