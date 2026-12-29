@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Duration;
 
-pub const CURRENT_SCHEMA_VERSION: i64 = 5;
+pub const CURRENT_SCHEMA_VERSION: i64 = 6;
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 
 struct Migration {
@@ -180,8 +180,26 @@ const MIGRATIONS: &[Migration] = &[Migration {
     version: 5,
     name: "cash_outflow_category_index",
     sql: "
-        CREATE INDEX payments_category_date_idx
+        CREATE INDEX IF NOT EXISTS payments_category_date_idx
             ON payments(category, paid_at DESC) WHERE direction = 'out';
+    "
+}, Migration {
+    version: 6,
+    name: "ensure_persistent_machine_material_profiles",
+    sql: "
+        CREATE TABLE IF NOT EXISTS profiles (
+            id TEXT PRIMARY KEY NOT NULL CHECK (length(trim(id)) BETWEEN 1 AND 80),
+            category TEXT NOT NULL CHECK (category IN ('machine', 'material')),
+            name TEXT NOT NULL CHECK (length(trim(name)) BETWEEN 1 AND 120),
+            payload_json TEXT NOT NULL CHECK (json_valid(payload_json) AND json_type(payload_json) = 'object'),
+            is_default INTEGER NOT NULL DEFAULT 0 CHECK (is_default IN (0, 1)),
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_profiles_category_name
+            ON profiles(category, name COLLATE NOCASE);
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_profiles_one_default_per_category
+            ON profiles(category) WHERE is_default = 1;
     "
 }];
 
