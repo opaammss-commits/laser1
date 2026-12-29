@@ -9,7 +9,7 @@
 //! - Clean connection closure via `close()` and `Drop`.
 //! - Zero floating-point columns anywhere in the schema.
 
-use super::{AppRepository, Customer, CustomerUpdate, Material, MaterialUpdate, NewCustomer, NewInventoryMovement, NewMaterial, NewOrder, Order, OrderItem, NewPayment, Payment, RepoError};
+use super::{AppRepository, Customer, CustomerUpdate, Material, MaterialUpdate, NewCustomer, NewInventoryMovement, NewMaterial, NewOrder, Order, OrderItem, NewPayment, Payment, FinancialSummary, RepoError};
 use crate::config::{resolve_data_root, BootstrapConfig, DataDirectories};
 use rusqlite::{params, Connection, ErrorCode, OptionalExtension};
 use std::path::{Path, PathBuf};
@@ -739,6 +739,40 @@ impl AppRepository for SqliteLocalRepository {
         let updated = query_order(&tx, id).map_err(|e| map_sqlite_error(&self.db_path, e))?;
         tx.commit().map_err(|e| map_sqlite_error(&self.db_path, e))?;
         Ok(updated)
+    }
+
+    fn get_financial_summary(&self) -> Result<FinancialSummary, RepoError> {
+        let guard = self.conn.lock()
+            .map_err(|_| RepoError::Storage("Repository lock poisoned".to_string()))?;
+        let conn = guard.as_ref().ok_or(RepoError::Closed)?;
+        let (completed_orders_count, completed_revenue_rial, material_cost_rial,
+            customer_receipts_rial, cash_outflows_rial, outstanding_order_balance_rial) =
+            conn.query_row(
+                "SELECT
+                    (SELECT COUNT(*) FROM orders WHERE status = 'completed'),
+                    (SELECT COALESCE(SUM(total_rial), 0) FROM orders WHERE status = 'completed'),
+                    (SELECT COALESCE(SUM(oi.material_cost_rial), 0)
+                     FROM order_items oi JOIN orders o ON o.id = oi.order_id
+                     WHERE o.status = 'completed'),
+                    (SELECT COALESCE(SUM(amount_rial), 0) FROM payments WHERE direction = 'in'),
+                    (SELECT COALESCE(SUM(amount_rial), 0) FROM payments WHERE direction = 'out'),
+                    (SELECT COALESCE(SUM(MAX(o.total_rial - COALESCE((
+                        SELECT SUM(p.amount_rial) FROM payments p
+                        WHERE p.order_id = o.id AND p.direction = 'in'
+                    ), 0), 0)), 0) FROM orders o WHERE o.status <> 'cancelled')",
+                [],
+                |row| Ok((
+                    row.get::<_, i64>(0)?, row.get::<_, i64>(1)?, row.get::<_, i64>(2)?,
+                    row.get::<_, i64>(3)?, row.get::<_, i64>(4)?, row.get::<_, i64>(5)?,
+                )),
+            ).map_err(|e| map_sqlite_error(&self.db_path, e))?;
+        let gross_profit_rial = completed_revenue_rial.checked_sub(material_cost_rial)
+            .ok_or_else(|| RepoError::Storage("Gross profit calculation overflow".to_string()))?;
+        Ok(FinancialSummary {
+            completed_orders_count, completed_revenue_rial, material_cost_rial,
+            gross_profit_rial, customer_receipts_rial, cash_outflows_rial,
+            outstanding_order_balance_rial,
+        })
     }
 
     fn list_order_payments(&self, order_id: &str) -> Result<Vec<Payment>, RepoError> {

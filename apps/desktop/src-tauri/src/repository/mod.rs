@@ -180,6 +180,17 @@ pub struct Payment {
     pub created_at: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct FinancialSummary {
+    pub completed_orders_count: i64,
+    pub completed_revenue_rial: i64,
+    pub material_cost_rial: i64,
+    pub gross_profit_rial: i64,
+    pub customer_receipts_rial: i64,
+    pub cash_outflows_rial: i64,
+    pub outstanding_order_balance_rial: i64,
+}
+
 pub trait AppRepository: Send + Sync {
     fn load_bootstrap_config(&self) -> Result<BootstrapConfig, RepoError>;
     fn save_bootstrap_config(&self, config: &BootstrapConfig) -> Result<(), RepoError>;
@@ -196,7 +207,7 @@ pub trait AppRepository: Send + Sync {
     fn create_order(&self, order: &NewOrder) -> Result<Order, RepoError>;
     fn update_order_status(&self, id: &str, status: &str) -> Result<Order, RepoError>;
     fn list_order_payments(&self, order_id: &str) -> Result<Vec<Payment>, RepoError>;
-    fn record_order_payment(&self, payment: &NewPayment) -> Result<Order, RepoError>;
+    fn record_order_payment(&self, payment: &NewPayment) -> Result<Order, RepoError>;\n    fn get_financial_summary(&self) -> Result<FinancialSummary, RepoError>;
     fn close(&self) -> Result<(), RepoError> {
         Ok(())
     }
