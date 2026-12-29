@@ -38,12 +38,13 @@ Baseline reviewed on 2026-12-29.
 - [x] Framing rejects non-standard JSON numeric constants (NaN/Infinity) on input and refuses non-finite/non-serializable output values.
 - [x] Framing regression tests cover NaN, positive Infinity, and negative Infinity in both directions.
 - [x] The API review confirms the Tauri command layer delegates to the versioned sidecar contract and does not add a separate geometry interpretation or nesting path.
+- [x] Final API boundary review passed: strict object params, numeric type checks, finite JSON framing, structured DXF errors, and recovery after invalid requests have regression coverage.
 
 ## Latest verification for API hardening
 
 - [x] DXF Engine Tests passed on code commit `ab35c48b0be2ba760babb2796ae80bb9cb84a488`: run [52604715407](https://github.com/opaammss-commits/laser1/actions/runs/52604715407).
 - [x] Linux contracts/frontend/Python job passed on Phase 0 run [52604715410](https://github.com/opaammss-commits/laser1/actions/runs/52604715410).
-- [ ] Windows Rust/sidecar and WebView2 jobs are still running on that same commit; do not mark full Phase 0 verification complete until both finish successfully.
+- [x] Windows Rust/sidecar and WebView2 jobs completed successfully on that same commit; full Phase 0 verification is green.
 
 ## Benchmark observations (synthetic 20,000-entity fixture)
 
@@ -55,7 +56,7 @@ Baseline reviewed on 2026-12-29.
 
 - [x] The earlier complete Phase 0 Verification run passed on commit `72c2538d91f4b14b210e2ed6a4dad11ea41597ba`, including Windows WebView2, Rust/sidecar integration, and Linux contract/build checks.
 - [x] The latest DXF-specific workflow passed on commit `ab35c48b0be2ba760babb2796ae80bb9cb84a488`.
-- [ ] The latest full Phase 0 Verification run `52604715410` is pending its Windows Rust/sidecar and WebView2 jobs.
+- [x] The latest full Phase 0 Verification run `52604715410` completed successfully: Windows Rust/sidecar, Windows WebView2 E2E, and Linux contracts/frontend/Python all passed.
 - [x] Pull request #14 remains open and draft; no merge to `main` was performed.
 
 ## Synthetic workshop-style acceptance fixture (2026-12-29)
@@ -66,9 +67,9 @@ Baseline reviewed on 2026-12-29.
 - [ ] This is a synthetic workshop-style fixture, not a CorelDRAW-exported customer drawing. It validates the pipeline but does not replace validation against the actual workshop export.
 - [x] Add a repeatable real-world acceptance procedure for exporting a safe CorelDRAW DXF copy, recording reference dimensions/layers, and checking units, preview, path totals, warnings, determinism, and source-file immutability (`docs/testing/dxf-real-world-acceptance.md`).
 
-## Remaining acceptance work
+## Remaining acceptance work — external workshop qualification only
 
-The CorelDRAW export and comparison procedure is documented in [`docs/testing/dxf-real-world-acceptance.md`](../testing/dxf-real-world-acceptance.md). The actual workshop-file checks remain open until a representative DXF and trusted reference measurements are available.
+The automated DXF Engine tests and full desktop CI are green. The only remaining qualification items require a representative real-world CorelDRAW export and manual comparison; they are not outstanding code/CI tasks. The CorelDRAW export and comparison procedure is documented in [`docs/testing/dxf-real-world-acceptance.md`](../testing/dxf-real-world-acceptance.md). The actual workshop-file checks remain open until a representative DXF and trusted reference measurements are available.
 
 - [ ] Validate at least one representative DXF exported from the workshop's actual CorelDRAW/design workflow.
 - [ ] Compare entity inventory, preview, units, and path totals against a trusted CAD/reference measurement.
