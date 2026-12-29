@@ -12,7 +12,6 @@ export type OrderStatus =
   | 'new'
   | 'in_progress'
   | 'completed'
-  | 'delivered'
   | 'cancelled';
 
 export type ExpenseCategory =
