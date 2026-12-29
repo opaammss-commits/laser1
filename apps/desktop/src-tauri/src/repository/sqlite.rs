@@ -9,7 +9,7 @@
 //! - Clean connection closure via `close()` and `Drop`.
 //! - Zero floating-point columns anywhere in the schema.
 
-use super::{AppRepository, Customer, CustomerUpdate, Material, MaterialUpdate, NewCustomer, NewInventoryMovement, NewMaterial, RepoError};
+use super::{AppRepository, Customer, CustomerUpdate, Material, MaterialUpdate, NewCustomer, NewInventoryMovement, NewMaterial, NewOrder, Order, OrderItem, NewPayment, Payment, RepoError};
 use crate::config::{resolve_data_root, BootstrapConfig, DataDirectories};
 use rusqlite::{params, Connection, ErrorCode, OptionalExtension};
 use std::path::{Path, PathBuf};
@@ -542,6 +542,175 @@ impl AppRepository for SqliteLocalRepository {
         Ok(updated)
     }
 
+
+    fn list_orders(&self, search: Option<&str>) -> Result<Vec<Order>, RepoError> {
+        let guard = self.conn.lock().map_err(|_| RepoError::Storage("Repository lock poisoned".to_string()))?;
+        let conn = guard.as_ref().ok_or(RepoError::Closed)?;
+        let term = search.map(str::trim).filter(|v| !v.is_empty());
+        let mut stmt = conn.prepare(
+            "SELECT o.id FROM orders o LEFT JOIN customers c ON c.id = o.customer_id
+             WHERE (?1 IS NULL OR o.order_number LIKE '%' || ?1 || '%'
+                    OR COALESCE(c.full_name, '') LIKE '%' || ?1 || '%')
+             ORDER BY o.created_at DESC, o.order_number DESC"
+        ).map_err(|e| map_sqlite_error(&self.db_path, e))?;
+        let ids = stmt.query_map([term], |row| row.get::<_, String>(0))
+            .map_err(|e| map_sqlite_error(&self.db_path, e))?
+            .collect::<Result<Vec<_>, _>>().map_err(|e| map_sqlite_error(&self.db_path, e))?;
+        ids.iter().map(|id| query_order(conn, id).map_err(|e| map_sqlite_error(&self.db_path, e))).collect()
+    }
+
+    fn create_order(&self, order: &NewOrder) -> Result<Order, RepoError> {
+        if order.items.is_empty() || order.items.len() > 200 {
+            return Err(RepoError::Storage("An order must contain between 1 and 200 items".to_string()));
+        }
+        if order.discount_rial < 0 || order.tax_rial < 0 {
+            return Err(RepoError::Storage("Discount and tax must not be negative".to_string()));
+        }
+        let mut subtotal: i64 = 0;
+        for item in &order.items {
+            if item.description.trim().is_empty() || item.description.chars().count() > 240
+                || item.quantity_milli <= 0 || item.unit_price_rial < 0 || item.material_cost_rial < 0 {
+                return Err(RepoError::Storage("Order item fields are invalid".to_string()));
+            }
+            let product = i128::from(item.quantity_milli)
+                .checked_mul(i128::from(item.unit_price_rial))
+                .ok_or_else(|| RepoError::Storage("Order line total overflow".to_string()))?;
+            let line = i64::try_from((product + 500) / 1000)
+                .map_err(|_| RepoError::Storage("Order line total exceeds supported Rial range".to_string()))?;
+            subtotal = subtotal.checked_add(line)
+                .ok_or_else(|| RepoError::Storage("Order subtotal overflow".to_string()))?;
+        }
+        if order.discount_rial > subtotal {
+            return Err(RepoError::Storage("Discount cannot exceed order subtotal".to_string()));
+        }
+        let total = subtotal.checked_sub(order.discount_rial)
+            .and_then(|v| v.checked_add(order.tax_rial))
+            .ok_or_else(|| RepoError::Storage("Order total overflow".to_string()))?;
+        let id = uuid::Uuid::now_v7().to_string();
+        let mut guard = self.conn.lock().map_err(|_| RepoError::Storage("Repository lock poisoned".to_string()))?;
+        let conn = guard.as_mut().ok_or(RepoError::Closed)?;
+        let tx = conn.transaction().map_err(|e| map_sqlite_error(&self.db_path, e))?;
+        if let Some(customer_id) = order.customer_id.as_deref().map(str::trim).filter(|v| !v.is_empty()) {
+            let active: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM customers WHERE id = ?1 AND archived_at IS NULL)",
+                [customer_id], |row| row.get(0)
+            ).map_err(|e| map_sqlite_error(&self.db_path, e))?;
+            if !active { return Err(RepoError::Storage("Customer not found or archived".to_string())); }
+        }
+        let day: String = tx.query_row("SELECT strftime('%Y%m%d', 'now')", [], |row| row.get(0))
+            .map_err(|e| map_sqlite_error(&self.db_path, e))?;
+        let prefix = format!("LC-{day}-");
+        let sequence: i64 = tx.query_row(
+            "SELECT COALESCE(MAX(CAST(substr(order_number, length(?1) + 1) AS INTEGER)), 0) + 1
+             FROM orders WHERE order_number LIKE ?1 || '%'",
+            [&prefix], |row| row.get(0)
+        ).map_err(|e| map_sqlite_error(&self.db_path, e))?;
+        let order_number = format!("{prefix}{sequence:04}");
+        tx.execute(
+            "INSERT INTO orders (id, order_number, customer_id, status, subtotal_rial, discount_rial,
+                tax_rial, total_rial, notes, created_at, updated_at)
+             VALUES (?1, ?2, ?3, 'draft', ?4, ?5, ?6, ?7, ?8,
+                strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
+            params![id, order_number, order.customer_id.as_deref().map(str::trim).filter(|v| !v.is_empty()),
+                subtotal, order.discount_rial, order.tax_rial, total, clean_optional(order.notes.as_deref())]
+        ).map_err(|e| map_sqlite_error(&self.db_path, e))?;
+        for item in &order.items {
+            let line = i64::try_from((i128::from(item.quantity_milli) * i128::from(item.unit_price_rial) + 500) / 1000)
+                .map_err(|_| RepoError::Storage("Order line total exceeds supported Rial range".to_string()))?;
+            tx.execute(
+                "INSERT INTO order_items (id, order_id, description, quantity_milli, unit_price_rial,
+                    line_total_rial, material_cost_rial, created_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
+                params![uuid::Uuid::now_v7().to_string(), id, item.description.trim(),
+                    item.quantity_milli, item.unit_price_rial, line, item.material_cost_rial]
+            ).map_err(|e| map_sqlite_error(&self.db_path, e))?;
+        }
+        let created = query_order(&tx, &id).map_err(|e| map_sqlite_error(&self.db_path, e))?;
+        tx.commit().map_err(|e| map_sqlite_error(&self.db_path, e))?;
+        Ok(created)
+    }
+
+    fn update_order_status(&self, id: &str, status: &str) -> Result<Order, RepoError> {
+        let allowed = ["draft", "confirmed", "in_progress", "completed", "cancelled"];
+        if !allowed.contains(&status) {
+            return Err(RepoError::Storage("Unsupported order status".to_string()));
+        }
+        let mut guard = self.conn.lock().map_err(|_| RepoError::Storage("Repository lock poisoned".to_string()))?;
+        let conn = guard.as_mut().ok_or(RepoError::Closed)?;
+        let tx = conn.transaction().map_err(|e| map_sqlite_error(&self.db_path, e))?;
+        let current: String = tx.query_row("SELECT status FROM orders WHERE id = ?1", [id], |row| row.get(0))
+            .optional().map_err(|e| map_sqlite_error(&self.db_path, e))?
+            .ok_or_else(|| RepoError::Storage("Order not found".to_string()))?;
+        let valid = matches!((current.as_str(), status),
+            ("draft", "confirmed" | "cancelled") |
+            ("confirmed", "in_progress" | "cancelled") |
+            ("in_progress", "completed"));
+        if !valid {
+            return Err(RepoError::Storage(format!("Invalid order status transition: {current} -> {status}")));
+        }
+        tx.execute(
+            "UPDATE orders SET status = ?2, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
+                completed_at = CASE WHEN ?2 = 'completed' THEN strftime('%Y-%m-%dT%H:%M:%fZ', 'now') ELSE completed_at END
+             WHERE id = ?1",
+            params![id, status]
+        ).map_err(|e| map_sqlite_error(&self.db_path, e))?;
+        let updated = query_order(&tx, id).map_err(|e| map_sqlite_error(&self.db_path, e))?;
+        tx.commit().map_err(|e| map_sqlite_error(&self.db_path, e))?;
+        Ok(updated)
+    }
+
+    fn list_order_payments(&self, order_id: &str) -> Result<Vec<Payment>, RepoError> {
+        let guard = self.conn.lock().map_err(|_| RepoError::Storage("Repository lock poisoned".to_string()))?;
+        let conn = guard.as_ref().ok_or(RepoError::Closed)?;
+        let mut stmt = conn.prepare(
+            "SELECT id, order_id, direction, amount_rial, payment_method, reference, note, paid_at, created_at
+             FROM payments WHERE order_id = ?1 ORDER BY paid_at DESC, created_at DESC"
+        ).map_err(|e| map_sqlite_error(&self.db_path, e))?;
+        let rows = stmt.query_map([order_id], payment_from_row)
+            .map_err(|e| map_sqlite_error(&self.db_path, e))?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(|e| map_sqlite_error(&self.db_path, e))
+    }
+
+    fn record_order_payment(&self, payment: &NewPayment) -> Result<Order, RepoError> {
+        if payment.amount_rial <= 0 {
+            return Err(RepoError::Storage("Payment amount must be greater than zero Rial".to_string()));
+        }
+        if !["cash", "card", "transfer", "other"].contains(&payment.payment_method.as_str()) {
+            return Err(RepoError::Storage("Unsupported payment method".to_string()));
+        }
+        let mut guard = self.conn.lock().map_err(|_| RepoError::Storage("Repository lock poisoned".to_string()))?;
+        let conn = guard.as_mut().ok_or(RepoError::Closed)?;
+        let tx = conn.transaction().map_err(|e| map_sqlite_error(&self.db_path, e))?;
+        let order_total: i64 = tx.query_row(
+            "SELECT total_rial FROM orders WHERE id = ?1 AND status <> 'cancelled'",
+            [&payment.order_id], |row| row.get(0)
+        ).optional().map_err(|e| map_sqlite_error(&self.db_path, e))?
+         .ok_or_else(|| RepoError::Storage("Order not found or cancelled".to_string()))?;
+        let paid: i64 = tx.query_row(
+            "SELECT COALESCE(SUM(amount_rial), 0) FROM payments
+             WHERE order_id = ?1 AND direction = 'in'",
+            [&payment.order_id], |row| row.get(0)
+        ).map_err(|e| map_sqlite_error(&self.db_path, e))?;
+        let next_paid = paid.checked_add(payment.amount_rial)
+            .ok_or_else(|| RepoError::Storage("Payment total overflow".to_string()))?;
+        if next_paid > order_total {
+            return Err(RepoError::Storage("Payment exceeds the remaining order balance".to_string()));
+        }
+        tx.execute(
+            "INSERT INTO payments (id, order_id, direction, amount_rial, payment_method, reference, note, paid_at, created_at)
+             VALUES (?1, ?2, 'in', ?3, ?4, ?5, ?6,
+                COALESCE(?7, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+                strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
+            params![uuid::Uuid::now_v7().to_string(), payment.order_id, payment.amount_rial,
+                payment.payment_method, clean_optional(payment.reference.as_deref()),
+                clean_optional(payment.note.as_deref()),
+                clean_optional(payment.paid_at.as_deref())]
+        ).map_err(|e| map_sqlite_error(&self.db_path, e))?;
+        let updated = query_order(&tx, &payment.order_id).map_err(|e| map_sqlite_error(&self.db_path, e))?;
+        tx.commit().map_err(|e| map_sqlite_error(&self.db_path, e))?;
+        Ok(updated)
+    }
+
     fn close(&self) -> Result<(), RepoError> {
         self.close_connection()
     }
@@ -795,6 +964,47 @@ fn customer_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Customer> {
         notes: row.get(4)?,
         created_at: row.get(5)?,
         updated_at: row.get(6)?,
+    })
+}
+
+
+fn query_order(conn: &Connection, id: &str) -> rusqlite::Result<Order> {
+    let mut order = conn.query_row(
+        "SELECT o.id, o.order_number, o.customer_id, c.full_name, o.status,
+                o.subtotal_rial, o.discount_rial, o.tax_rial, o.total_rial,
+                COALESCE((SELECT SUM(p.amount_rial) FROM payments p WHERE p.order_id = o.id AND p.direction = 'in'), 0),
+                o.notes, o.created_at, o.updated_at, o.completed_at
+         FROM orders o LEFT JOIN customers c ON c.id = o.customer_id WHERE o.id = ?1",
+        [id],
+        |row| {
+            let total: i64 = row.get(8)?;
+            let paid: i64 = row.get(9)?;
+            Ok(Order {
+                id: row.get(0)?, order_number: row.get(1)?, customer_id: row.get(2)?,
+                customer_name: row.get(3)?, status: row.get(4)?, subtotal_rial: row.get(5)?,
+                discount_rial: row.get(6)?, tax_rial: row.get(7)?, total_rial: total,
+                paid_rial: paid, balance_rial: total - paid, notes: row.get(10)?,
+                created_at: row.get(11)?, updated_at: row.get(12)?, completed_at: row.get(13)?,
+                items: Vec::new(),
+            })
+        },
+    )?;
+    let mut stmt = conn.prepare(
+        "SELECT id, description, quantity_milli, unit_price_rial, line_total_rial, material_cost_rial
+         FROM order_items WHERE order_id = ?1 ORDER BY rowid"
+    )?;
+    order.items = stmt.query_map([id], |row| Ok(OrderItem {
+        id: row.get(0)?, description: row.get(1)?, quantity_milli: row.get(2)?,
+        unit_price_rial: row.get(3)?, line_total_rial: row.get(4)?, material_cost_rial: row.get(5)?,
+    }))?.collect::<Result<Vec<_>, _>>()?;
+    Ok(order)
+}
+
+fn payment_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Payment> {
+    Ok(Payment {
+        id: row.get(0)?, order_id: row.get(1)?, direction: row.get(2)?,
+        amount_rial: row.get(3)?, payment_method: row.get(4)?, reference: row.get(5)?,
+        note: row.get(6)?, paid_at: row.get(7)?, created_at: row.get(8)?,
     })
 }
 
