@@ -17,7 +17,7 @@ use lasercalc_desktop::config::{
     resolve_data_root, BootstrapConfig, DataDirectories, BOOTSTRAP_SCHEMA_VERSION, DB_FILENAME,
 };
 use lasercalc_desktop::repository::{
-    AppRepository, CustomerUpdate, MaterialUpdate, NewCustomer, NewInventoryMovement, NewMaterial, NewOrder, NewOrderItem, NewOrderItemMaterial, NewPayment, NewCashOutflow, UpdateOrder, RepoError, SqliteLocalRepository, CURRENT_SCHEMA_VERSION,
+    AppRepository, CustomerUpdate, MaterialUpdate, NewCustomer, NewInventoryMovement, NewMaterial, NewOrder, NewOrderItem, NewOrderItemMaterial, NewPayment, NewCashOutflow, NewProduct, ProductUpdate, UpdateOrder, RepoError, SqliteLocalRepository, CURRENT_SCHEMA_VERSION,
 };
 use rusqlite::Connection;
 use std::fs;
@@ -139,16 +139,16 @@ fn v1_database_migrates_without_reseeding_legacy_bootstrap_config() {
     assert_eq!(user_version, CURRENT_SCHEMA_VERSION);
 
     let applied_migrations: i64 = check
-        .query_row("SELECT COUNT(*) FROM schema_migrations WHERE version BETWEEN 1 AND 5", [], |row| row.get(0))
+        .query_row("SELECT COUNT(*) FROM schema_migrations WHERE version BETWEEN 1 AND 6", [], |row| row.get(0))
         .expect("count applied migrations");
-    assert_eq!(applied_migrations, 5);
+    assert_eq!(applied_migrations, 6);
 
     let business_tables: i64 = check
         .query_row(
             "SELECT COUNT(*) FROM sqlite_master
              WHERE type = 'table'
                AND name IN ('customers', 'materials', 'orders', 'order_items',
-                            'inventory_movements', 'payments', 'order_item_materials')",
+                            'inventory_movements', 'payments', 'order_item_materials', 'products')",
             [],
             |row| row.get(0),
         )
@@ -402,7 +402,7 @@ fn schema_contains_no_floating_point_columns() {
     repo.close().expect("close failed");
 
     let conn = Connection::open(&db_path).expect("raw open failed");
-    for table in ["bootstrap_config", "schema_migrations", "profiles", "customers", "materials", "orders", "order_items", "inventory_movements", "payments", "order_item_materials"] {
+    for table in ["bootstrap_config", "schema_migrations", "profiles", "customers", "materials", "orders", "order_items", "inventory_movements", "payments", "order_item_materials", "products"] {
         let pragma = format!("PRAGMA table_info({table});");
         let mut stmt = conn.prepare(&pragma).expect("prepare table_info failed");
         let types: Vec<String> = stmt
@@ -1393,4 +1393,65 @@ fn profile_ids_cannot_be_reassigned_across_categories() {
     assert!(machines[0].is_default);
     assert!(repo.list_profiles("material").expect("list materials").is_empty());
     repo.close().expect("close failed");
+}
+
+
+#[test]
+fn product_catalog_crud_persists_and_archives_without_deleting_history() {
+    let root = TempDataRoot::new("product-catalog");
+    let repo = SqliteLocalRepository::open_in_data_root(root.path()).expect("open database");
+    let created = repo.create_product(&NewProduct {
+        sku: Some("SKU-TEST-001".into()),
+        name: "محصول آزمایشی".into(),
+        description: Some("توضیحات محصول".into()),
+        specifications_json: r#"{"width_mm":120,"height_mm":80}"#.into(),
+        material_id: None,
+        material_quantity_milli: Some(1500),
+        base_price_rial: Some(250000),
+    }).expect("create product");
+    assert_eq!(created.name, "محصول آزمایشی");
+    assert_eq!(created.base_price_rial, Some(250000));
+    assert_eq!(repo.list_products(None).unwrap().len(), 1);
+
+    let updated = repo.update_product(&ProductUpdate {
+        id: created.id.clone(),
+        sku: Some("SKU-TEST-002".into()),
+        name: "محصول ویرایش‌شده".into(),
+        description: created.description.clone(),
+        specifications_json: created.specifications_json.clone(),
+        material_id: None,
+        material_quantity_milli: Some(2000),
+        base_price_rial: Some(300000),
+    }).expect("update product");
+    assert_eq!(updated.id, created.id);
+    assert_eq!(updated.name, "محصول ویرایش‌شده");
+    assert_eq!(repo.list_products(Some("SKU-TEST-002")).unwrap().len(), 1);
+
+    repo.archive_product(&created.id).expect("archive product");
+    assert!(repo.list_products(None).unwrap().is_empty());
+    repo.close().expect("close database");
+}
+
+#[test]
+fn product_catalog_rejects_invalid_json_and_negative_prices() {
+    let root = TempDataRoot::new("product-validation");
+    let repo = SqliteLocalRepository::open_in_data_root(root.path()).expect("open database");
+    let invalid_json = NewProduct {
+        sku: None,
+        name: "محصول نامعتبر".into(),
+        description: None,
+        specifications_json: "[1,2]".into(),
+        material_id: None,
+        material_quantity_milli: None,
+        base_price_rial: Some(1000),
+    };
+    assert!(repo.create_product(&invalid_json).is_err());
+    let negative_price = NewProduct {
+        specifications_json: "{}".into(),
+        base_price_rial: Some(-1),
+        ..invalid_json
+    };
+    assert!(repo.create_product(&negative_price).is_err());
+    assert!(repo.list_products(None).unwrap().is_empty());
+    repo.close().expect("close database");
 }
