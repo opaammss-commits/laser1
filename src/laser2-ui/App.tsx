@@ -682,10 +682,6 @@ export default function App() {
     }
   };
 
-  const handleDeleteTransaction = (_txId: string) => {
-    notify('سوابق مالی دفتر کل مستقیماً حذف نمی‌شوند؛ اصلاح آن‌ها باید با ثبت سند معکوس انجام شود.', 'info');
-  };
-
   return (
     <div className="min-h-screen flex bg-[#f4f5f7] dark:bg-[#0d1014] text-slate-900 dark:text-[#edf0f5]">
       <Sidebar
@@ -799,7 +795,6 @@ export default function App() {
               error={financeError}
               onRetry={() => void loadPersistentFinance()}
               onAddTransaction={handleAddTransaction}
-              onDeleteTransaction={handleDeleteTransaction}
             />
           )}
         </main>
