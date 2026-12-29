@@ -111,6 +111,7 @@ fn v1_database_migrates_without_reseeding_legacy_bootstrap_config() {
     let raw = Connection::open(&db_path).expect("open database for legacy setup");
     raw.execute_batch(
         "DROP TABLE order_item_materials;
+         DROP TABLE profiles;
          DROP TABLE payments;
          DROP TABLE inventory_movements;
          DROP TABLE order_items;
@@ -139,9 +140,9 @@ fn v1_database_migrates_without_reseeding_legacy_bootstrap_config() {
     assert_eq!(user_version, CURRENT_SCHEMA_VERSION);
 
     let applied_migrations: i64 = check
-        .query_row("SELECT COUNT(*) FROM schema_migrations WHERE version BETWEEN 1 AND 5", [], |row| row.get(0))
+        .query_row("SELECT COUNT(*) FROM schema_migrations WHERE version BETWEEN 1 AND 6", [], |row| row.get(0))
         .expect("count applied migrations");
-    assert_eq!(applied_migrations, 5);
+    assert_eq!(applied_migrations, 6);
 
     let business_tables: i64 = check
         .query_row(
@@ -157,6 +158,84 @@ fn v1_database_migrates_without_reseeding_legacy_bootstrap_config() {
 
     check.close().expect("close migration assertions");
     upgraded.close().expect("close upgraded repository");
+}
+
+#[test]
+fn upgrades_pr5_v4_database_without_losing_business_data_or_recreating_indexes() {
+    let root = TempDataRoot::new("pr5-v4-compatibility");
+    let initial = SqliteLocalRepository::open_in_data_root(root.path())
+        .expect("initialize integration schema");
+    let db_path = initial.db_path().to_path_buf();
+    initial.close().expect("close initial repository");
+
+    // Re-shape the current schema metadata to match PR #5's version layout:
+    // v2 business domain, v3 order material requirements, v4 cash-outflow index.
+    // Keep the actual business tables and a customer row to prove data is preserved.
+    let raw = Connection::open(&db_path).expect("open database for PR #5 compatibility setup");
+    raw.execute(
+        "INSERT INTO customers (id, full_name, created_at, updated_at)
+         VALUES ('legacy-customer', 'Legacy Customer', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')",
+        [],
+    ).expect("insert legacy customer");
+    raw.execute_batch(
+        "DROP TABLE profiles;
+         DELETE FROM schema_migrations WHERE version IN (2, 3, 4, 5);
+         INSERT INTO schema_migrations (version, name, applied_at)
+             VALUES (2, 'business_domain_foundation', '2026-01-01T00:00:00Z');
+         INSERT INTO schema_migrations (version, name, applied_at)
+             VALUES (3, 'order_material_requirements', '2026-01-01T00:00:00Z');
+         INSERT INTO schema_migrations (version, name, applied_at)
+             VALUES (4, 'cash_outflow_category_index', '2026-01-01T00:00:00Z');
+         PRAGMA user_version = 4;"
+    ).expect("simulate PR #5 v4 migration history");
+    raw.close().expect("close compatibility setup");
+
+    let upgraded = SqliteLocalRepository::open_in_data_root(root.path())
+        .expect("PR #5 v4 database must upgrade without duplicate-index failure");
+    upgraded.close().expect("close upgraded repository");
+
+    let check = Connection::open(&db_path).expect("reopen upgraded database");
+    let user_version: i64 = check
+        .query_row("PRAGMA user_version", [], |row| row.get(0))
+        .expect("read upgraded schema version");
+    assert_eq!(user_version, CURRENT_SCHEMA_VERSION);
+
+    let preserved_customer: String = check
+        .query_row(
+            "SELECT full_name FROM customers WHERE id = 'legacy-customer'",
+            [],
+            |row| row.get(0),
+        )
+        .expect("legacy business data must remain");
+    assert_eq!(preserved_customer, "Legacy Customer");
+
+    let profiles_table: i64 = check
+        .query_row(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'profiles'",
+            [],
+            |row| row.get(0),
+        )
+        .expect("check profiles table");
+    assert_eq!(profiles_table, 1);
+
+    let payment_index_count: i64 = check
+        .query_row(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name = 'payments_category_date_idx'",
+            [],
+            |row| row.get(0),
+        )
+        .expect("check payment category index");
+    assert_eq!(payment_index_count, 1);
+
+    let profile_migration_count: i64 = check
+        .query_row(
+            "SELECT COUNT(*) FROM schema_migrations WHERE version = 6 AND name = 'ensure_persistent_machine_material_profiles'",
+            [],
+            |row| row.get(0),
+        )
+        .expect("check compatibility migration record");
+    assert_eq!(profile_migration_count, 1);
+    check.close().expect("close compatibility assertions");
 }
 
 #[test]
