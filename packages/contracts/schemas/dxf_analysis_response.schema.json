@@ -1,0 +1,188 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://lasercalc.local/schemas/dxf_analysis_response.schema.json",
+  "title": "DxfAnalysisResponse",
+  "description": "Versioned summary returned by the dxf.analyze JSON-RPC method. Geometry is read-only; this payload contains analysis summaries, not editable drawing data.",
+  "type": "object",
+  "required": [
+    "analysis_version",
+    "file_name",
+    "dxf_version",
+    "unit",
+    "layers",
+    "entity_count",
+    "source_entity_type_counts",
+    "expanded_entity_count",
+    "expanded_entity_type_counts",
+    "measured_path_count",
+    "total_length_drawing_units",
+    "total_length_mm",
+    "by_layer",
+    "warnings"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "analysis_version": {
+      "const": "dxf-analysis-v1"
+    },
+    "file_name": {
+      "type": "string"
+    },
+    "dxf_version": {
+      "type": "string"
+    },
+    "unit": {
+      "type": "object",
+      "required": [
+        "code",
+        "name",
+        "millimeters_per_unit",
+        "is_resolved"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "type": "integer"
+        },
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "millimeters_per_unit": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "is_resolved": {
+          "type": "boolean"
+        }
+      }
+    },
+    "layers": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "name",
+          "color",
+          "is_off",
+          "is_frozen",
+          "is_locked"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "color": {
+            "type": "integer"
+          },
+          "is_off": {
+            "type": "boolean"
+          },
+          "is_frozen": {
+            "type": "boolean"
+          },
+          "is_locked": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    "entity_count": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "source_entity_type_counts": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "integer",
+        "minimum": 0
+      }
+    },
+    "expanded_entity_count": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "expanded_entity_type_counts": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "integer",
+        "minimum": 0
+      }
+    },
+    "measured_path_count": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "total_length_drawing_units": {
+      "type": "number",
+      "minimum": 0
+    },
+    "total_length_mm": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "by_layer": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "layer",
+          "path_count",
+          "total_length_drawing_units",
+          "total_length_mm"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "layer": {
+            "type": "string"
+          },
+          "path_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "total_length_drawing_units": {
+            "type": "number",
+            "minimum": 0
+          },
+          "total_length_mm": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0
+          }
+        }
+      }
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "operation_summary": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "Present when a layer mapping was supplied.",
+      "additionalProperties": true
+    },
+    "vector_time_estimate": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "description": "Present when a valid vector machine profile and layer mapping were supplied.",
+      "additionalProperties": true
+    }
+  }
+}
