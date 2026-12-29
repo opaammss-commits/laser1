@@ -11,6 +11,7 @@ sys.path.insert(0, str(ROOT / "engine"))
 
 from lasercalc_engine.dxf.metadata import (  # noqa: E402
     DxfImportError,
+    MAX_FILE_BYTES_LIMIT,
     inspect_dxf,
     resolve_insunits,
 )
@@ -103,6 +104,17 @@ class DxfMetadataInspectionTests(unittest.TestCase):
             large.write_bytes(b"12345")
             with self.assertRaises(DxfImportError):
                 inspect_dxf(large, max_file_bytes=4)
+
+    def test_file_size_configuration_has_hard_typed_limit(self) -> None:
+        from lasercalc_engine.dxf.metadata import _validated_path
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "small.dxf"
+            path.write_text("x", encoding="utf-8")
+            for value in (0, True, 1.5, MAX_FILE_BYTES_LIMIT + 1):
+                with self.subTest(max_file_bytes=value):
+                    with self.assertRaises(ValueError):
+                        _validated_path(path, value)
 
     def test_rejects_malformed_dxf(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
