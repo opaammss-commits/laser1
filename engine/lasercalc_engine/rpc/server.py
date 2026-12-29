@@ -60,9 +60,12 @@ class RpcServer:
             try:
                 msg = read_frame(self._reader)
             except FrameError as exc:
-                logger.warning("Malformed incoming frame: %s", exc)
+                logger.warning("Malformed incoming frame; closing RPC input: %s", exc)
                 self._send_error(None, ERR_PARSE, str(exc))
-                continue
+                # A framing violation may leave the stream position ambiguous
+                # (for example, an oversized length header). Do not interpret
+                # subsequent bytes as a new request after losing frame sync.
+                break
             if msg is None:
                 logger.info("EOF received on stdin; shutting down cleanly")
                 break
