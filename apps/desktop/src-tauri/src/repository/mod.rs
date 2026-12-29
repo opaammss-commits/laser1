@@ -11,7 +11,10 @@ pub mod sqlite;
 use crate::config::BootstrapConfig;
 use thiserror::Error;
 
-pub use management::{CustomerInput, CustomerRecord, ManagementRepository, ProductInput, ProductRecord};
+pub use management::{
+    CustomerInput, CustomerRecord, ManagementRepository, OrderInput, OrderItemInput,
+    OrderItemRecord, OrderRecord, PaymentInput, PaymentRecord, ProductInput, ProductRecord,
+};
 pub use sqlite::{SqliteLocalRepository, CURRENT_SCHEMA_VERSION};
 
 #[derive(Debug, Error)]
