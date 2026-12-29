@@ -201,6 +201,55 @@ class DxfPathMeasurementTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "non-finite"):
                     _require_finite(values, "fixture geometry")
 
+    def test_non_finite_unit_conversion_is_excluded_from_totals(self) -> None:
+        import ezdxf
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "conversion-overflow.dxf"
+            doc = ezdxf.new("R2013")
+            doc.modelspace().add_line((0, 0), (1, 0))
+            doc.saveas(path)
+
+            with patch(
+                "lasercalc_engine.dxf.measure._measure_entity",
+                return_value=(1e307, "exact", None, None),
+            ):
+                report = measure_modelspace_paths(path, unit_override_code=1)
+
+        self.assertEqual(report.measured_path_count, 0)
+        self.assertEqual(report.total_length_drawing_units, 0.0)
+        self.assertEqual(report.total_length_mm, 0.0)
+        self.assertIsNone(report.measurements[0].length_drawing_units)
+        self.assertTrue(any("converted millimeter length is non-finite" in item
+                            for item in report.warnings))
+
+    def test_accumulated_path_total_overflow_skips_only_overflowing_path(self) -> None:
+        import ezdxf
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "total-overflow.dxf"
+            doc = ezdxf.new("R2013")
+            msp = doc.modelspace()
+            msp.add_line((0, 0), (1, 0), dxfattribs={"layer": "CUT"})
+            msp.add_line((0, 1), (1, 1), dxfattribs={"layer": "CUT"})
+            doc.saveas(path)
+
+            with patch(
+                "lasercalc_engine.dxf.measure._measure_entity",
+                side_effect=[
+                    (8e307, "exact", None, None),
+                    (8e307, "exact", None, None),
+                ],
+            ):
+                report = measure_modelspace_paths(path, unit_override_code=4)
+
+        self.assertEqual(report.measured_path_count, 1)
+        self.assertEqual(report.total_length_drawing_units, 8e307)
+        self.assertEqual(report.by_layer[0].path_count, 1)
+        self.assertIsNone(report.measurements[1].length_drawing_units)
+        self.assertTrue(any("accumulated path total" in item
+                            for item in report.warnings))
+
     def test_exact_line_circle_arc_and_bulge_polyline_lengths(self) -> None:
         import ezdxf
 
