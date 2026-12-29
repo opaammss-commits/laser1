@@ -29,7 +29,7 @@ export type PaymentMethodType =
   | 'settlement'
   | 'other_income';
 
-export type DxfLayerType = 'cut' | 'engrave' | 'score';
+export type DxfLayerType = 'cut' | 'engrave' | 'score' | 'ignore';
 
 export interface Machine {
   id: string;
@@ -134,6 +134,8 @@ export interface DxfSampleFile {
   engraveLengthMm: number;
   scoreLengthMm: number;
   entityCount: number;
+  unitLabel?: string;
+  unitResolved?: boolean;
   paths: DxfPathItem[];
 }
 
