@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { ArrowDownLeft, Layers, Pencil, Plus, Search, Trash2, TrendingDown } from 'lucide-react';
-import { DesktopMaterial, toTomanFromRial } from '../../services/desktopApi';
+import { toTomanFromRial, type DesktopMaterial } from '../../services/desktopApi';
 import { formatToman, toPersianDigits } from '../../utils/formatters';
 import { EmptyState } from '../ui/EmptyState';
 import { ConfirmDialog } from '../ui/ConfirmDialog';
