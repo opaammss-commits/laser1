@@ -14,7 +14,7 @@ pub struct MaterialInput {
 pub struct MaterialRecord {
     pub id: String, pub name: String, pub material_type: String, pub thickness_microns: Option<i64>,
     pub stock_unit: String, pub unit_cost_rial: Option<i64>, pub entry_currency: String,
-    pub low_stock_milli: Option<i64>, pub is_active: bool, pub stock_milli: i64,
+    pub low_stock_milli: Option<i64>, pub is_active: bool, pub stock_milli: i64, pub is_low_stock: bool,
     pub created_at: String, pub updated_at: String,
 }
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -62,6 +62,7 @@ pub struct FinancialSummary {
 pub trait InventoryFinanceRepository: Send + Sync {
     fn create_material(&self, input: MaterialInput) -> Result<MaterialRecord, RepoError>;
     fn list_materials(&self) -> Result<Vec<MaterialRecord>, RepoError>;
+    fn update_material(&self,id:&str,input:MaterialInput)->Result<MaterialRecord,RepoError>;
     fn set_material_active(&self, id: &str, active: bool) -> Result<(), RepoError>;
     fn record_inventory_movement(&self, input: InventoryMovementInput) -> Result<InventoryMovementRecord, RepoError>;
     fn list_inventory_movements(&self, material_id: &str) -> Result<Vec<InventoryMovementRecord>, RepoError>;
@@ -86,6 +87,13 @@ impl InventoryFinanceRepository for SqliteLocalRepository {
             c.execute("INSERT INTO materials(id,name,material_type,thickness_microns,stock_unit,unit_cost_rial,entry_currency,low_stock_milli,created_at,updated_at) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,strftime('%Y-%m-%dT%H:%M:%fZ','now'),strftime('%Y-%m-%dT%H:%M:%fZ','now'))",params![id,i.name,i.material_type,i.thickness_microns,i.stock_unit,i.unit_cost_rial,i.entry_currency,i.low_stock_milli]).map_err(|e|RepoError::Storage(format!("Create material failed: {e}")))?;
             material(c,&id)?.ok_or_else(||RepoError::Storage("Created material could not be loaded".into()))
         })
+    }
+
+    fn update_material(&self,id:&str,mut i:MaterialInput)->Result<MaterialRecord,RepoError>{
+        let id=valid_id(id)?;
+        i.name=clean(&i.name,160,"Material name")?;i.material_type=clean(&i.material_type,80,"Material type")?;i.stock_unit=clean(&i.stock_unit,24,"Stock unit")?;validate_currency(&i.entry_currency)?;
+        if i.thickness_microns.is_some_and(|v|v<=0)||i.unit_cost_rial.is_some_and(|v|v<0)||i.low_stock_milli.is_some_and(|v|v<0){return Err(RepoError::Validation("Thickness must be positive; costs and stock thresholds cannot be negative".into()));}
+        self.with_connection(|c|{let n=c.execute("UPDATE materials SET name=?2,material_type=?3,thickness_microns=?4,stock_unit=?5,unit_cost_rial=?6,entry_currency=?7,low_stock_milli=?8,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?1 AND is_active=1",params![id,i.name,i.material_type,i.thickness_microns,i.stock_unit,i.unit_cost_rial,i.entry_currency,i.low_stock_milli]).map_err(storage)?;if n==0{return Err(RepoError::NotFound("Active material not found".into()));}material(c,&id)?.ok_or_else(||RepoError::Storage("Updated material missing".into()))})
     }
     fn list_materials(&self)->Result<Vec<MaterialRecord>,RepoError>{
         self.with_connection(|c|{
@@ -215,7 +223,7 @@ fn optional(v:Option<String>,max:usize,field:&str)->Result<Option<String>,RepoEr
 fn validate_currency(v:&str)->Result<(),RepoError>{if v=="IRT"||v=="IRR"{Ok(())}else{Err(RepoError::Validation("Currency must be IRT or IRR".into()))}}
 fn storage(e:rusqlite::Error)->RepoError{RepoError::Storage(format!("SQLite operation failed: {e}"))}
 fn material(c:&rusqlite::Connection,id:&str)->Result<Option<MaterialRecord>,RepoError>{
- c.query_row("SELECT m.id,m.name,m.material_type,m.thickness_microns,m.stock_unit,m.unit_cost_rial,m.entry_currency,m.low_stock_milli,m.is_active,COALESCE((SELECT SUM(quantity_delta_milli) FROM inventory_movements WHERE material_id=m.id),0),m.created_at,m.updated_at FROM materials m WHERE m.id=?1",params![id],|r|Ok(MaterialRecord{id:r.get(0)?,name:r.get(1)?,material_type:r.get(2)?,thickness_microns:r.get(3)?,stock_unit:r.get(4)?,unit_cost_rial:r.get(5)?,entry_currency:r.get(6)?,low_stock_milli:r.get(7)?,is_active:r.get::<_,i64>(8)?!=0,stock_milli:r.get(9)?,created_at:r.get(10)?,updated_at:r.get(11)?})).optional().map_err(storage)
+ c.query_row("SELECT m.id,m.name,m.material_type,m.thickness_microns,m.stock_unit,m.unit_cost_rial,m.entry_currency,m.low_stock_milli,m.is_active,COALESCE((SELECT SUM(quantity_delta_milli) FROM inventory_movements WHERE material_id=m.id),0),CASE WHEN m.low_stock_milli IS NOT NULL AND COALESCE((SELECT SUM(quantity_delta_milli) FROM inventory_movements WHERE material_id=m.id),0)<=m.low_stock_milli THEN 1 ELSE 0 END,m.created_at,m.updated_at FROM materials m WHERE m.id=?1",params![id],|r|Ok(MaterialRecord{id:r.get(0)?,name:r.get(1)?,material_type:r.get(2)?,thickness_microns:r.get(3)?,stock_unit:r.get(4)?,unit_cost_rial:r.get(5)?,entry_currency:r.get(6)?,low_stock_milli:r.get(7)?,is_active:r.get::<_,i64>(8)?!=0,stock_milli:r.get(9)?,is_low_stock:r.get::<_,i64>(10)?!=0,created_at:r.get(11)?,updated_at:r.get(12)?})).optional().map_err(storage)
 }
 fn movement(c:&rusqlite::Connection,id:&str)->Result<Option<InventoryMovementRecord>,RepoError>{
  c.query_row("SELECT id,material_id,movement_type,quantity_delta_milli,unit_cost_rial,order_item_id,reference,notes,created_at FROM inventory_movements WHERE id=?1",params![id],|r|Ok(InventoryMovementRecord{id:r.get(0)?,material_id:r.get(1)?,movement_type:r.get(2)?,quantity_delta_milli:r.get(3)?,unit_cost_rial:r.get(4)?,order_item_id:r.get(5)?,reference:r.get(6)?,notes:r.get(7)?,created_at:r.get(8)?})).optional().map_err(storage)
