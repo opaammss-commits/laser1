@@ -166,6 +166,12 @@ export default function App() {
     }
   }, [activeSection, loadPersistentMachines]);
 
+  useEffect(() => {
+    const refreshProfiles = () => void loadPersistentMachines();
+    window.addEventListener('lasercalc:profiles-updated', refreshProfiles);
+    return () => window.removeEventListener('lasercalc:profiles-updated', refreshProfiles);
+  }, [loadPersistentMachines]);
+
   const loadPersistentProducts = useCallback(async () => {
     setProductsLoading(true);
     setProductsError(null);
