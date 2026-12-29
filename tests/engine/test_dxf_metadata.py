@@ -105,6 +105,25 @@ class DxfMetadataInspectionTests(unittest.TestCase):
             with self.assertRaises(DxfImportError):
                 inspect_dxf(large, max_file_bytes=4)
 
+    def test_metadata_entity_scan_obeys_hard_limit(self) -> None:
+        import ezdxf
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "many-entities.dxf"
+            doc = ezdxf.new()
+            msp = doc.modelspace()
+            msp.add_line((0, 0), (1, 0))
+            msp.add_line((0, 1), (1, 1))
+            doc.saveas(path)
+            with self.assertRaisesRegex(DxfImportError, "Modelspace entity limit"):
+                inspect_dxf(path, max_entities=1)
+
+    def test_metadata_entity_limit_rejects_invalid_configuration(self) -> None:
+        for value in (0, True, 1.5, 1_000_001):
+            with self.subTest(max_entities=value):
+                with self.assertRaises(ValueError):
+                    inspect_dxf("not-read.dxf", max_entities=value)
+
     def test_file_size_configuration_has_hard_typed_limit(self) -> None:
         from lasercalc_engine.dxf.metadata import _validated_path
 
