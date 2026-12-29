@@ -430,20 +430,47 @@ os._exit(42)
 #[test]
 fn enforces_rpc_timeout_and_terminates_stalled_worker() {
     let hang_script = r#"
-import struct, sys, time
-header = sys.stdin.buffer.read(4)
-length = struct.unpack(">I", header)[0]
-sys.stdin.buffer.read(length)
-time.sleep(30)
+import json, struct, sys, time
+def read_request():
+    header = sys.stdin.buffer.read(4)
+    if not header:
+        return None
+    length = struct.unpack(">I", header)[0]
+    return json.loads(sys.stdin.buffer.read(length).decode("utf-8"))
+def write_response(request):
+    payload = json.dumps({
+        "jsonrpc": "2.0",
+        "id": request["id"],
+        "result": {
+            "engine_version": "0.1.0",
+            "protocol_version": "1.0",
+            "python_version": "3.11.0",
+            "capabilities": ["engine.ping"],
+            "financial_math_enabled": False
+        }
+    }).encode("utf-8")
+    sys.stdout.buffer.write(struct.pack(">I", len(payload)) + payload)
+    sys.stdout.buffer.flush()
+# Complete one request so the lazy supervisor has started and exposed its PID.
+warmup = read_request()
+if warmup is not None:
+    write_response(warmup)
+# Deliberately stall the next request to exercise timeout retirement.
+request = read_request()
+if request is not None:
+    time.sleep(30)
 "#;
     let sup = python_script_supervisor(
         hang_script,
-        Duration::from_millis(250),
+        Duration::from_secs(2),
         Duration::from_millis(300),
     );
-    // Capture the child PID before the timeout retires the worker. A faulted
-    // supervisor intentionally reports no running PID after termination begins.
-    let pid = sup.status().pid.expect("stalled worker PID missing before call");
+
+    // Sidecar startup is lazy: make one successful RPC before capturing its PID.
+    sup.call("warmup", json!({}), Duration::from_secs(2))
+        .expect("sidecar warmup request should succeed");
+    let pid = sup.status().pid.expect("running sidecar PID missing after warmup");
+
     let start = Instant::now();
     let err = sup
         .call("engine.ping", json!({}), Duration::from_millis(250))
