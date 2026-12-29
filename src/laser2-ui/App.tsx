@@ -243,17 +243,10 @@ export default function App() {
     stockUnit: string; reorderLevelMilli: number; defaultUnitCostToman: number;
     openingStockSheets: number;
   }) => {
-    const saved = payload.id
-      ? await updateMaterial({ ...payload, id: payload.id })
-      : await createMaterial(payload);
-    if (!payload.id && payload.openingStockSheets > 0) {
-      await recordInventoryMovement({
-        materialId: saved.id,
-        quantityDeltaMilli: Math.round(payload.openingStockSheets * 1000),
-        unitCostToman: payload.defaultUnitCostToman,
-        movementType: 'purchase',
-        note: 'موجودی اولیه هنگام ایجاد متریال',
-      });
+    if (payload.id) {
+      await updateMaterial({ ...payload, id: payload.id });
+    } else {
+      await createMaterial(payload, Math.round(payload.openingStockSheets * 1000));
     }
     await loadPersistentInventory();
     notify(payload.id ? 'متریال در SQLite به‌روزرسانی شد.' : 'متریال در SQLite ثبت شد.');
