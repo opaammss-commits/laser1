@@ -729,10 +729,13 @@ fn orders_status_and_partial_payments_are_transactional_and_persistent() {
     repo.close().expect("close repository");
     let reopened = SqliteLocalRepository::open_in_data_root(root.path()).expect("reopen repository");
     let persisted = reopened.list_orders(None).expect("list persisted orders");
-    assert_eq!(persisted.len(), 1);
-    assert_eq!(persisted[0].paid_rial, 1000);
-    assert_eq!(persisted[0].balance_rial, 1600);
-    assert_eq!(persisted[0].items[0].description, "MDF laser cut");
+    assert_eq!(persisted.len(), 2, "both the completed order and stock-limited order must persist");
+    let persisted_paid_order = persisted.iter()
+        .find(|candidate| candidate.id == order.id)
+        .expect("original paid order must persist");
+    assert_eq!(persisted_paid_order.paid_rial, 1000);
+    assert_eq!(persisted_paid_order.balance_rial, 1600);
+    assert_eq!(persisted_paid_order.items[0].description, "MDF laser cut");
     reopened.close().expect("close reopened repository");
 }
 
