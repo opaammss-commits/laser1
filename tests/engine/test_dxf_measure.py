@@ -835,5 +835,70 @@ class DxfPathMeasurementTests(unittest.TestCase):
             self.assertFalse(any("Unsupported DXF entity type TEXT" in item for item in report.warnings))
 
 
+
+    def test_closed_bulge_polyline_counts_closing_arc_exactly_once(self) -> None:
+        import ezdxf
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "closed-bulge.dxf"
+            doc = ezdxf.new("R2013")
+            doc.header["$INSUNITS"] = 4
+            doc.modelspace().add_lwpolyline(
+                [(0, 0, 1.0), (2, 0, 0.0)],
+                format="xyb",
+                close=True,
+            )
+            doc.saveas(path)
+
+            report = measure_modelspace_paths(path)
+            self.assertEqual(report.measured_path_count, 1)
+            # One semicircular bulge (pi) plus the straight closing edge (2).
+            self.assertAlmostEqual(report.total_length_drawing_units, math.pi + 2.0, places=9)
+
+    def test_arc_crossing_zero_degrees_uses_short_sweep(self) -> None:
+        import ezdxf
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "arc-wrap.dxf"
+            doc = ezdxf.new("R2013")
+            doc.header["$INSUNITS"] = 4
+            doc.modelspace().add_arc((0, 0), 10, 350, 10)
+            doc.saveas(path)
+
+            report = measure_modelspace_paths(path)
+            self.assertEqual(report.measured_path_count, 1)
+            self.assertAlmostEqual(
+                report.total_length_drawing_units,
+                10.0 * math.radians(20.0),
+                places=9,
+            )
+
+    def test_partial_ellipse_uses_its_parameter_interval(self) -> None:
+        import ezdxf
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "partial-ellipse.dxf"
+            doc = ezdxf.new("R2013")
+            doc.header["$INSUNITS"] = 4
+            doc.modelspace().add_ellipse(
+                center=(0, 0),
+                major_axis=(2, 0),
+                ratio=0.5,
+                start_param=0.0,
+                end_param=math.pi / 2.0,
+            )
+            doc.saveas(path)
+
+            report = measure_modelspace_paths(path)
+            self.assertEqual(report.measured_path_count, 1)
+            self.assertEqual(report.measurements[0].method, "adaptive_simpson")
+            # Quarter ellipse with semi-axes 2 and 1.
+            self.assertAlmostEqual(
+                report.total_length_drawing_units,
+                2.422112055136919,
+                places=6,
+            )
+
+
 if __name__ == "__main__":
     unittest.main()
