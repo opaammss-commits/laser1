@@ -76,6 +76,13 @@ pub fn run() {
             commands::list_products,
             commands::update_product,
             commands::archive_product,
+            commands::create_order,
+            commands::get_order,
+            commands::list_orders,
+            commands::update_order,
+            commands::archive_order,
+            commands::record_payment,
+            commands::list_payments,
         ])
         .build(tauri::generate_context!())
         .expect("error while building LaserCalc desktop application");
