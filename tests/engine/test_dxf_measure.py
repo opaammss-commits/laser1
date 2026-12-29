@@ -560,7 +560,7 @@ class DxfPathMeasurementTests(unittest.TestCase):
             self.assertEqual(len({item.instance_path for item in report.measurements}), 4)
             self.assertTrue(
                 all(
-                    item.instance_path[0] == "ARRAY_WRAPPER"
+                    item.instance_path[0] == "ARRAY_WRAPPER[0]"
                     and item.instance_path[1] == "TRANSFORMED_PART[0]"
                     for item in report.measurements
                 )
