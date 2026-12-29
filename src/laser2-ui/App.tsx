@@ -494,9 +494,6 @@ export default function App() {
         notify(`سفارش ${updated.order_number} به‌روزرسانی شد.`);
         return;
       }
-      if (payload.status === 'delivered') {
-        throw new Error('وضعیت «تحویل شده» هنوز در گردش‌کار backend پشتیبانی نمی‌شود.');
-      }
       if (payload.depositAmount > payload.totalAmount) {
         throw new Error('بیعانه نمی‌تواند از مبلغ کل سفارش بیشتر باشد.');
       }
@@ -530,9 +527,6 @@ export default function App() {
   };
 
   const transitionDesktopOrder = async (order: DesktopOrder, target: OrderStatus) => {
-    if (target === 'delivered') {
-      throw new Error('وضعیت «تحویل شده» هنوز در گردش‌کار backend پشتیبانی نمی‌شود.');
-    }
     if (target === 'new') return;
     const sequence: DesktopOrder['status'][] =
       target === 'in_progress'
@@ -586,10 +580,6 @@ export default function App() {
       notify(error instanceof Error ? error.message : 'ثبت بازپرداخت ناموفق بود.', 'info');
       await Promise.all([loadPersistentOrders(), loadPersistentFinance()]);
     }
-  };
-
-  const handleDeleteOrder = (_orderId: string) => {
-    notify('حذف سفارش تا زمان اضافه‌شدن API امن حذف، غیرفعال است.', 'info');
   };
 
   // Finance entries are immutable ledger records stored in SQLite.
@@ -683,7 +673,6 @@ export default function App() {
               onUpdateStatus={handleUpdateOrderStatus}
               onRecordPayment={handleRecordOrderPayment}
               onRecordRefund={handleRecordOrderRefund}
-              onDeleteOrder={handleDeleteOrder}
               prefillOrder={orderPrefill}
               onClearPrefill={() => setOrderPrefill(null)}
             />
