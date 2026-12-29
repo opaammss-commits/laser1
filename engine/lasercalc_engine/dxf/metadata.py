@@ -7,6 +7,10 @@ from pathlib import Path
 from typing import Any
 
 DEFAULT_MAX_FILE_BYTES = 100 * 1024 * 1024
+MAX_FILE_BYTES_LIMIT = 100 * 1024 * 1024
+DEFAULT_MAX_MODELSPACE_ENTITIES = 250_000
+MAX_MODELSPACE_ENTITIES_LIMIT = 1_000_000
+MAX_LAYER_COUNT_LIMIT = 10_000
 
 # AutoCAD INSUNITS values mapped to millimeters per drawing unit.
 _UNIT_FACTORS_TO_MM: dict[int, tuple[str, float]] = {
@@ -66,6 +70,8 @@ class DxfDocumentMetadata:
 
 def resolve_insunits(code: int) -> DxfUnit:
     """Resolve an INSUNITS code without guessing for unitless/unknown values."""
+    if isinstance(code, bool) or not isinstance(code, int):
+        raise ValueError("INSUNITS code must be an integer")
     if code == 0:
         return DxfUnit(0, None, None, False)
     resolved = _UNIT_FACTORS_TO_MM.get(code)
@@ -92,8 +98,14 @@ def _validated_path(
         raise DxfImportError(f"Unable to inspect DXF file: {exc}") from exc
     if size <= 0:
         raise DxfImportError("DXF file is empty")
+    if isinstance(max_file_bytes, bool) or not isinstance(max_file_bytes, int):
+        raise ValueError("max_file_bytes must be an integer")
     if max_file_bytes <= 0:
         raise ValueError("max_file_bytes must be greater than zero")
+    if max_file_bytes > MAX_FILE_BYTES_LIMIT:
+        raise ValueError(
+            f"max_file_bytes cannot exceed the safety limit ({MAX_FILE_BYTES_LIMIT})"
+        )
     if size > max_file_bytes:
         raise DxfImportError(
             f"DXF file exceeds the configured size limit ({max_file_bytes} bytes)"
@@ -109,14 +121,17 @@ def _load_document(
     path, size = _validated_path(file_path, max_file_bytes)
     try:
         import ezdxf
-        from ezdxf import DXFError
     except ImportError as exc:
         raise DxfImportError(
             "DXF support is not installed; install the engine geometry extra"
         ) from exc
     try:
         return path, size, ezdxf.readfile(path)
-    except (OSError, DXFError, ValueError, TypeError) as exc:
+    except MemoryError:
+        raise
+    except Exception as exc:
+        # Parser internals can raise unexpected ordinary exceptions on damaged files.
+        # Memory exhaustion must propagate rather than being disguised as a bad file.
         raise DxfImportError(f"Unable to read DXF document: {exc}") from exc
 
 
@@ -152,20 +167,43 @@ def inspect_dxf(
     file_path: str | Path,
     *,
     max_file_bytes: int = DEFAULT_MAX_FILE_BYTES,
+    max_entities: int = DEFAULT_MAX_MODELSPACE_ENTITIES,
 ) -> DxfDocumentMetadata:
     """Read document metadata without modifying the source file."""
+    if isinstance(max_entities, bool) or not isinstance(max_entities, int):
+        raise ValueError("max_entities must be an integer")
+    if max_entities <= 0:
+        raise ValueError("max_entities must be greater than zero")
+    if max_entities > MAX_MODELSPACE_ENTITIES_LIMIT:
+        raise ValueError(
+            "max_entities cannot exceed the safety limit "
+            f"({MAX_MODELSPACE_ENTITIES_LIMIT})"
+        )
     path, size, document = _load_document(file_path, max_file_bytes)
     modelspace = document.modelspace()
-    layers = tuple(
-        DxfLayerMetadata(
-            name=str(layer.dxf.name),
-            color=int(layer.dxf.color),
-            is_off=bool(layer.is_off()),
-            is_frozen=bool(layer.is_frozen()),
-            is_locked=bool(layer.is_locked()),
+    layer_records: list[DxfLayerMetadata] = []
+    for index, layer in enumerate(document.layers):
+        if index >= MAX_LAYER_COUNT_LIMIT:
+            raise DxfImportError(
+                f"DXF exceeds the layer count safety limit ({MAX_LAYER_COUNT_LIMIT})"
+            )
+        layer_records.append(
+            DxfLayerMetadata(
+                name=str(layer.dxf.name),
+                color=int(layer.dxf.color),
+                is_off=bool(layer.is_off()),
+                is_frozen=bool(layer.is_frozen()),
+                is_locked=bool(layer.is_locked()),
+            )
         )
-        for layer in document.layers
-    )
+    layers = tuple(layer_records)
+    modelspace_entity_count = 0
+    for _entity in modelspace:
+        modelspace_entity_count += 1
+        if modelspace_entity_count > max_entities:
+            raise DxfImportError(
+                f"DXF exceeds the configured Modelspace entity limit ({max_entities})"
+            )
     unit = resolve_insunits(int(document.header.get("$INSUNITS", 0) or 0))
     extmin = _vec3_tuple(document.header.get("$EXTMIN"))
     extmax = _vec3_tuple(document.header.get("$EXTMAX"))
@@ -183,7 +221,7 @@ def inspect_dxf(
         unit=unit,
         layer_count=len(layers),
         layers=layers,
-        modelspace_entity_count=sum(1 for _ in modelspace),
+        modelspace_entity_count=modelspace_entity_count,
         extents_min=extmin,
         extents_max=extmax,
         warnings=warnings,
