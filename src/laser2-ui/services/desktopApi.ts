@@ -446,3 +446,78 @@ export async function recordInventoryMovement(input: InventoryMovementInput): Pr
   }});
 }
 
+
+
+export interface DesktopProduct {
+  id: string;
+  sku: string | null;
+  name: string;
+  description: string | null;
+  specifications_json: string;
+  material_id: string | null;
+  material_quantity_milli: number | null;
+  base_price_rial: number | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SaveDesktopProductInput {
+  id?: string;
+  sku?: string;
+  name: string;
+  description?: string;
+  specificationsJson?: string;
+  materialId?: string;
+  materialQuantityMilli?: number;
+  basePriceToman?: number;
+}
+
+function toProductPayload(input: SaveDesktopProductInput) {
+  const name = input.name.trim();
+  if (!name) throw new Error('نام محصول الزامی است.');
+  const specs = input.specificationsJson?.trim() || '{}';
+  let parsed: unknown;
+  try { parsed = JSON.parse(specs); } catch { throw new Error('مشخصات محصول باید JSON معتبر باشد.'); }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error('مشخصات محصول باید یک شیء JSON باشد.');
+  }
+  const basePriceRial = input.basePriceToman === undefined || input.basePriceToman === null
+    ? null
+    : input.basePriceToman * 10;
+  if (basePriceRial !== null && (!Number.isSafeInteger(basePriceRial) || basePriceRial < 0)) {
+    throw new Error('قیمت پایه محصول نامعتبر است.');
+  }
+  if (input.materialQuantityMilli !== undefined
+    && (!Number.isSafeInteger(input.materialQuantityMilli) || input.materialQuantityMilli < 0)) {
+    throw new Error('مقدار مصرف متریال نامعتبر است.');
+  }
+  return {
+    sku: input.sku?.trim() || null,
+    name,
+    description: input.description?.trim() || null,
+    specifications_json: JSON.stringify(parsed),
+    material_id: input.materialId?.trim() || null,
+    material_quantity_milli: input.materialQuantityMilli ?? null,
+    base_price_rial: basePriceRial,
+  };
+}
+
+export async function listProducts(search?: string): Promise<DesktopProduct[]> {
+  return invokeCommand<DesktopProduct[]>('list_products', { search: search?.trim() || null });
+}
+
+export async function createProduct(input: SaveDesktopProductInput): Promise<DesktopProduct> {
+  return invokeCommand<DesktopProduct>('create_product', { product: toProductPayload(input) });
+}
+
+export async function updateProduct(input: SaveDesktopProductInput & { id: string }): Promise<DesktopProduct> {
+  if (!input.id.trim()) throw new Error('شناسه محصول نامعتبر است.');
+  return invokeCommand<DesktopProduct>('update_product', {
+    product: { id: input.id, ...toProductPayload(input) },
+  });
+}
+
+export async function archiveProduct(id: string): Promise<void> {
+  if (!id.trim()) throw new Error('شناسه محصول نامعتبر است.');
+  return invokeCommand<void>('archive_product', { id });
+}
