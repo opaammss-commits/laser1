@@ -8,9 +8,10 @@ on:
   workflow_dispatch:
   # One-time first-preview build trigger; future commits do not rebuild installers.
   push:
-    branches: [feature/dxf-import-foundation]
+    branches: [feature/dxf-import-foundation, "qa/**"]
     paths:
       - installer/BUILD_FIRST_PREVIEW
+      - .github/workflows/release-windows.yml
 
 jobs:
   build-windows:
