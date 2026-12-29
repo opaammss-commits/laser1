@@ -42,6 +42,13 @@ Baseline reviewed on 2026-12-29.
 - [x] Phase 0 Verification completed successfully on the same commit, including Windows WebView2 end-to-end, Windows Rust/sidecar integration, Python DXF tests, and Linux contract/build checks.
 - [x] Pull request #14 remains open and draft; no merge to `main` was performed.
 
+## Synthetic workshop-style acceptance fixture (2026-12-29)
+
+- [x] Generate a deterministic R2013 DXF in the automated test using ezdxf, with explicit millimeter units, seven named layers, LINE, closed LWPOLYLINE, CIRCLE, ARC, ELLIPSE, SPLINE, a scaled INSERT block, and a TEXT annotation.
+- [x] Run metadata inspection, bounded preview generation, path measurement, explicit layer-operation mapping, and vector-time estimation against that generated file in one end-to-end test (`test_complex_workshop_drawing_measurement_and_preview`).
+- [x] Assert the 3-4-5 mm calibration line, 10×10 mm closed profile, 2× transformed block length, unit/layer/entity metadata, finite preview coordinates, mapped operation totals, and finite positive time estimate.
+- [ ] This is a synthetic workshop-style fixture, not a CorelDRAW-exported customer drawing. It validates the pipeline but does not replace validation against the actual workshop export.
+
 ## Remaining acceptance work
 
 - [ ] Validate at least one representative DXF exported from the workshop's actual CorelDRAW/design workflow.
