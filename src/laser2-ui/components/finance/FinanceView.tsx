@@ -4,7 +4,6 @@ import {
   ArrowUpRight,
   Plus,
   Search,
-  Trash2,
 } from 'lucide-react';
 import type {
   Customer,
@@ -22,7 +21,6 @@ import {
   getOrderRemaining,
   getTodayIso,
 } from '../../utils/formatters';
-import { ConfirmDialog } from '../ui/ConfirmDialog';
 import { EmptyState } from '../ui/EmptyState';
 import { Modal } from '../ui/Modal';
 import type { DesktopFinancialSummary } from '../../services/desktopApi';
@@ -36,7 +34,6 @@ interface FinanceViewProps {
   error: string | null;
   onRetry: () => void;
   onAddTransaction: (tx: Omit<Transaction, 'id'>) => void;
-  onDeleteTransaction: (txId: string) => void;
 }
 
 type FinanceTab = 'overview' | 'transactions' | 'profitability';
@@ -50,7 +47,6 @@ export function FinanceView({
   error,
   onRetry,
   onAddTransaction,
-  onDeleteTransaction,
 }: FinanceViewProps) {
   const [activeTab, setActiveTab] = useState<FinanceTab>('overview');
   const [reportPeriod, setReportPeriod] = useState<'monthly' | 'yearly'>('monthly');
@@ -61,7 +57,6 @@ export function FinanceView({
   const [txSearch, setTxSearch] = useState('');
 
   const [modalType, setModalType] = useState<'income' | 'expense' | null>(null);
-  const [deleteTarget, setDeleteTarget] = useState<Transaction | null>(null);
 
   // Transaction form state
   const [amount, setAmount] = useState<number>(0);
@@ -523,7 +518,6 @@ export function FinanceView({
                       <th className="py-3 px-4 text-start">دسته / نوع پرداخت</th>
                       <th className="py-3 px-4 text-start">مشتری</th>
                       <th className="py-3 px-4 text-start">مبلغ</th>
-                      <th className="py-3 px-4 text-end">حذف</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-[#202632]">
@@ -561,16 +555,6 @@ export function FinanceView({
                           }`}
                         >
                           {tx.type === 'income' ? '+' : '−'} {formatToman(tx.amount)}
-                        </td>
-                        <td className="py-3.5 px-4 text-end whitespace-nowrap">
-                          <button
-                            type="button"
-                            onClick={() => setDeleteTarget(tx)}
-                            className="p-1.5 rounded-md text-slate-400 hover:text-rose-600 hover:bg-rose-500/10 dark:hover:text-rose-400 cursor-pointer"
-                            aria-label="حذف تراکنش"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
                         </td>
                       </tr>
                     ))}
@@ -825,19 +809,6 @@ export function FinanceView({
         </form>
       </Modal>
 
-      <ConfirmDialog
-        open={Boolean(deleteTarget)}
-        onClose={() => setDeleteTarget(null)}
-        onConfirm={() => {
-          if (deleteTarget) onDeleteTransaction(deleteTarget.id);
-        }}
-        title="حذف تراکنش"
-        message={
-          deleteTarget
-            ? `آیا از حذف تراکنش «${deleteTarget.title}» اطمینان دارید؟`
-            : ''
-        }
-      />
     </div>
   );
 }
