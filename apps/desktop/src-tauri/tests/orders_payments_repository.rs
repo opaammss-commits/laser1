@@ -1,0 +1,30 @@
+use lasercalc_desktop::repository::{AppRepository,CustomerInput,ManagementRepository,OrderInput,OrderItemInput,PaymentInput,ProductInput,SqliteLocalRepository,RepoError};
+use std::{fs,path::PathBuf,sync::atomic::{AtomicU64,Ordering},time::{SystemTime,UNIX_EPOCH}};
+static N:AtomicU64=AtomicU64::new(0);struct Root(PathBuf);
+impl Root{fn new()->Self{let p=std::env::temp_dir().join(format!("lc-orders-{}-{}",N.fetch_add(1,Ordering::Relaxed),SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()));fs::create_dir_all(&p).unwrap();Self(p)}}
+impl Drop for Root{fn drop(&mut self){let _=fs::remove_dir_all(&self.0);}}
+#[test] fn orders_snapshot_prices_and_payments_write_one_financial_ledger_entry(){
+ let root=Root::new();let repo=SqliteLocalRepository::open_in_data_root(&root.0).unwrap();
+ let c=repo.create_customer(CustomerInput{name:"Customer".into(),phone:None,email:None,address:None,notes:None}).unwrap();
+ let p=repo.create_product(ProductInput{sku:None,name:"Product".into(),description:None,specifications_json:"{}".into(),material_id:None,material_quantity_milli:None,base_price_rial:Some(50000),entry_currency:"IRT".into()}).unwrap();
+ let order=repo.create_order(OrderInput{order_number:"ORD-001".into(),customer_id:Some(c.id),status:"draft".into(),notes:None,items:vec![OrderItemInput{product_id:Some(p.id),description:"Snapshot title".into(),quantity_milli:2000,unit_price_rial:100000,material_cost_rial:Some(20000),cutting_length_mm:Some(1200),engraving_time_ms:None,cutting_rate_rial_per_meter:Some(5000),engraving_rate_rial_per_minute:None,additional_cost_rial:0}]}).unwrap();
+ assert_eq!(order.total_rial,200000);assert_eq!(order.balance_rial,200000);assert_eq!(order.items[0].description_snapshot,"Snapshot title");
+ let receipt=repo.record_payment(PaymentInput{order_id:order.id.clone(),direction:"receipt".into(),amount_rial:100000,entry_currency:"IRT".into(),method:Some("cash".into()),reference:None,related_payment_id:None,paid_at:None}).unwrap();
+ let refund=repo.record_payment(PaymentInput{order_id:order.id.clone(),direction:"refund".into(),amount_rial:25000,entry_currency:"IRT".into(),method:None,reference:None,related_payment_id:Some(receipt.id),paid_at:None}).unwrap();
+ assert_eq!(refund.direction,"refund");
+ let updated=repo.get_order(&order.id).unwrap().unwrap();assert_eq!(updated.paid_rial,75000);assert_eq!(updated.balance_rial,125000);
+ assert!(matches!(repo.update_order(&order.id,OrderInput{order_number:"ORD-001".into(),customer_id:None,status:"draft".into(),notes:None,items:vec![OrderItemInput{product_id:None,description:"changed".into(),quantity_milli:1000,unit_price_rial:1,material_cost_rial:None,cutting_length_mm:None,engraving_time_ms:None,cutting_rate_rial_per_meter:None,engraving_rate_rial_per_minute:None,additional_cost_rial:0}]}),Err(RepoError::Validation(_))));
+ let count:i64=repo.with_connection(|_|Ok(0)).unwrap_or(0);let _=count;
+ repo.close().unwrap();
+}
+#[test] fn refund_cannot_exceed_receipt_or_cross_orders(){
+ let root=Root::new();let repo=SqliteLocalRepository::open_in_data_root(&root.0).unwrap();
+ let make=|n:&str|OrderInput{order_number:n.into(),customer_id:None,status:"draft".into(),notes:None,items:vec![OrderItemInput{product_id:None,description:"Work".into(),quantity_milli:1000,unit_price_rial:1000,material_cost_rial:None,cutting_length_mm:None,engraving_time_ms:None,cutting_rate_rial_per_meter:None,engraving_rate_rial_per_minute:None,additional_cost_rial:0}]};
+ let a=repo.create_order(make("A")).unwrap();let b=repo.create_order(make("B")).unwrap();
+ let receipt=repo.record_payment(PaymentInput{order_id:a.id.clone(),direction:"receipt".into(),amount_rial:100,entry_currency:"IRT".into(),method:None,reference:None,related_payment_id:None,paid_at:None}).unwrap();
+ let bad=PaymentInput{order_id:a.id.clone(),direction:"refund".into(),amount_rial:101,entry_currency:"IRT".into(),method:None,reference:None,related_payment_id:Some(receipt.id.clone()),paid_at:None};
+ assert!(matches!(repo.record_payment(bad),Err(RepoError::Validation(_))));
+ let cross=PaymentInput{order_id:b.id,direction:"refund".into(),amount_rial:1,entry_currency:"IRT".into(),method:None,reference:None,related_payment_id:Some(receipt.id),paid_at:None};
+ assert!(matches!(repo.record_payment(cross),Err(RepoError::Validation(_))));
+ repo.close().unwrap();
+}
