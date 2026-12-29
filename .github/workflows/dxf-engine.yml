@@ -1,0 +1,45 @@
+name: DXF Engine Tests
+
+on:
+  push:
+    branches:
+      - feature/dxf-engine-planarity-guard
+      - feature/dxf-engine-completion
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dxf-engine-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  dxf-engine-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: engine/pyproject.toml
+
+      - name: Install DXF engine and test dependencies
+        run: python -m pip install -e "./engine[dev,geometry]"
+
+      - name: Run DXF engine unit tests
+        run: >-
+          python -m unittest
+          tests/engine/test_dxf_metadata.py
+          tests/engine/test_dxf_entities.py
+          tests/engine/test_dxf_measure.py
+          tests/engine/test_dxf_preview.py
+          tests/engine/test_dxf_operations.py
+          tests/engine/test_dxf_time_estimation.py
+          tests/engine/test_dxf_raster_estimation.py
+          -v
