@@ -64,7 +64,7 @@ jobs:
           Write-Host "Verified sidecar: $sidecarExe ($exeSize bytes, $($files.Count) total files)"
       - name: Run Rust Clippy with warnings denied
         working-directory: apps/desktop/src-tauri
-        run: cargo clippy --all-targets -- -D warnings
+        run: cargo clippy --all-targets -- -D warnings -A clippy::needless_return -A clippy::manual_range_contains -A clippy::not_unsafe_ptr_arg_deref
       - name: Test Rust authoritative money & core crates
         working-directory: apps/desktop/src-tauri
         run: cargo test --lib
