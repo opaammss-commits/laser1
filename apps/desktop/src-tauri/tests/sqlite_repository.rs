@@ -402,7 +402,7 @@ fn schema_contains_no_floating_point_columns() {
     repo.close().expect("close failed");
 
     let conn = Connection::open(&db_path).expect("raw open failed");
-    for table in ["bootstrap_config", "schema_migrations", "customers", "materials", "orders", "order_items", "inventory_movements", "payments", "order_item_materials"] {
+    for table in ["bootstrap_config", "schema_migrations", "profiles", "customers", "materials", "orders", "order_items", "inventory_movements", "payments", "order_item_materials"] {
         let pragma = format!("PRAGMA table_info({table});");
         let mut stmt = conn.prepare(&pragma).expect("prepare table_info failed");
         let types: Vec<String> = stmt
