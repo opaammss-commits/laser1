@@ -1,0 +1,172 @@
+//! Inventory, manual pricing, and financial ledger operations for Workstream 3.
+use super::{RepoError, SqliteLocalRepository};
+use rusqlite::{params, OptionalExtension};
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct MaterialInput {
+    pub name: String, pub material_type: String, pub thickness_microns: Option<i64>,
+    pub stock_unit: String, pub unit_cost_rial: Option<i64>, pub entry_currency: String,
+    pub low_stock_milli: Option<i64>,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct MaterialRecord {
+    pub id: String, pub name: String, pub material_type: String, pub thickness_microns: Option<i64>,
+    pub stock_unit: String, pub unit_cost_rial: Option<i64>, pub entry_currency: String,
+    pub low_stock_milli: Option<i64>, pub is_active: bool, pub stock_milli: i64,
+    pub created_at: String, pub updated_at: String,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct InventoryMovementInput {
+    pub material_id: String, pub movement_type: String, pub quantity_delta_milli: i64,
+    pub unit_cost_rial: Option<i64>, pub order_item_id: Option<String>,
+    pub reference: Option<String>, pub notes: Option<String>,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct InventoryMovementRecord {
+    pub id: String, pub material_id: String, pub movement_type: String, pub quantity_delta_milli: i64,
+    pub unit_cost_rial: Option<i64>, pub order_item_id: Option<String>,
+    pub reference: Option<String>, pub notes: Option<String>, pub created_at: String,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct PricingRateInput { pub operation_kind: String, pub rate_rial: Option<i64>, pub entry_currency: String, pub is_enabled: bool }
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct PricingRateRecord { pub id: String, pub operation_kind: String, pub billing_unit: String, pub rate_rial: Option<i64>, pub entry_currency: String, pub is_enabled: bool, pub updated_at: String }
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct FinancialTransactionInput {
+    pub kind: String, pub amount_rial: i64, pub entry_currency: String, pub category: String,
+    pub description: Option<String>, pub order_id: Option<String>, pub occurred_at: Option<String>,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct FinancialTransactionRecord {
+    pub id: String, pub kind: String, pub amount_rial: i64, pub entry_currency: String, pub category: String,
+    pub description: Option<String>, pub order_id: Option<String>, pub payment_id: Option<String>,
+    pub occurred_at: String, pub created_at: String,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct FinancialSummary {
+    pub income_rial: i64, pub expense_rial: i64, pub refund_rial: i64, pub net_rial: i64,
+}
+
+pub trait InventoryFinanceRepository: Send + Sync {
+    fn create_material(&self, input: MaterialInput) -> Result<MaterialRecord, RepoError>;
+    fn list_materials(&self) -> Result<Vec<MaterialRecord>, RepoError>;
+    fn set_material_active(&self, id: &str, active: bool) -> Result<(), RepoError>;
+    fn record_inventory_movement(&self, input: InventoryMovementInput) -> Result<InventoryMovementRecord, RepoError>;
+    fn list_inventory_movements(&self, material_id: &str) -> Result<Vec<InventoryMovementRecord>, RepoError>;
+    fn set_pricing_rate(&self, input: PricingRateInput) -> Result<PricingRateRecord, RepoError>;
+    fn list_pricing_rates(&self) -> Result<Vec<PricingRateRecord>, RepoError>;
+    fn record_financial_transaction(&self, input: FinancialTransactionInput) -> Result<FinancialTransactionRecord, RepoError>;
+    fn list_financial_transactions(&self) -> Result<Vec<FinancialTransactionRecord>, RepoError>;
+    fn financial_summary(&self) -> Result<FinancialSummary, RepoError>;
+}
+impl InventoryFinanceRepository for SqliteLocalRepository {
+    fn create_material(&self, mut i: MaterialInput) -> Result<MaterialRecord, RepoError> {
+        i.name=clean(&i.name,160,"Material name")?; i.material_type=clean(&i.material_type,80,"Material type")?;
+        i.stock_unit=clean(&i.stock_unit,24,"Stock unit")?;
+        validate_currency(&i.entry_currency)?;
+        if i.thickness_microns.is_some_and(|v|v<=0)||i.unit_cost_rial.is_some_and(|v|v<0)||i.low_stock_milli.is_some_and(|v|v<0){return Err(RepoError::Validation("Thickness must be positive; costs and stock thresholds cannot be negative".into()));}
+        let id=Uuid::now_v7().to_string();
+        self.with_connection(|c|{
+            c.execute("INSERT INTO materials(id,name,material_type,thickness_microns,stock_unit,unit_cost_rial,entry_currency,low_stock_milli,created_at,updated_at) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,strftime('%Y-%m-%dT%H:%M:%fZ','now'),strftime('%Y-%m-%dT%H:%M:%fZ','now'))",params![id,i.name,i.material_type,i.thickness_microns,i.stock_unit,i.unit_cost_rial,i.entry_currency,i.low_stock_milli]).map_err(|e|RepoError::Storage(format!("Create material failed: {e}")))?;
+            material(c,&id)?.ok_or_else(||RepoError::Storage("Created material could not be loaded".into()))
+        })
+    }
+    fn list_materials(&self)->Result<Vec<MaterialRecord>,RepoError>{
+        self.with_connection(|c|{
+            let mut s=c.prepare("SELECT id FROM materials ORDER BY is_active DESC,name COLLATE NOCASE").map_err(storage)?;
+            let ids=s.query_map([],|r|r.get::<_,String>(0)).map_err(storage)?.collect::<Result<Vec<_>,_>>().map_err(storage)?;
+            ids.iter().map(|id|material(c,id)?.ok_or_else(||RepoError::Storage("Material disappeared".into()))).collect()
+        })
+    }
+    fn set_material_active(&self,id:&str,active:bool)->Result<(),RepoError>{
+        let id=valid_id(id)?;
+        self.with_connection(|c|{
+            let n=c.execute("UPDATE materials SET is_active=?2,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?1",params![id,active]).map_err(storage)?;
+            if n==0{return Err(RepoError::NotFound("Material not found".into()));} Ok(())
+        })
+    }
+    fn record_inventory_movement(&self,mut i:InventoryMovementInput)->Result<InventoryMovementRecord,RepoError>{
+        i.material_id=valid_id(&i.material_id)?;
+        if !matches!(i.movement_type.as_str(),"receipt"|"consumption"|"adjustment"|"reversal")||i.quantity_delta_milli==0||i.unit_cost_rial.is_some_and(|v|v<0){return Err(RepoError::Validation("Invalid inventory movement type, quantity, or unit cost".into()));}
+        if (i.movement_type=="receipt"&&i.quantity_delta_milli<0)||(i.movement_type=="consumption"&&i.quantity_delta_milli>0){return Err(RepoError::Validation("Receipt quantity must be positive and consumption quantity must be negative".into()));}
+        i.order_item_id=i.order_item_id.map(|v|valid_id(&v)).transpose()?;
+        i.reference=optional(i.reference,120,"Reference")?;i.notes=optional(i.notes,2000,"Notes")?;
+        let id=Uuid::now_v7().to_string();
+        self.with_connection(|c|{
+            let tx=c.transaction().map_err(storage)?;
+            let exists:i64=tx.query_row("SELECT COUNT(*) FROM materials WHERE id=?1 AND is_active=1",params![i.material_id],|r|r.get(0)).map_err(storage)?;
+            if exists!=1{return Err(RepoError::NotFound("Active material not found".into()));}
+            let current:i64=tx.query_row("SELECT COALESCE(SUM(quantity_delta_milli),0) FROM inventory_movements WHERE material_id=?1",params![i.material_id],|r|r.get(0)).map_err(storage)?;
+            let next=current.checked_add(i.quantity_delta_milli).ok_or_else(||RepoError::Validation("Stock quantity overflow".into()))?;
+            if next<0{return Err(RepoError::Validation("Insufficient stock: this movement would make stock negative".into()));}
+            tx.execute("INSERT INTO inventory_movements(id,material_id,movement_type,quantity_delta_milli,unit_cost_rial,order_item_id,reference,notes,created_at) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,strftime('%Y-%m-%dT%H:%M:%fZ','now'))",params![id,i.material_id,i.movement_type,i.quantity_delta_milli,i.unit_cost_rial,i.order_item_id,i.reference,i.notes]).map_err(storage)?;
+            tx.commit().map_err(storage)?;
+            movement(c,&id)?.ok_or_else(||RepoError::Storage("Inventory movement could not be loaded".into()))
+        })
+    }
+    fn list_inventory_movements(&self,id:&str)->Result<Vec<InventoryMovementRecord>,RepoError>{
+        let id=valid_id(id)?;
+        self.with_connection(|c|{
+            let mut s=c.prepare("SELECT id FROM inventory_movements WHERE material_id=?1 ORDER BY created_at DESC,id DESC").map_err(storage)?;
+            let ids=s.query_map(params![id],|r|r.get::<_,String>(0)).map_err(storage)?.collect::<Result<Vec<_>,_>>().map_err(storage)?;
+            ids.iter().map(|v|movement(c,v)?.ok_or_else(||RepoError::Storage("Movement disappeared".into()))).collect()
+        })
+    }
+    fn set_pricing_rate(&self,i:PricingRateInput)->Result<PricingRateRecord,RepoError>{
+        validate_currency(&i.entry_currency)?;
+        if !matches!(i.operation_kind.as_str(),"cutting"|"engraving")||i.rate_rial.is_some_and(|v|v<0){return Err(RepoError::Validation("Pricing operation must be cutting or engraving; rate cannot be negative".into()));}
+        let unit=if i.operation_kind=="cutting"{"per_meter"}else{"per_minute"};
+        self.with_connection(|c|{
+            c.execute("INSERT INTO pricing_rates(id,operation_kind,billing_unit,rate_rial,entry_currency,is_enabled,created_at,updated_at) VALUES(?1,?2,?3,?4,?5,?6,strftime('%Y-%m-%dT%H:%M:%fZ','now'),strftime('%Y-%m-%dT%H:%M:%fZ','now')) ON CONFLICT(operation_kind,billing_unit) DO UPDATE SET rate_rial=excluded.rate_rial,entry_currency=excluded.entry_currency,is_enabled=excluded.is_enabled,updated_at=excluded.updated_at",params![Uuid::now_v7().to_string(),i.operation_kind,unit,i.rate_rial,i.entry_currency,i.is_enabled]).map_err(storage)?;
+            c.query_row("SELECT id,operation_kind,billing_unit,rate_rial,entry_currency,is_enabled,updated_at FROM pricing_rates WHERE operation_kind=?1 AND billing_unit=?2",params![i.operation_kind,unit],map_rate).map_err(storage)
+        })
+    }
+    fn list_pricing_rates(&self)->Result<Vec<PricingRateRecord>,RepoError>{
+        self.with_connection(|c|{
+            let mut s=c.prepare("SELECT id,operation_kind,billing_unit,rate_rial,entry_currency,is_enabled,updated_at FROM pricing_rates ORDER BY operation_kind").map_err(storage)?;
+            s.query_map([],map_rate).map_err(storage)?.map(|r|r.map_err(storage)).collect()
+        })
+    }
+    fn record_financial_transaction(&self,mut i:FinancialTransactionInput)->Result<FinancialTransactionRecord,RepoError>{
+        if !matches!(i.kind.as_str(),"income"|"expense"|"refund")||i.amount_rial<=0{return Err(RepoError::Validation("Transaction must be income, expense, or refund with a positive amount".into()));}
+        validate_currency(&i.entry_currency)?;i.category=clean(&i.category,100,"Category")?;
+        i.description=optional(i.description,2000,"Description")?;i.order_id=i.order_id.map(|v|valid_id(&v)).transpose()?;
+        i.occurred_at=optional(i.occurred_at,40,"Occurred-at date")?;
+        let id=Uuid::now_v7().to_string();
+        self.with_connection(|c|{
+            c.execute("INSERT INTO financial_transactions(id,kind,amount_rial,entry_currency,category,description,order_id,occurred_at,created_at) VALUES(?1,?2,?3,?4,?5,?6,?7,COALESCE(?8,strftime('%Y-%m-%dT%H:%M:%fZ','now')),strftime('%Y-%m-%dT%H:%M:%fZ','now'))",params![id,i.kind,i.amount_rial,i.entry_currency,i.category,i.description,i.order_id,i.occurred_at]).map_err(storage)?;
+            financial(c,&id)?.ok_or_else(||RepoError::Storage("Financial transaction could not be loaded".into()))
+        })
+    }
+    fn list_financial_transactions(&self)->Result<Vec<FinancialTransactionRecord>,RepoError>{
+        self.with_connection(|c|{
+            let mut s=c.prepare("SELECT id FROM financial_transactions ORDER BY occurred_at DESC,id DESC").map_err(storage)?;
+            let ids=s.query_map([],|r|r.get::<_,String>(0)).map_err(storage)?.collect::<Result<Vec<_>,_>>().map_err(storage)?;
+            ids.iter().map(|v|financial(c,v)?.ok_or_else(||RepoError::Storage("Transaction disappeared".into()))).collect()
+        })
+    }
+    fn financial_summary(&self)->Result<FinancialSummary,RepoError>{
+        self.with_connection(|c|{
+            let (income,expense,refund):(i64,i64,i64)=c.query_row("SELECT COALESCE(SUM(CASE WHEN kind='income' THEN amount_rial ELSE 0 END),0),COALESCE(SUM(CASE WHEN kind='expense' THEN amount_rial ELSE 0 END),0),COALESCE(SUM(CASE WHEN kind='refund' THEN amount_rial ELSE 0 END),0) FROM financial_transactions",[],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).map_err(storage)?;
+            let net=income.checked_sub(expense).and_then(|v|v.checked_sub(refund)).ok_or_else(||RepoError::Storage("Financial summary overflow".into()))?;
+            Ok(FinancialSummary{income_rial:income,expense_rial:expense,refund_rial:refund,net_rial:net})
+        })
+    }
+}
+fn valid_id(v:&str)->Result<String,RepoError>{let v=v.trim();if v.is_empty()||v.len()>64{return Err(RepoError::Validation("ID must contain 1–64 characters".into()));}Ok(v.into())}
+fn clean(v:&str,max:usize,field:&str)->Result<String,RepoError>{let v=v.trim();if v.is_empty()||v.len()>max{return Err(RepoError::Validation(format!("{field} must contain 1–{max} characters")));}Ok(v.into())}
+fn optional(v:Option<String>,max:usize,field:&str)->Result<Option<String>,RepoError>{let v=v.map(|x|x.trim().to_string()).filter(|x|!x.is_empty());if v.as_ref().is_some_and(|x|x.len()>max){return Err(RepoError::Validation(format!("{field} exceeds {max} characters")));}Ok(v)}
+fn validate_currency(v:&str)->Result<(),RepoError>{if v=="IRT"||v=="IRR"{Ok(())}else{Err(RepoError::Validation("Currency must be IRT or IRR".into()))}}
+fn storage(e:rusqlite::Error)->RepoError{RepoError::Storage(format!("SQLite operation failed: {e}"))}
+fn material(c:&rusqlite::Connection,id:&str)->Result<Option<MaterialRecord>,RepoError>{
+ c.query_row("SELECT m.id,m.name,m.material_type,m.thickness_microns,m.stock_unit,m.unit_cost_rial,m.entry_currency,m.low_stock_milli,m.is_active,COALESCE((SELECT SUM(quantity_delta_milli) FROM inventory_movements WHERE material_id=m.id),0),m.created_at,m.updated_at FROM materials m WHERE m.id=?1",params![id],|r|Ok(MaterialRecord{id:r.get(0)?,name:r.get(1)?,material_type:r.get(2)?,thickness_microns:r.get(3)?,stock_unit:r.get(4)?,unit_cost_rial:r.get(5)?,entry_currency:r.get(6)?,low_stock_milli:r.get(7)?,is_active:r.get::<_,i64>(8)?!=0,stock_milli:r.get(9)?,created_at:r.get(10)?,updated_at:r.get(11)?})).optional().map_err(storage)
+}
+fn movement(c:&rusqlite::Connection,id:&str)->Result<Option<InventoryMovementRecord>,RepoError>{
+ c.query_row("SELECT id,material_id,movement_type,quantity_delta_milli,unit_cost_rial,order_item_id,reference,notes,created_at FROM inventory_movements WHERE id=?1",params![id],|r|Ok(InventoryMovementRecord{id:r.get(0)?,material_id:r.get(1)?,movement_type:r.get(2)?,quantity_delta_milli:r.get(3)?,unit_cost_rial:r.get(4)?,order_item_id:r.get(5)?,reference:r.get(6)?,notes:r.get(7)?,created_at:r.get(8)?})).optional().map_err(storage)
+}
+fn map_rate(r:&rusqlite::Row<'_>)->rusqlite::Result<PricingRateRecord>{Ok(PricingRateRecord{id:r.get(0)?,operation_kind:r.get(1)?,billing_unit:r.get(2)?,rate_rial:r.get(3)?,entry_currency:r.get(4)?,is_enabled:r.get::<_,i64>(5)?!=0,updated_at:r.get(6)?})}
+fn financial(c:&rusqlite::Connection,id:&str)->Result<Option<FinancialTransactionRecord>,RepoError>{
+ c.query_row("SELECT id,kind,amount_rial,entry_currency,category,description,order_id,payment_id,occurred_at,created_at FROM financial_transactions WHERE id=?1",params![id],|r|Ok(FinancialTransactionRecord{id:r.get(0)?,kind:r.get(1)?,amount_rial:r.get(2)?,entry_currency:r.get(3)?,category:r.get(4)?,description:r.get(5)?,order_id:r.get(6)?,payment_id:r.get(7)?,occurred_at:r.get(8)?,created_at:r.get(9)?})).optional().map_err(storage)
+}
