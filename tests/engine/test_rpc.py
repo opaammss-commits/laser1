@@ -53,6 +53,19 @@ class FramingUnitTests(unittest.TestCase):
         with self.assertRaises(FrameError):
             read_frame(io.BytesIO(b"\x00\x00\x00\x00"))
 
+    def test_non_standard_json_numbers_are_rejected_on_read(self) -> None:
+        for payload in (b'{"value":NaN}', b'{"value":Infinity}', b'{"value":-Infinity}'):
+            with self.subTest(payload=payload):
+                frame = len(payload).to_bytes(4, "big") + payload
+                with self.assertRaises(FrameError):
+                    read_frame(io.BytesIO(frame))
+
+    def test_non_finite_numbers_are_rejected_on_write(self) -> None:
+        for value in (float("nan"), float("inf"), float("-inf")):
+            with self.subTest(value=value):
+                with self.assertRaises(FrameError):
+                    write_frame(io.BytesIO(), {"value": value})
+
     def test_invalid_json_frame_closes_server_without_parsing_following_bytes(self) -> None:
         proc = SidecarSubprocessTests()._spawn()
         try:
