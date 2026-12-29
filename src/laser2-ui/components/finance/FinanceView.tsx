@@ -180,7 +180,6 @@ export function FinanceView({
   const handleSubmitTransaction = (e: React.FormEvent) => {
     e.preventDefault();
     if (!modalType || !title.trim() || amount <= 0) return;
-    if (modalType === 'income' && !orderId) return;
 
     onAddTransaction({
       type: modalType,
@@ -774,8 +773,7 @@ export function FinanceView({
                   ارتباط با سفارش (اختیاری)
                 </label>
                 <select
-                  required={modalType === 'income'}
-                  value={orderId}
+                                    value={orderId}
                   data-testid="finance-order"
                   onChange={(e) => setOrderId(e.target.value)}
                   className="w-full h-10 px-3 rounded-lg border border-slate-200 dark:border-[#2b3342] bg-slate-50 dark:bg-[#0f131a] text-sm text-slate-900 dark:text-[#edf0f5]"
