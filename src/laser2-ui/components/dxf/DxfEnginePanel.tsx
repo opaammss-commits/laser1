@@ -94,13 +94,13 @@ export function DxfEnginePanel() {
   };
 
   return (
-    <section className="space-y-4 rounded-xl border border-slate-200 bg-white p-5 dark:border-[#252c38] dark:bg-[#141820]">
+    <section data-testid="dxf-engine-panel" className="space-y-4 rounded-xl border border-slate-200 bg-white p-5 dark:border-[#252c38] dark:bg-[#141820]">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="flex items-center gap-2 text-sm font-semibold"><FileCode2 className="h-4 w-4 text-amber-500" />تحلیل واقعی فایل DXF</h2>
           <p className="mt-1 text-xs text-slate-500 dark:text-[#8b96aa]">پردازش با موتور Python دسکتاپ؛ بدون تغییر یا چیدمان مجدد فایل</p>
         </div>
-        <button type="button" onClick={chooseFile} disabled={busy} className="inline-flex h-9 items-center gap-2 rounded-lg bg-amber-600 px-3 text-xs font-medium text-white hover:bg-amber-700 disabled:opacity-60">
+        <button data-testid="dxf-pick-file" type="button" onClick={chooseFile} disabled={busy} className="inline-flex h-9 items-center gap-2 rounded-lg bg-amber-600 px-3 text-xs font-medium text-white hover:bg-amber-700 disabled:opacity-60">
           {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileCode2 className="h-4 w-4" />}
           انتخاب و تحلیل DXF
         </button>
