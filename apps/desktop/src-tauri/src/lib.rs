@@ -5,7 +5,7 @@ pub mod repository;
 pub mod sidecar;
 
 use crate::config::{resolve_data_root, DataDirectories};
-use crate::repository::{AppRepository, ManagementRepository, SqliteLocalRepository};
+use crate::repository::{AppRepository, InventoryFinanceRepository, ManagementRepository, SqliteLocalRepository};
 use crate::sidecar::{SidecarLaunchSpec, SidecarSupervisor};
 use std::fs::OpenOptions;
 use std::io::Write;
@@ -48,9 +48,11 @@ pub fn run() {
             // replacing user data with defaults.
             let sqlite_repository = Arc::new(SqliteLocalRepository::open_default()?);
             let repository: Arc<dyn AppRepository> = sqlite_repository.clone();
-            let management_repository: Arc<dyn ManagementRepository> = sqlite_repository;
+            let management_repository: Arc<dyn ManagementRepository> = sqlite_repository.clone();
+            let inventory_finance_repository: Arc<dyn InventoryFinanceRepository> = sqlite_repository;
             app.manage(repository);
             app.manage(management_repository);
+            app.manage(inventory_finance_repository);
 
             let resource_dir = app.path().resource_dir().ok();
             let supervisor = match SidecarLaunchSpec::resolve_for_app(resource_dir.as_deref()) {
@@ -83,6 +85,16 @@ pub fn run() {
             commands::archive_order,
             commands::record_payment,
             commands::list_payments,
+            commands::inventory_finance::create_material,
+            commands::inventory_finance::list_materials,
+            commands::inventory_finance::set_material_active,
+            commands::inventory_finance::record_inventory_movement,
+            commands::inventory_finance::list_inventory_movements,
+            commands::inventory_finance::set_pricing_rate,
+            commands::inventory_finance::list_pricing_rates,
+            commands::inventory_finance::record_financial_transaction,
+            commands::inventory_finance::list_financial_transactions,
+            commands::inventory_finance::financial_summary,
         ])
         .build(tauri::generate_context!())
         .expect("error while building LaserCalc desktop application");
