@@ -273,5 +273,28 @@ class DxfPathMeasurementTests(unittest.TestCase):
             self.assertIsNone(report.measurements[0].warning)
 
 
+    def test_2d_polyline_bulge_arc_length_is_measured(self) -> None:
+        import ezdxf
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "2d-polyline-bulge.dxf"
+            doc = ezdxf.new("R2013")
+            doc.header["$INSUNITS"] = 4
+            polyline = doc.modelspace().add_polyline2d(
+                [(0, 0, 1.0), (2, 0, 0.0)],
+                format="xyb",
+                dxfattribs={"layer": "CUT"},
+            )
+            self.assertEqual(polyline.get_mode(), "AcDb2dPolyline")
+            doc.saveas(path)
+
+            report = measure_modelspace_paths(path)
+
+            self.assertEqual(report.measured_path_count, 1)
+            self.assertAlmostEqual(report.total_length_drawing_units, math.pi)
+            self.assertAlmostEqual(report.total_length_mm or 0.0, math.pi)
+            self.assertIsNone(report.measurements[0].warning)
+
+
 if __name__ == "__main__":
     unittest.main()
