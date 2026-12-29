@@ -10,7 +10,7 @@ concurrency:
 
 on:
   push:
-    branches: [main, "qa/security-release-hardening"]
+    branches: [main, "qa/**"]
   pull_request:
     branches: [main, "feature/dxf-import-foundation"]
 
@@ -134,6 +134,8 @@ jobs:
         run: npm run test:contracts
       - name: Run frontend formatter & BigInt money tests
         run: npm run test:frontend
+      - name: Run storage path and installer configuration regression tests
+        run: npm run test:storage
       - name: Run ADR-004 benchmark stats & determinism tests
         run: npm run test:benchmark
       - name: Run Python sidecar RPC and DXF metadata tests
