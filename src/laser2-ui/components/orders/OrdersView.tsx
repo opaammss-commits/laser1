@@ -508,7 +508,7 @@ export function OrdersView({
                 <option value="new">جدید</option>
                 <option value="in_progress">در حال انجام</option>
                 <option value="completed">تکمیل شده</option>
-                <option value="delivered">تحویل شده</option>
+                <option value="delivered" disabled>تحویل شده (به‌زودی)</option>
                 <option value="cancelled">لغو شده</option>
               </select>
             </div>
