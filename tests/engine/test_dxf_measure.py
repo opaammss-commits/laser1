@@ -4,6 +4,7 @@ from __future__ import annotations
 import math
 import sys
 import tempfile
+import time
 import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -1370,6 +1371,62 @@ class DxfPathMeasurementTests(unittest.TestCase):
                         any(item.entity_type == "LINE" and item.instance_path
                             for item in report.measurements)
                     )
+
+
+    def test_large_flat_drawing_measures_all_paths_with_bounded_runtime_and_memory(self) -> None:
+        import ezdxf
+
+        entity_total = 6000
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "large-flat-workshop.dxf"
+            doc = ezdxf.new("R2013")
+            doc.header["$INSUNITS"] = 4
+            doc.layers.new("CUT")
+            doc.layers.new("ENGRAVE")
+            msp = doc.modelspace()
+            for index in range(entity_total):
+                layer = "CUT" if index % 2 == 0 else "ENGRAVE"
+                x = float(index % 100)
+                y = float(index // 100)
+                msp.add_line(
+                    (x, y), (x + 3.0, y + 4.0),
+                    dxfattribs={"layer": layer},
+                )
+            doc.saveas(path)
+
+            started = time.perf_counter()
+            report = measure_modelspace_paths(
+                path, max_entities=entity_total, include_measurements=False
+            )
+            elapsed = time.perf_counter() - started
+
+            self.assertEqual(report.entity_count, entity_total)
+            self.assertEqual(report.expanded_entity_count, entity_total)
+            self.assertEqual(report.measured_path_count, entity_total)
+            self.assertAlmostEqual(
+                report.total_length_drawing_units, entity_total * 5.0, places=7
+            )
+            self.assertEqual(report.measurements, ())
+            self.assertEqual(
+                {layer.layer for layer in report.by_layer}, {"CUT", "ENGRAVE"}
+            )
+            # A generous ceiling catches accidental quadratic behavior while
+            # leaving room for slower hosted CI runners.
+            self.assertLess(elapsed, 15.0, f"6000-line DXF took {elapsed:.2f}s")
+
+    def test_large_drawing_entity_limit_fails_before_partial_measurement(self) -> None:
+        import ezdxf
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "over-limit.dxf"
+            doc = ezdxf.new("R2013")
+            msp = doc.modelspace()
+            for index in range(101):
+                msp.add_line((index, 0), (index + 1, 0))
+            doc.saveas(path)
+
+            with self.assertRaisesRegex(DxfImportError, "entity limit"):
+                measure_modelspace_paths(path, max_entities=100)
 
 
 if __name__ == "__main__":
