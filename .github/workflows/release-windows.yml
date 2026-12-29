@@ -1,5 +1,9 @@
 name: Build Windows Installer (Offline WebView2)
 
+# The installer workflow only checks out source and uploads an artifact.
+permissions:
+  contents: read
+
 on:
   workflow_dispatch:
   # One-time first-preview build trigger; future commits do not rebuild installers.
