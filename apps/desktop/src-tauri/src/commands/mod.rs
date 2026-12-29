@@ -2,7 +2,7 @@
 
 use crate::config::BootstrapConfig;
 use crate::money::{MoneyAmount, WholeTomanRoundingResult};
-use crate::repository::{AppRepository, Customer, CustomerUpdate, Material, MaterialUpdate, NewCustomer, NewInventoryMovement, NewMaterial, NewOrder, NewPayment, Order, Payment, FinancialSummary};
+use crate::repository::{AppRepository, Customer, CustomerUpdate, Material, MaterialUpdate, NewCustomer, NewInventoryMovement, NewMaterial, NewOrder, NewPayment, NewCashOutflow, Order, Payment, FinancialSummary};
 use crate::sidecar::{SidecarPingResult, SidecarStatus, SidecarSupervisor};
 use std::sync::Arc;
 use tauri::State;
@@ -195,6 +195,27 @@ pub async fn record_order_payment(
     let repo = Arc::clone(repo.inner());
     tauri::async_runtime::spawn_blocking(move || repo.record_order_payment(&payment))
         .await.map_err(|e| format!("Record order payment task failed: {e}"))?
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn record_cash_outflow(
+    repo: State<'_, Arc<dyn AppRepository>>,
+    outflow: NewCashOutflow,
+) -> Result<Payment, String> {
+    let repo = Arc::clone(repo.inner());
+    tauri::async_runtime::spawn_blocking(move || repo.record_cash_outflow(&outflow))
+        .await.map_err(|e| format!("Record cash outflow task failed: {e}"))?
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn list_cash_outflows(
+    repo: State<'_, Arc<dyn AppRepository>>,
+) -> Result<Vec<Payment>, String> {
+    let repo = Arc::clone(repo.inner());
+    tauri::async_runtime::spawn_blocking(move || repo.list_cash_outflows())
+        .await.map_err(|e| format!("List cash outflows task failed: {e}"))?
         .map_err(|e| e.to_string())
 }
 
