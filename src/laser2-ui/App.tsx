@@ -10,7 +10,7 @@ import { MachinesView } from './components/machines/MachinesView';
 import { OrdersView } from './components/orders/OrdersView';
 import { ProductsView } from './components/products/ProductsView';
 import { Toast, type ToastMessage } from './components/ui/Toast';
-import { archiveCustomer, archiveMaterial, archiveProduct, createCustomer, createMaterial, createOrder, createProduct, deleteProfile, getFinancialSummary, listCashOutflows, listCustomers, listMaterials, listOrderPayments, listOrders, listProducts, listProfiles, recordCashOutflow, recordInventoryMovement, recordOrderPayment, recordOrderRefund, saveProfile, toTomanFromRial, updateCustomer, updateMaterial, updateOrder, updateOrderStatus, updateProduct, type DesktopFinancialSummary, type DesktopMaterial, type DesktopOrder, type DesktopProduct, type PersistentProfile, type SaveDesktopProductInput } from './services/desktopApi';
+import { archiveCustomer, archiveMaterial, archiveProduct, createCustomer, createMaterial, createOrder, createProduct, deleteProfile, getFinancialSummary, listCashOutflows, listCashInflows, listOrderCosts, replaceOrderCosts, recordCashInflow, listCustomers, listMaterials, listOrderPayments, listOrders, listProducts, listProfiles, recordCashOutflow, recordInventoryMovement, recordOrderPayment, recordOrderRefund, saveProfile, toTomanFromRial, updateCustomer, updateMaterial, updateOrder, updateOrderStatus, updateProduct, type DesktopFinancialSummary, type DesktopOrderCost, type DesktopMaterial, type DesktopOrder, type DesktopProduct, type PersistentProfile, type SaveDesktopProductInput } from './services/desktopApi';
 import type {
   ActivityItem,
   ConsumptionLog,
@@ -26,7 +26,7 @@ import { createId, toPersianDigits } from './utils/formatters';
 
 const THEME_STORAGE_KEY = 'lasercalc_theme';
 
-function mapDesktopOrder(order: DesktopOrder): Order {
+function mapDesktopOrder(order: DesktopOrder, costs: DesktopOrderCost[] = []): Order {
   const status: OrderStatus =
     order.status === 'draft' || order.status === 'confirmed'
       ? 'new'
@@ -47,8 +47,8 @@ function mapDesktopOrder(order: DesktopOrder): Order {
       materialId: material.material_id,
       quantityMilli: material.quantity_milli,
     }))),
-    laserServiceCost: 0,
-    otherCost: 0,
+    laserServiceCost: toTomanFromRial(costs.filter((cost) => cost.cost_type === 'cutting' || cost.cost_type === 'engraving').reduce((sum, cost) => sum + cost.amount_rial, 0)),
+    otherCost: toTomanFromRial(costs.filter((cost) => cost.cost_type === 'labor' || cost.cost_type === 'overhead' || cost.cost_type === 'other').reduce((sum, cost) => sum + cost.amount_rial, 0)),
     status,
     source: 'manual',
   };
@@ -139,9 +139,11 @@ export default function App() {
       const [apiOrders, apiCustomers, apiMaterials] = await Promise.all([
         listOrders(), listCustomers(), listMaterials(),
       ]);
+      const costGroups = await Promise.all(apiOrders.map((order) => listOrderCosts(order.id)));
+      const costsByOrder = new Map(apiOrders.map((order, index) => [order.id, costGroups[index]]));
       setPersistentMaterials(apiMaterials);
       setPersistentOrderRecords(apiOrders);
-      setPersistentOrders(apiOrders.map(mapDesktopOrder));
+      setPersistentOrders(apiOrders.map((order) => mapDesktopOrder(order, costsByOrder.get(order.id) ?? [])));
       setPersistentCustomers(apiCustomers.map((customer) => ({
         id: customer.id,
         name: customer.full_name,
@@ -216,11 +218,15 @@ export default function App() {
     setFinanceLoading(true);
     setFinanceError(null);
     try {
-      const [apiOrders, apiCustomers, outflows, summary] = await Promise.all([
-        listOrders(), listCustomers(), listCashOutflows(), getFinancialSummary(),
+      const [apiOrders, apiCustomers, outflows, cashInflows, summary] = await Promise.all([
+        listOrders(), listCustomers(), listCashOutflows(), listCashInflows(), getFinancialSummary(),
       ]);
-      const paymentGroups = await Promise.all(apiOrders.map((order) => listOrderPayments(order.id)));
+      const [paymentGroups, costGroups] = await Promise.all([
+        Promise.all(apiOrders.map((order) => listOrderPayments(order.id))),
+        Promise.all(apiOrders.map((order) => listOrderCosts(order.id))),
+      ]);
       const orderById = new Map(apiOrders.map((order) => [order.id, order]));
+      const costsByOrder = new Map(apiOrders.map((order, index) => [order.id, costGroups[index]]));
       const orderPayments = paymentGroups.flat();
       const incoming = orderPayments.filter((payment) => payment.direction === 'in').map((payment): Transaction => {
         const order = payment.order_id ? orderById.get(payment.order_id) : undefined;
@@ -236,6 +242,14 @@ export default function App() {
           orderId: payment.order_id ?? undefined,
         };
       });
+      const standaloneIncome = cashInflows.map((payment): Transaction => ({
+        id: payment.id,
+        date: payment.paid_at.slice(0, 10),
+        type: 'income',
+        amount: toTomanFromRial(payment.amount_rial),
+        title: payment.note?.trim() || 'درآمد مستقل',
+        description: payment.note ?? undefined,
+      }));
       const refunds = orderPayments.filter((payment) => payment.direction === 'out' && payment.category === 'refund').map((payment): Transaction => {
         const order = payment.order_id ? orderById.get(payment.order_id) : undefined;
         return {
@@ -266,7 +280,7 @@ export default function App() {
         };
       });
       setPersistentOrderRecords(apiOrders);
-      setPersistentOrders(apiOrders.map(mapDesktopOrder));
+      setPersistentOrders(apiOrders.map((order) => mapDesktopOrder(order, costsByOrder.get(order.id) ?? [])));
       setPersistentCustomers(apiCustomers.map((customer) => ({
         id: customer.id,
         name: customer.full_name,
@@ -274,7 +288,7 @@ export default function App() {
         notes: customer.notes ?? undefined,
         createdAt: customer.created_at.slice(0, 10),
       })));
-      setTransactions([...incoming, ...outgoing, ...refunds].sort((a, b) => b.date.localeCompare(a.date)));
+      setTransactions([...incoming, ...standaloneIncome, ...outgoing, ...refunds].sort((a, b) => b.date.localeCompare(a.date)));
       setFinancialSummary(summary);
     } catch (error) {
       setFinanceError(error instanceof Error ? error.message : 'بارگذاری اطلاعات مالی ناموفق بود.');
@@ -520,6 +534,10 @@ export default function App() {
           totalToman: payload.totalAmount,
           materials: payload.materialRequirements ?? [],
         });
+        await replaceOrderCosts(updated.id, [
+          { costType: 'cutting', description: 'هزینه خدمات برش و حکاکی', amountToman: payload.laserServiceCost },
+          { costType: 'other', description: 'سایر هزینه‌های مستقیم سفارش', amountToman: payload.otherCost },
+        ]);
         if (payload.depositAmount > 0) {
           await recordOrderPayment({
             orderId: updated.id,
@@ -544,6 +562,10 @@ export default function App() {
         totalToman: payload.totalAmount,
         materials: payload.materialRequirements ?? [],
       });
+      await replaceOrderCosts(created.id, [
+        { costType: 'cutting', description: 'هزینه خدمات برش و حکاکی', amountToman: payload.laserServiceCost },
+        { costType: 'other', description: 'سایر هزینه‌های مستقیم سفارش', amountToman: payload.otherCost },
+      ]);
       if (payload.depositAmount > 0) {
         await recordOrderPayment({
           orderId: created.id,
@@ -626,14 +648,23 @@ export default function App() {
       const paidAt = `${tx.date}T12:00:00Z`;
       const note = [tx.title, tx.description].filter(Boolean).join(' — ');
       if (tx.type === 'income') {
-        if (!tx.orderId) throw new Error('برای ثبت دریافتی، ابتدا سفارش مرتبط را انتخاب کنید.');
-        await recordOrderPayment({
-          orderId: tx.orderId,
-          amountToman: tx.amount,
-          note,
-          paidAt,
-          paymentMethod: 'cash',
-        });
+        if (tx.orderId) {
+          await recordOrderPayment({
+            orderId: tx.orderId,
+            amountToman: tx.amount,
+            note,
+            paidAt,
+            paymentMethod: 'cash',
+          });
+        } else {
+          await recordCashInflow({
+            amountToman: tx.amount,
+            category: 'other_income',
+            note,
+            paidAt,
+            paymentMethod: 'cash',
+          });
+        }
       } else {
         await recordCashOutflow({
           amountToman: tx.amount,
