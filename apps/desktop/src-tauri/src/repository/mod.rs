@@ -103,6 +103,77 @@ pub struct NewInventoryMovement {
     pub note: Option<String>,
 }
 
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct NewOrderItem {
+    pub description: String,
+    pub quantity_milli: i64,
+    pub unit_price_rial: i64,
+    pub material_cost_rial: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct NewOrder {
+    pub customer_id: Option<String>,
+    pub items: Vec<NewOrderItem>,
+    pub discount_rial: i64,
+    pub tax_rial: i64,
+    pub notes: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct OrderItem {
+    pub id: String,
+    pub description: String,
+    pub quantity_milli: i64,
+    pub unit_price_rial: i64,
+    pub line_total_rial: i64,
+    pub material_cost_rial: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Order {
+    pub id: String,
+    pub order_number: String,
+    pub customer_id: Option<String>,
+    pub customer_name: Option<String>,
+    pub status: String,
+    pub subtotal_rial: i64,
+    pub discount_rial: i64,
+    pub tax_rial: i64,
+    pub total_rial: i64,
+    pub paid_rial: i64,
+    pub balance_rial: i64,
+    pub notes: Option<String>,
+    pub created_at: String,
+    pub updated_at: String,
+    pub completed_at: Option<String>,
+    pub items: Vec<OrderItem>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct NewPayment {
+    pub order_id: String,
+    pub amount_rial: i64,
+    pub payment_method: String,
+    pub reference: Option<String>,
+    pub note: Option<String>,
+    pub paid_at: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Payment {
+    pub id: String,
+    pub order_id: Option<String>,
+    pub direction: String,
+    pub amount_rial: i64,
+    pub payment_method: String,
+    pub reference: Option<String>,
+    pub note: Option<String>,
+    pub paid_at: String,
+    pub created_at: String,
+}
+
 pub trait AppRepository: Send + Sync {
     fn load_bootstrap_config(&self) -> Result<BootstrapConfig, RepoError>;
     fn save_bootstrap_config(&self, config: &BootstrapConfig) -> Result<(), RepoError>;
@@ -115,6 +186,11 @@ pub trait AppRepository: Send + Sync {
     fn update_material(&self, material: &MaterialUpdate) -> Result<Material, RepoError>;
     fn archive_material(&self, id: &str) -> Result<(), RepoError>;
     fn record_inventory_movement(&self, movement: &NewInventoryMovement) -> Result<Material, RepoError>;
+    fn list_orders(&self, search: Option<&str>) -> Result<Vec<Order>, RepoError>;
+    fn create_order(&self, order: &NewOrder) -> Result<Order, RepoError>;
+    fn update_order_status(&self, id: &str, status: &str) -> Result<Order, RepoError>;
+    fn list_order_payments(&self, order_id: &str) -> Result<Vec<Payment>, RepoError>;
+    fn record_order_payment(&self, payment: &NewPayment) -> Result<Order, RepoError>;
     fn close(&self) -> Result<(), RepoError> {
         Ok(())
     }
