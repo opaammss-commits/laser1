@@ -563,9 +563,9 @@ class DxfPathMeasurementTests(unittest.TestCase):
                     for item in report.measurements
                 )
             )
-            # (3, 4) -> inner X scale (6, 4), then outer Y scale
-            # is applied after the inner quarter-turn: length sqrt(6^2 + 8^2).
-            expected_each = math.sqrt(100.0)
+            # (3, 4) -> inner X scale (6, 4), inner quarter-turn
+            # (-4, 6), then outer Y scale (-4, 12): sqrt(160).
+            expected_each = math.sqrt(160.0)
             self.assertAlmostEqual(
                 report.total_length_drawing_units,
                 expected_each * 4,
