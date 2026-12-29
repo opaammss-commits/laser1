@@ -80,3 +80,13 @@ fn financial_reports_filter_inclusive_start_and_exclusive_end_utc_periods(){
  assert!(matches!(repo.financial_summary_for_period(ReportDateRange{from_utc:Some("2026-02-30T00:00:00Z".into()),to_utc:None}),Err(RepoError::Validation(_))));
  repo.close().unwrap();
 }
+
+
+#[test]
+fn profit_loss_cash_net_includes_manual_income_without_double_counting_payment_ledger() {
+ let root=Root::new();let repo=SqliteLocalRepository::open_in_data_root(&root.0).unwrap();
+ repo.record_financial_transaction(FinancialTransactionInput{kind:"income".into(),amount_rial:75000,entry_currency:"IRT".into(),category:"other-income".into(),description:None,order_id:None,occurred_at:Some("2026-03-01T10:00:00Z".into())}).unwrap();
+ let report=repo.profit_loss_report().unwrap();
+ assert_eq!(report.cash_net_rial,75000);
+ repo.close().unwrap();
+}
