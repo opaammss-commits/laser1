@@ -32,21 +32,22 @@ describe('LaserCalc Windows WebView2 persistent inventory workflow', () => {
     await $(byTestId('inventory-opening-stock')).setValue('2');
     await $(byTestId('inventory-save-material')).click();
 
-    const row = $('//tr[.//td[contains(normalize-space(.), "E2E Persistence MDF 3mm")]]');
-    await row.waitForDisplayed();
-    await waitForStock(row, '2');
+    const rowSelector = '//tr[.//td[contains(normalize-space(.), "E2E Persistence MDF 3mm")]]';
+    const getRow = () => $(rowSelector);
+    await getRow().waitForDisplayed();
+    await waitForStock(getRow(), '2');
 
-    await row.$('button[title="ورود"]').click();
+    await getRow().$('button[title="ورود"]').click();
     await $(byTestId('inventory-movement-quantity')).setValue('1');
     await $(byTestId('inventory-movement-note')).setValue('E2E stock receipt');
     await $(byTestId('inventory-save-movement')).click();
-    await waitForStock(row, '3');
+    await waitForStock(getRow(), '3');
 
-    await row.$('button[title="مصرف"]').click();
+    await getRow().$('button[title="مصرف"]').click();
     await $(byTestId('inventory-movement-quantity')).setValue('0.5');
     await $(byTestId('inventory-movement-note')).setValue('E2E stock consumption');
     await $(byTestId('inventory-save-movement')).click();
-    await waitForStock(row, '2.5');
+    await waitForStock(getRow(), '2.5');
 
     // Leaving and re-entering the section forces a fresh SQLite read in the UI.
     await $('//button[contains(normalize-space(.), "داشبورد کارگاه")]').click();
