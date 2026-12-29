@@ -103,6 +103,10 @@ pub fn run() {
             commands::record_order_refund,
             commands::record_cash_outflow,
             commands::list_cash_outflows,
+            commands::record_cash_inflow,
+            commands::list_cash_inflows,
+            commands::replace_order_costs,
+            commands::list_order_costs,
             commands::get_financial_summary,
         ])
         .build(tauri::generate_context!())
