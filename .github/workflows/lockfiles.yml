@@ -1,0 +1,56 @@
+name: Commit dependency lockfiles
+
+on:
+  push:
+    branches: ["qa/**"]
+    paths-ignore:
+      - "engine/uv.lock"
+      - "apps/desktop/src-tauri/Cargo.lock"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: lockfiles-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  generate-and-commit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Generate Python lockfile
+        run: uv lock --project engine
+
+      - name: Generate Rust lockfile
+        run: cargo generate-lockfile --manifest-path apps/desktop/src-tauri/Cargo.toml
+
+      - name: Commit lockfiles to this QA branch
+        env:
+          BRANCH_NAME: ${{ github.ref_name }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add engine/uv.lock apps/desktop/src-tauri/Cargo.lock
+          if git diff --cached --quiet; then
+            echo "Lockfiles are already current."
+            exit 0
+          fi
+          git commit -m "build: add reproducible Python and Rust dependency lockfiles"
+          git push origin "HEAD:${BRANCH_NAME}"
