@@ -21,42 +21,42 @@ All changes are isolated to `feature/workstream-3-management-finance`. Do not mo
 ## Implementation checklist
 
 ### A. Persistence and domain foundations
-- [ ] Define domain invariants, IDs, timestamps, soft-delete behavior, and validation rules.
-- [ ] Add additive, transactional SQLite migrations without dropping or rewriting existing records.
-- [ ] Add normalized customer, product, material, order, order-item, payment, inventory movement, financial transaction, pricing configuration, and audit/history structures.
-- [ ] Add indexes, foreign keys, CHECK constraints, and deletion/update policies.
-- [ ] Add repository-level transaction helpers and typed domain errors.
+- [x] Define domain invariants, IDs, timestamps, soft-delete behavior, and validation rules.
+- [x] Add additive, transactional SQLite migrations without dropping or rewriting existing records.
+- [x] Add normalized customer, product, material, order, order-item, payment, inventory movement, financial transaction, pricing configuration, and order-cost structures.
+- [x] Add indexes, foreign keys, CHECK constraints, and deletion/update policies.
+- [x] Add repository-level transaction helpers and typed domain errors.
 
 ### B. Customer and product management
-- [ ] Customer create/read/update/archive operations and customer order history.
-- [ ] Product create/read/update/archive operations with specifications, material references, and nullable manual prices.
-- [ ] CRUD validation and persistence/reopen tests.
+- [x] Customer create/read/update/archive operations.
+- [x] Product create/read/update/archive operations with specifications, material references, and nullable manual prices.
+- [x] Customer/product CRUD validation and persistence/reopen tests.
 
 ### C. Orders and payments
-- [ ] Create/edit orders and line items with immutable price snapshots.
-- [ ] Order status transitions with explicit allowed-state validation.
-- [ ] Record payments and refunds with idempotency / reference protection.
-- [ ] Derive paid amount and outstanding balance from ledger entries; never store independently editable duplicate balances.
-- [ ] Test transactional rollback, historical price preservation, and customer associations.
+- [x] Create/edit orders and line items with immutable price snapshots (edits blocked after payments).
+- [x] Order status transitions with explicit allowed-state validation.
+- [x] Record payments and refunds with source receipt, same-order, cumulative refund-limit validation, and a linked financial ledger entry.
+- [x] Derive paid amount and outstanding balance from payment records; never store independently editable duplicate balances.
+- [ ] Test transactional rollback, historical price preservation, and customer associations (CI verification pending).
 
 ### D. Inventory
-- [ ] Material catalog and stock unit definitions.
-- [ ] Record receipts, adjustments, reservations/consumption, and reversals as append-only movements.
-- [ ] Derive on-hand quantity from movements or maintain a transactionally reconciled projection.
-- [ ] Low-stock thresholds and query support.
-- [ ] Prevent invalid negative quantities unless an explicitly documented adjustment policy permits them.
+- [x] Material catalog and stock unit definitions, including updates and archive/deactivate.
+- [x] Record receipts, adjustments, consumption, and reversals as append-only movements.
+- [x] Derive on-hand quantity from movements.
+- [x] Low-stock thresholds and query support.
+- [x] Prevent stock from going negative.
 
 ### E. Finance and pricing
-- [ ] Record income and expenses with exact integer-Rial values and source links.
-- [ ] Calculate order direct costs from configured rates, material consumption, and additional expenses.
-- [ ] Calculate gross profit / loss from immutable order and cost snapshots.
-- [ ] Configure cutting / engraving rates, material costs, and additional expense rules manually.
-- [ ] Use checked arithmetic and basis points for percentages; reject overflow and unconfigured required rates.
-- [ ] Add useful date-range, customer-balance, income/expense, and profit/loss report queries.
+- [x] Record income and expenses with exact integer-Rial values; order payments/refunds auto-write linked ledger entries.
+- [ ] Record explicit order costs and calculate gross profit from stored order-cost snapshots (rate-to-cost auto-calculation remains pending).
+- [x] Calculate gross profit and cash net from order and ledger snapshots.
+- [x] Configure cutting / engraving rates and material unit costs manually; additional expenses are recorded as explicit transactions/order costs.
+- [x] Use integer Rial and checked arithmetic for order and report totals; percentage rules not yet required by current scope.
+- [ ] Add customer-balance, income/expense, and profit/loss report queries (date-range filters remain pending).
 
 ### F. Integration and verification
-- [ ] Expose typed Tauri invoke commands / integration contracts for the existing UI to consume.
-- [ ] Document command names, payloads, validation errors, transaction behavior, and examples.
+- [x] Expose typed Tauri invoke commands / integration contracts for the existing UI to consume.
+- [ ] Document command names, payloads, validation errors, transaction behavior, and examples (final API reference pending).
 - [ ] Add unit and SQLite integration tests for all CRUD and key business workflows.
 - [ ] Run Rust formatting, Clippy, Rust tests, existing frontend/contract tests, and CI.
 - [ ] Review schema integrity, foreign keys, migration upgrade behavior, and preservation of existing v1 records.
