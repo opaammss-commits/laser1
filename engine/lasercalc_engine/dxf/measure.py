@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from collections import Counter, defaultdict
 from dataclasses import asdict, dataclass
-from math import atan, cos, hypot, pi, sin, sqrt
+from math import atan, cos, hypot, isfinite, pi, sin, sqrt
 from pathlib import Path
 from typing import Any, Callable, Iterator
 
@@ -19,13 +19,37 @@ from lasercalc_engine.dxf.metadata import (
     DxfImportError,
     DxfLayerMetadata,
     DxfUnit,
+    MAX_LAYER_COUNT_LIMIT,
     _load_document,
     resolve_insunits,
 )
 
 DEFAULT_MAX_ENTITIES = 250_000
+MAX_ENTITIES_LIMIT = 1_000_000
 DEFAULT_SPLINE_TOLERANCE = 0.01
 DEFAULT_MAX_BLOCK_DEPTH = 8
+MAX_BLOCK_DEPTH_LIMIT = 32
+MAX_SPLINE_FLATTENED_POINTS = 100_000
+
+# These entities are known annotations or markers, not laser-cut paths.
+# Other unmeasured entity types are surfaced as warnings so geometry is never
+# silently omitted from a user's estimate.
+NON_PATH_ENTITY_TYPES = frozenset({
+    "POINT",
+    "TEXT",
+    "MTEXT",
+    "ATTRIB",
+    "ATTDEF",
+    "DIMENSION",
+    "LEADER",
+    "MLEADER",
+    "TOLERANCE",
+    "ACAD_TABLE",
+    "VIEWPORT",
+    "IMAGE",
+    "WIPEOUT",
+    "UNDERLAY",
+})
 
 
 @dataclass(frozen=True)
@@ -164,12 +188,49 @@ def _ellipse_length(geometry: dict[str, Any], tolerance: float) -> float:
     return _adaptive_simpson(speed, start, end, tolerance)
 
 
+def _require_finite(values: Any, label: str) -> None:
+    """Reject non-finite DXF coordinates and parameters before they taint totals."""
+    try:
+        finite = all(isfinite(float(value)) for value in values)
+    except (TypeError, ValueError, OverflowError):
+        finite = False
+    if not finite:
+        raise ValueError(f"{label} contains a non-finite or invalid numeric value")
+
+
 def _planar_line_length(geometry: dict[str, Any]) -> float:
     start = geometry["start"]
     end = geometry["end"]
+    _require_finite((*start, *end), "LINE coordinates")
     if abs(start[2] - end[2]) > 1e-9:
         raise ValueError("Non-planar LINE is not supported for 2D laser path totals")
     return hypot(end[0] - start[0], end[1] - start[1])
+
+
+def _is_xy_planar_ocs(geometry: dict[str, Any]) -> bool:
+    """Return whether an OCS entity lies in a plane parallel to world XY."""
+    extrusion = geometry.get("extrusion", (0.0, 0.0, 1.0))
+    x, y, z = (float(value) for value in extrusion)
+    if not all(isfinite(value) for value in (x, y, z)):
+        return False
+    magnitude = sqrt(x * x + y * y + z * z)
+    if not isfinite(magnitude) or magnitude <= 1e-12:
+        return False
+    x, y, z = x / magnitude, y / magnitude, z / magnitude
+    return abs(x) <= 1e-9 and abs(y) <= 1e-9 and abs(abs(z) - 1.0) <= 1e-9
+
+
+def _flatten_spline_points(entity: Any, tolerance: float) -> tuple[Any, ...]:
+    """Flatten incrementally and stop pathological curves at a fixed point cap."""
+    points: list[Any] = []
+    for point in entity.flattening(distance=tolerance):
+        if len(points) >= MAX_SPLINE_FLATTENED_POINTS:
+            raise ValueError(
+                "SPLINE flattening exceeds the safety limit "
+                f"({MAX_SPLINE_FLATTENED_POINTS} points)"
+            )
+        points.append(point)
+    return tuple(points)
 
 
 def _measure_entity(
@@ -182,24 +243,37 @@ def _measure_entity(
     if kind == "LINE" and geometry is not None:
         return _planar_line_length(geometry), "exact", None, None
     if kind == "CIRCLE" and geometry is not None:
+        if not _is_xy_planar_ocs(geometry):
+            return None, None, None, "Non-XY CIRCLE plane is not supported for 2D laser path totals"
         radius = float(geometry["radius"])
+        _require_finite((radius,), "CIRCLE radius")
         if radius <= 0.0:
             raise ValueError("Circle radius must be positive")
         return 2.0 * pi * radius, "exact", None, None
     if kind == "ARC" and geometry is not None:
+        if not _is_xy_planar_ocs(geometry):
+            return None, None, None, "Non-XY ARC plane is not supported for 2D laser path totals"
         radius = float(geometry["radius"])
+        start_angle = float(geometry["start_angle_degrees"])
+        end_angle = float(geometry["end_angle_degrees"])
+        _require_finite((radius, start_angle, end_angle), "ARC parameters")
         if radius <= 0.0:
             raise ValueError("Arc radius must be positive")
-        sweep = (
-            geometry["end_angle_degrees"] - geometry["start_angle_degrees"]
-        ) % 360.0
+        sweep = (end_angle - start_angle) % 360.0
         return radius * sweep * pi / 180.0, "exact", None, None
     if kind == "POLYLINE" and not bool(entity.is_2d_polyline):
         return None, None, None, "3D POLYLINE is not supported for 2D laser path totals"
     if kind in {"LWPOLYLINE", "POLYLINE"} and geometry is not None:
+        if not _is_xy_planar_ocs(geometry):
+            return None, None, None, f"Non-XY {kind} plane is not supported for 2D laser path totals"
+        vertices = geometry["vertices_xy_bulge"]
+        _require_finite(
+            (value for vertex in vertices for value in vertex),
+            f"{kind} vertices",
+        )
         return (
             _polyline_length(
-                geometry["vertices_xy_bulge"],
+                vertices,
                 bool(geometry["closed"]),
             ),
             "exact",
@@ -207,7 +281,14 @@ def _measure_entity(
             None,
         )
     if kind == "ELLIPSE" and geometry is not None:
-        integration_tolerance = max(tolerance * 0.01, 1e-10)
+        _require_finite(
+            (*geometry["center"], *geometry["major_axis"], geometry["ratio"],
+             geometry["start_parameter"], geometry["end_parameter"]),
+            "ELLIPSE parameters",
+        )
+        if not _is_xy_planar_ocs(geometry):
+            return None, None, None, "Non-XY ELLIPSE plane is not supported for 2D laser path totals"
+        integration_tolerance = max(tolerance * 0.0001, 1e-10)
         return (
             _ellipse_length(geometry, integration_tolerance),
             "adaptive_simpson",
@@ -215,7 +296,11 @@ def _measure_entity(
             None,
         )
     if kind == "SPLINE":
-        points = tuple(entity.flattening(distance=tolerance))
+        points = _flatten_spline_points(entity, tolerance)
+        _require_finite(
+            (coordinate for point in points for coordinate in (point.x, point.y, point.z)),
+            "SPLINE coordinates",
+        )
         if len(points) < 2:
             return 0.0, "adaptive_flattening", tolerance, None
         z_values = [float(point.z) for point in points]
@@ -240,7 +325,21 @@ def _expand_insert(
     depth: int,
     max_block_depth: int,
     warnings: set[str],
+    block_instance_count: list[int] | None = None,
+    max_entities: int = MAX_ENTITIES_LIMIT,
+    parent_matrix: Any = None,
 ) -> Iterator[tuple[Any, int, str | None, str, tuple[str, ...]]]:
+    """Expand blocks while composing transforms before touching leaf geometry.
+
+    ezdxf virtual INSERT copies cannot always represent a parent non-uniform
+    scale combined with a rotated nested INSERT. Compose the original INSERT
+    matrices instead and transform only non-INSERT leaf entities.
+    """
+    from ezdxf import transform
+    from ezdxf.math import Matrix44
+
+    if block_instance_count is None:
+        block_instance_count = [0]
     block_name = str(insert.dxf.name)
     if block_name in block_stack:
         warnings.add(f"Recursive block reference detected and skipped: {block_name}")
@@ -254,17 +353,32 @@ def _expand_insert(
     try:
         instances = insert.multi_insert()
         for instance_index, instance in enumerate(instances):
+            if int(insert.mcount) > 1:
+                block_instance_count[0] += 1
+                if block_instance_count[0] > max_entities:
+                    raise DxfImportError(
+                        "Expanded DXF exceeds the configured entity limit "
+                        f"({max_entities}) while enumerating block instances"
+                    )
             current_path = instance_path + (f"{block_name}[{instance_index}]",)
-            skipped: list[str] = []
-
-            def on_skipped(entity: Any, reason: str) -> None:
-                skipped.append(f"{entity.dxftype()}: {reason}")
-
             try:
-                children = instance.virtual_entities(
-                    skipped_entity_callback=on_skipped
+                instance_matrix = instance.matrix44()
+                matrix = (
+                    instance_matrix
+                    if parent_matrix is None
+                    else Matrix44.chain(instance_matrix, parent_matrix)
                 )
-                for child in children:
+                block_layout = instance.block()
+                if block_layout is None:
+                    warnings.add(
+                        f"Unable to expand block {block_name} instance "
+                        f"{instance_index}: block definition is missing"
+                    )
+                    continue
+
+                for child in block_layout:
+                    if child.dxftype() == "ATTDEF":
+                        continue
                     child_layer = str(child.dxf.get("layer", "0"))
                     effective_layer = (
                         inherited_layer if child_layer == "0" else child_layer
@@ -280,22 +394,61 @@ def _expand_insert(
                             depth=depth + 1,
                             max_block_depth=max_block_depth,
                             warnings=warnings,
+                            parent_matrix=matrix,
+                            block_instance_count=block_instance_count,
+                            max_entities=max_entities,
                         )
-                    else:
-                        yield (
-                            child,
-                            source_index,
-                            source_handle,
-                            effective_layer,
-                            current_path,
+                        continue
+
+                    try:
+                        transform_source = child
+                        if (
+                            child.dxftype() == "SPLINE"
+                            and not child.control_points
+                            and child.fit_points
+                        ):
+                            # Fit-point-only SPLINEs are reconstructed from fit
+                            # points when flattened. Non-uniform scaling changes
+                            # their chord parameterization, so materialize the
+                            # original control frame before applying the matrix.
+                            transform_source = child.copy()
+                            transform_source.apply_construction_tool(
+                                child.construction_tool()
+                            )
+                        logger, transformed_entities = transform.copies(
+                            [transform_source],
+                            m=matrix,
                         )
+                        for entry in logger:
+                            warnings.add(
+                                f"Skipped block entity in {block_name}: "
+                                f"{child.dxftype()}: {entry.msg}"
+                            )
+                        for transformed in transformed_entities:
+                            yield (
+                                transformed,
+                                source_index,
+                                source_handle,
+                                effective_layer,
+                                current_path,
+                            )
+                    except (DxfImportError, MemoryError):
+                        raise
+                    except Exception as exc:
+                        warnings.add(
+                            f"Unable to transform {child.dxftype()} in block "
+                            f"{block_name} instance {instance_index}: "
+                            f"{type(exc).__name__}: {exc}"
+                        )
+            except (DxfImportError, MemoryError):
+                raise
             except Exception as exc:
                 warnings.add(
                     f"Unable to expand block {block_name} instance "
                     f"{instance_index}: {type(exc).__name__}: {exc}"
                 )
-            for message in skipped:
-                warnings.add(f"Skipped block entity in {block_name}: {message}")
+    except (DxfImportError, MemoryError):
+        raise
     except Exception as exc:
         warnings.add(
             f"Unable to enumerate block instances for {block_name}: "
@@ -312,6 +465,7 @@ def _iter_modelspace_leaves(
 ) -> Iterator[tuple[Any, int, str | None, str, tuple[str, ...]]]:
     source_count = 0
     expanded_count = 0
+    block_instance_count = [0]
     for source_index, entity in enumerate(document.modelspace()):
         source_count += 1
         if source_count > max_entities:
@@ -332,6 +486,8 @@ def _iter_modelspace_leaves(
                 depth=0,
                 max_block_depth=max_block_depth,
                 warnings=warnings,
+                block_instance_count=block_instance_count,
+                max_entities=max_entities,
             )
         else:
             leaves = iter(((entity, source_index, source_handle, layer, ()),))
@@ -355,39 +511,69 @@ def measure_modelspace_paths(
     include_measurements: bool = True,
 ) -> DxfMeasurementReport:
     """Measure supported Modelspace paths, including transformed block contents."""
+    if isinstance(max_entities, bool) or not isinstance(max_entities, int):
+        raise ValueError("max_entities must be an integer")
     if max_entities <= 0:
         raise ValueError("max_entities must be greater than zero")
+    if max_entities > MAX_ENTITIES_LIMIT:
+        raise ValueError(
+            f"max_entities cannot exceed the safety limit ({MAX_ENTITIES_LIMIT})"
+        )
+    if isinstance(max_block_depth, bool) or not isinstance(max_block_depth, int):
+        raise ValueError("max_block_depth must be an integer")
     if max_block_depth <= 0:
         raise ValueError("max_block_depth must be greater than zero")
-    if spline_tolerance <= 0.0:
-        raise ValueError("spline_tolerance must be greater than zero")
+    if max_block_depth > MAX_BLOCK_DEPTH_LIMIT:
+        raise ValueError(
+            f"max_block_depth cannot exceed the safety limit ({MAX_BLOCK_DEPTH_LIMIT})"
+        )
+    if isinstance(spline_tolerance, bool) or not isinstance(spline_tolerance, (int, float)):
+        raise ValueError("spline_tolerance must be a finite number greater than zero")
+    try:
+        spline_tolerance = float(spline_tolerance)
+    except (OverflowError, TypeError, ValueError) as exc:
+        raise ValueError(
+            "spline_tolerance must be a finite number greater than zero"
+        ) from exc
+    if not isfinite(spline_tolerance) or spline_tolerance <= 0.0:
+        raise ValueError("spline_tolerance must be a finite number greater than zero")
     if not isinstance(include_measurements, bool):
         raise ValueError("include_measurements must be a boolean")
+    override_unit = None
+    if unit_override_code is not None:
+        override_unit = resolve_insunits(unit_override_code)
+        if not override_unit.is_resolved:
+            raise ValueError("unit_override_code must identify a supported linear unit")
 
     path, _size, document = _load_document(file_path, max_file_bytes)
     source_unit = resolve_insunits(int(document.header.get("$INSUNITS", 0) or 0))
-    unit = (
-        resolve_insunits(unit_override_code)
-        if unit_override_code is not None
-        else source_unit
-    )
-    if unit_override_code is not None and not unit.is_resolved:
-        raise ValueError("unit_override_code must identify a supported linear unit")
+    unit = override_unit if override_unit is not None else source_unit
 
-    source_type_counts = Counter(
-        str(entity.dxftype()).upper() for entity in document.modelspace()
-    )
+    source_type_counts: Counter[str] = Counter()
+    for source_index, source_entity in enumerate(document.modelspace()):
+        if source_index >= max_entities:
+            raise DxfImportError(
+                f"DXF exceeds the configured Modelspace entity limit ({max_entities})"
+            )
+        source_type_counts[str(source_entity.dxftype()).upper()] += 1
     source_entity_count = sum(source_type_counts.values())
-    layers = tuple(
-        DxfLayerMetadata(
-            name=str(layer.dxf.name),
-            color=int(layer.dxf.color),
-            is_off=bool(layer.is_off()),
-            is_frozen=bool(layer.is_frozen()),
-            is_locked=bool(layer.is_locked()),
+
+    layer_records: list[DxfLayerMetadata] = []
+    for layer_index, layer in enumerate(document.layers):
+        if layer_index >= MAX_LAYER_COUNT_LIMIT:
+            raise DxfImportError(
+                f"DXF exceeds the layer count safety limit ({MAX_LAYER_COUNT_LIMIT})"
+            )
+        layer_records.append(
+            DxfLayerMetadata(
+                name=str(layer.dxf.name),
+                color=int(layer.dxf.color),
+                is_off=bool(layer.is_off()),
+                is_frozen=bool(layer.is_frozen()),
+                is_locked=bool(layer.is_locked()),
+            )
         )
-        for layer in document.layers
-    )
+    layers = tuple(layer_records)
     expanded_type_counts: Counter[str] = Counter()
     measurements: list[DxfPathMeasurement] = []
     layer_totals: dict[str, float] = defaultdict(float)
@@ -416,11 +602,50 @@ def measure_modelspace_paths(
             length, method, used_tolerance = None, None, None
             warning = f"Unable to measure {kind}: {exc}"
 
+        if (
+            length is None
+            and warning is None
+            and kind not in NON_PATH_ENTITY_TYPES
+        ):
+            warning = (
+                f"Unsupported DXF entity type {kind}; it was not included "
+                "in laser path length totals."
+            )
+
         length_mm = (
             length * unit.millimeters_per_unit
             if length is not None and unit.is_resolved
             else None
         )
+        if length is not None:
+            if not isfinite(length) or length < 0.0:
+                length = None
+                length_mm = None
+                warning = (
+                    f"Unable to measure {kind}: computed path length is "
+                    "non-finite or negative."
+                )
+            elif length_mm is not None and not isfinite(length_mm):
+                length = None
+                length_mm = None
+                warning = (
+                    f"Unable to measure {kind}: converted millimeter length "
+                    "is non-finite."
+                )
+            else:
+                next_total = total + length
+                next_layer_total = layer_totals[layer] + length
+                if not isfinite(next_total) or not isfinite(next_layer_total):
+                    length = None
+                    length_mm = None
+                    warning = (
+                        f"Unable to measure {kind}: accumulated path total "
+                        "would exceed the finite numeric range."
+                    )
+                else:
+                    total = next_total
+                    layer_totals[layer] = next_layer_total
+                    layer_counts[layer] += 1
         if include_measurements:
             measurements.append(
                 DxfPathMeasurement(
@@ -437,10 +662,7 @@ def measure_modelspace_paths(
                 )
             )
         if length is not None:
-            total += length
             measured_count += 1
-            layer_totals[layer] += length
-            layer_counts[layer] += 1
         if warning:
             warnings.add(warning)
 
