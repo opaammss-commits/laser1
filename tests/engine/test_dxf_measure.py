@@ -49,6 +49,24 @@ class DxfPathMeasurementTests(unittest.TestCase):
             with self.assertRaisesRegex(DxfImportError, "Expanded DXF exceeds"):
                 measure_modelspace_paths(path, max_entities=3)
 
+    def test_empty_minsert_array_is_bounded_even_without_leaf_entities(self) -> None:
+        import ezdxf
+        from lasercalc_engine.dxf.metadata import DxfImportError
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "empty-large-array.dxf"
+            doc = ezdxf.new("R2013")
+            empty_block = doc.blocks.new("EMPTY_PART")
+            insert = doc.modelspace().add_blockref("EMPTY_PART", (0, 0))
+            insert.dxf.row_count = 10
+            insert.dxf.column_count = 10
+            insert.dxf.row_spacing = 2
+            insert.dxf.column_spacing = 2
+            doc.saveas(path)
+
+            with self.assertRaisesRegex(DxfImportError, "block instances"):
+                measure_modelspace_paths(path, max_entities=3)
+
     def test_source_modelspace_scan_obeys_entity_limit(self) -> None:
         import ezdxf
         from lasercalc_engine.dxf.metadata import DxfImportError
