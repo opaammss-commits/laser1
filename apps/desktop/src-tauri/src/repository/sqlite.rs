@@ -9,7 +9,7 @@
 //! - Clean connection closure via `close()` and `Drop`.
 //! - Zero floating-point columns anywhere in the schema.
 
-use super::{AppRepository, Customer, CustomerUpdate, Material, MaterialUpdate, NewCustomer, NewInventoryMovement, NewMaterial, NewOrder, UpdateOrder, Order, OrderItem, NewPayment, NewCashOutflow, Payment, FinancialSummary, RepoError};
+use super::{AppRepository, Customer, CustomerUpdate, Material, MaterialUpdate, NewCustomer, NewInventoryMovement, NewMaterial, NewOrder, UpdateOrder, Order, OrderItem, NewPayment, NewCashOutflow, Payment, FinancialSummary, Product, NewProduct, ProductUpdate, RepoError};
 use crate::config::{resolve_data_root, BootstrapConfig, DataDirectories};
 use rusqlite::{params, Connection, ErrorCode, OptionalExtension};
 use std::path::{Path, PathBuf};
@@ -1143,6 +1143,109 @@ impl AppRepository for SqliteLocalRepository {
         Ok(())
     }
 
+    fn list_products(&self, search: Option<&str>) -> Result<Vec<Product>, RepoError> {
+        let guard = self.conn.lock().map_err(|_| RepoError::Storage("Repository lock poisoned".into()))?;
+        let conn = guard.as_ref().ok_or(RepoError::Closed)?;
+        let term = search.map(str::trim).filter(|value| !value.is_empty());
+        let mut stmt = conn.prepare(
+            "SELECT id, sku, name, description, specifications_json, material_id,
+                    material_quantity_milli, base_price_rial, created_at, updated_at
+             FROM products
+             WHERE archived_at IS NULL
+               AND (?1 IS NULL OR name LIKE '%' || ?1 || '%' OR sku LIKE '%' || ?1 || '%')
+             ORDER BY name COLLATE NOCASE, id"
+        ).map_err(|e| map_sqlite_error(&self.db_path, e))?;
+        let rows = stmt.query_map([term], product_from_row)
+            .map_err(|e| map_sqlite_error(&self.db_path, e))?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(|e| map_sqlite_error(&self.db_path, e))
+    }
+
+    fn create_product(&self, product: &NewProduct) -> Result<Product, RepoError> {
+        validate_product_input(
+            product.sku.as_deref(), &product.name, product.specifications_json.as_str(),
+            product.material_quantity_milli, product.base_price_rial,
+        )?;
+        let id = uuid::Uuid::now_v7().to_string();
+        let sku = clean_optional(product.sku.as_deref());
+        let name = product.name.trim();
+        let description = clean_optional(product.description.as_deref());
+        let material_id = clean_optional(product.material_id.as_deref());
+        let mut guard = self.conn.lock().map_err(|_| RepoError::Storage("Repository lock poisoned".into()))?;
+        let conn = guard.as_mut().ok_or(RepoError::Closed)?;
+        let tx = conn.transaction().map_err(|e| map_sqlite_error(&self.db_path, e))?;
+        if let Some(material_id) = material_id.as_deref() {
+            let active: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM materials WHERE id = ?1 AND is_active = 1)",
+                [material_id], |row| row.get(0)
+            ).map_err(|e| map_sqlite_error(&self.db_path, e))?;
+            if !active { return Err(RepoError::Storage("Product references a missing or inactive material".into())); }
+        }
+        tx.execute(
+            "INSERT INTO products (id, sku, name, description, specifications_json, material_id,
+                material_quantity_milli, base_price_rial, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8,
+                strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
+                strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
+            params![id, sku, name, description, product.specifications_json, material_id,
+                product.material_quantity_milli, product.base_price_rial],
+        ).map_err(|e| map_sqlite_error(&self.db_path, e))?;
+        let created = query_product(&tx, &id).map_err(|e| map_sqlite_error(&self.db_path, e))?;
+        tx.commit().map_err(|e| map_sqlite_error(&self.db_path, e))?;
+        Ok(created)
+    }
+
+    fn update_product(&self, product: &ProductUpdate) -> Result<Product, RepoError> {
+        validate_product_input(
+            product.sku.as_deref(), &product.name, product.specifications_json.as_str(),
+            product.material_quantity_milli, product.base_price_rial,
+        )?;
+        if product.id.trim().is_empty() || product.id.len() > 64 {
+            return Err(RepoError::Storage("Product id is invalid".into()));
+        }
+        let sku = clean_optional(product.sku.as_deref());
+        let name = product.name.trim();
+        let description = clean_optional(product.description.as_deref());
+        let material_id = clean_optional(product.material_id.as_deref());
+        let mut guard = self.conn.lock().map_err(|_| RepoError::Storage("Repository lock poisoned".into()))?;
+        let conn = guard.as_mut().ok_or(RepoError::Closed)?;
+        let tx = conn.transaction().map_err(|e| map_sqlite_error(&self.db_path, e))?;
+        if let Some(material_id) = material_id.as_deref() {
+            let active: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM materials WHERE id = ?1 AND is_active = 1)",
+                [material_id], |row| row.get(0)
+            ).map_err(|e| map_sqlite_error(&self.db_path, e))?;
+            if !active { return Err(RepoError::Storage("Product references a missing or inactive material".into())); }
+        }
+        let changed = tx.execute(
+            "UPDATE products SET sku = ?2, name = ?3, description = ?4, specifications_json = ?5,
+                material_id = ?6, material_quantity_milli = ?7, base_price_rial = ?8,
+                updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+             WHERE id = ?1 AND archived_at IS NULL",
+            params![product.id, sku, name, description, product.specifications_json, material_id,
+                product.material_quantity_milli, product.base_price_rial],
+        ).map_err(|e| map_sqlite_error(&self.db_path, e))?;
+        if changed != 1 { return Err(RepoError::Storage("Product not found or already archived".into())); }
+        let updated = query_product(&tx, &product.id).map_err(|e| map_sqlite_error(&self.db_path, e))?;
+        tx.commit().map_err(|e| map_sqlite_error(&self.db_path, e))?;
+        Ok(updated)
+    }
+
+    fn archive_product(&self, id: &str) -> Result<(), RepoError> {
+        if id.trim().is_empty() || id.len() > 64 {
+            return Err(RepoError::Storage("Product id is invalid".into()));
+        }
+        let guard = self.conn.lock().map_err(|_| RepoError::Storage("Repository lock poisoned".into()))?;
+        let conn = guard.as_ref().ok_or(RepoError::Closed)?;
+        let changed = conn.execute(
+            "UPDATE products SET archived_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
+                updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+             WHERE id = ?1 AND archived_at IS NULL",
+            [id],
+        ).map_err(|e| map_sqlite_error(&self.db_path, e))?;
+        if changed != 1 { return Err(RepoError::Storage("Product not found or already archived".into())); }
+        Ok(())
+    }
+
     fn close(&self) -> Result<(), RepoError> {
         self.close_connection()
     }
@@ -1325,6 +1428,55 @@ fn migrate_and_seed(
     Ok(())
 }
 
+
+fn product_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Product> {
+    Ok(Product {
+        id: row.get(0)?,
+        sku: row.get(1)?,
+        name: row.get(2)?,
+        description: row.get(3)?,
+        specifications_json: row.get(4)?,
+        material_id: row.get(5)?,
+        material_quantity_milli: row.get(6)?,
+        base_price_rial: row.get(7)?,
+        created_at: row.get(8)?,
+        updated_at: row.get(9)?,
+    })
+}
+
+fn query_product(conn: &Connection, id: &str) -> rusqlite::Result<Product> {
+    conn.query_row(
+        "SELECT id, sku, name, description, specifications_json, material_id,
+                material_quantity_milli, base_price_rial, created_at, updated_at
+         FROM products WHERE id = ?1",
+        [id], product_from_row
+    )
+}
+
+fn validate_product_input(
+    sku: Option<&str>,
+    name: &str,
+    specifications_json: &str,
+    material_quantity_milli: Option<i64>,
+    base_price_rial: Option<i64>,
+) -> Result<(), RepoError> {
+    if name.trim().is_empty() || name.trim().chars().count() > 200 {
+        return Err(RepoError::Storage("Product name must contain 1 to 200 characters".into()));
+    }
+    if sku.is_some_and(|value| value.trim().is_empty() || value.trim().chars().count() > 80) {
+        return Err(RepoError::Storage("Product SKU must contain 1 to 80 characters when provided".into()));
+    }
+    if material_quantity_milli.is_some_and(|value| value < 0)
+        || base_price_rial.is_some_and(|value| value < 0) {
+        return Err(RepoError::Storage("Product quantity and base price cannot be negative".into()));
+    }
+    let specs: serde_json::Value = serde_json::from_str(specifications_json)
+        .map_err(|_| RepoError::Storage("Product specifications must be valid JSON".into()))?;
+    if !specs.is_object() {
+        return Err(RepoError::Storage("Product specifications must be a JSON object".into()));
+    }
+    Ok(())
+}
 
 fn material_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Material> {
     Ok(Material {
