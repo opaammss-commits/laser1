@@ -30,6 +30,21 @@ Baseline reviewed on 2026-12-29.
 - [x] Run the new branch's DXF unit tests and full desktop CI; all jobs passed on commit `81593d5b6617096008ea569ec6c8fd33d9d9a317` (DXF Engine Tests run `52586842619`; Phase 0 Verification run `52586842468`).
 - [x] Review Windows and Linux 20,000-entity benchmark artifacts.
 
+## API boundary hardening — 2026-12-29
+
+- [x] RPC parameters are checked as JSON objects without falsey-value coercion.
+- [x] Boolean values are rejected where integer/numeric fields are required (including job limits and DXF unit overrides).
+- [x] DXF analyze/preview invalid inputs and file errors return structured JSON-RPC invalid-parameter responses; regression tests verify the process remains usable afterward.
+- [x] Framing rejects non-standard JSON numeric constants (NaN/Infinity) on input and refuses non-finite/non-serializable output values.
+- [x] Framing regression tests cover NaN, positive Infinity, and negative Infinity in both directions.
+- [x] The API review confirms the Tauri command layer delegates to the versioned sidecar contract and does not add a separate geometry interpretation or nesting path.
+
+## Latest verification for API hardening
+
+- [x] DXF Engine Tests passed on code commit `ab35c48b0be2ba760babb2796ae80bb9cb84a488`: run [52604715407](https://github.com/opaammss-commits/laser1/actions/runs/52604715407).
+- [x] Linux contracts/frontend/Python job passed on Phase 0 run [52604715410](https://github.com/opaammss-commits/laser1/actions/runs/52604715410).
+- [ ] Windows Rust/sidecar and WebView2 jobs are still running on that same commit; do not mark full Phase 0 verification complete until both finish successfully.
+
 ## Benchmark observations (synthetic 20,000-entity fixture)
 
 - Windows 10 / Python 3.11.9: 20,000 source entities; 20,150 expanded/measured paths; full path measurement 11.74 s; full pipeline through vector estimate 11.83 s; Python tracemalloc peak 24.97 MB.
@@ -38,8 +53,9 @@ Baseline reviewed on 2026-12-29.
 
 ## Latest verification (2026-12-29)
 
-- [x] DXF Engine Tests workflow completed successfully on `81593d5b6617096008ea569ec6c8fd33d9d9a317`.
-- [x] Phase 0 Verification completed successfully on the same commit, including Windows WebView2 end-to-end, Windows Rust/sidecar integration, Python DXF tests, and Linux contract/build checks.
+- [x] The earlier complete Phase 0 Verification run passed on commit `72c2538d91f4b14b210e2ed6a4dad11ea41597ba`, including Windows WebView2, Rust/sidecar integration, and Linux contract/build checks.
+- [x] The latest DXF-specific workflow passed on commit `ab35c48b0be2ba760babb2796ae80bb9cb84a488`.
+- [ ] The latest full Phase 0 Verification run `52604715410` is pending its Windows Rust/sidecar and WebView2 jobs.
 - [x] Pull request #14 remains open and draft; no merge to `main` was performed.
 
 ## Synthetic workshop-style acceptance fixture (2026-12-29)
