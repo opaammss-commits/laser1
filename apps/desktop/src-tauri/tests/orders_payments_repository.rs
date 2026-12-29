@@ -47,3 +47,18 @@ fn paid_order_cannot_be_cancelled_until_all_receipts_are_refunded() {
  assert_eq!(balances.iter().find(|b|b.customer_id==customer.id).unwrap().balance_rial,0);
  repo.close().unwrap();
 }
+
+
+#[test]
+fn cancelled_order_rejects_new_receipts_and_refunds() {
+ let root=Root::new();let repo=SqliteLocalRepository::open_in_data_root(&root.0).unwrap();
+ let order=repo.create_order(OrderInput{
+  order_number:"CANCELLED-PAYMENT-01".into(),customer_id:None,status:"confirmed".into(),notes:None,
+  items:vec![OrderItemInput{product_id:None,description:"Cancelled work".into(),quantity_milli:1000,unit_price_rial:5000,material_cost_rial:None,cutting_length_mm:None,engraving_time_ms:None,cutting_rate_rial_per_meter:None,engraving_rate_rial_per_minute:None,additional_cost_rial:0}]
+ }).unwrap();
+ repo.transition_order_status(&order.id,"cancelled".into()).unwrap();
+ let receipt=PaymentInput{order_id:order.id.clone(),direction:"receipt".into(),amount_rial:1000,entry_currency:"IRR".into(),method:None,reference:None,related_payment_id:None,paid_at:None};
+ assert!(matches!(repo.record_payment(receipt),Err(RepoError::Validation(_))));
+ assert!(repo.list_payments(&order.id).unwrap().is_empty());
+ repo.close().unwrap();
+}
