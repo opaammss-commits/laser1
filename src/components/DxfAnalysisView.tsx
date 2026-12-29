@@ -144,7 +144,7 @@ function DxfGeometryPreview({ preview }: { preview: DxfPreviewResponse }) {
   const flipY = bounds.min_y + bounds.max_y;
   return (
     <div className="overflow-hidden rounded-lg border border-slate-200 bg-slate-950 p-3 dark:border-slate-700">
-      <svg role="img" aria-label="پیش‌نمایش هندسه دوبعدی فایل DXF" viewBox={viewBox} className="h-72 w-full" preserveAspectRatio="xMidYMid meet">
+      <svg data-testid="dxf-preview-svg" role="img" aria-label="پیش‌نمایش هندسه دوبعدی فایل DXF" viewBox={viewBox} className="h-72 w-full" preserveAspectRatio="xMidYMid meet">
         <g transform={"translate(0 " + flipY + ") scale(1 -1)"}>
           {preview.paths.map((item, index) => {
             const points = item.points.map(([x, y]) => x + "," + y).join(" ");
