@@ -12,6 +12,7 @@ describe('LaserCalc persistent machine profiles', () => {
     await byTestId('machine-add').click();
     await byTestId('machine-name').setValue('E2E Persistent CO2 Machine');
     await byTestId('machine-work-width').setValue('90');
+    await byTestId('machine-laser-rate').setValue('50000');
     await byTestId('machine-save').click();
 
     await browser.waitUntil(async () => (
@@ -34,5 +35,6 @@ describe('LaserCalc persistent machine profiles', () => {
 
     const bodyText = await $('body').getText();
     assert.ok(bodyText.includes('۹۰×'));
+    assert.ok(bodyText.includes('۵۰۰۰۰ تومان / متر'));
   });
 });
