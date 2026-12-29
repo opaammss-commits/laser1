@@ -230,7 +230,26 @@ impl InventoryFinanceRepository for SqliteLocalRepository {
             // Sales and order-linked direct costs use order creation time; cash movements
             // and standalone expenses use their own effective timestamps.
             let sales:i64=c.query_row("SELECT COALESCE(SUM(oi.line_total_rial),0) FROM order_items oi JOIN orders o ON o.id=oi.order_id WHERE o.archived_at IS NULL AND o.status IN ('confirmed','in_production','ready','completed') AND (?1 IS NULL OR o.created_at>=?1) AND (?2 IS NULL OR o.created_at<?2)",params![from,to],|r|r.get(0)).map_err(storage)?;
-            let item_costs:i64=c.query_row("SELECT COALESCE(SUM(COALESCE(oi.material_cost_rial,0)+oi.additional_cost_rial),0) FROM order_items oi JOIN orders o ON o.id=oi.order_id WHERE o.archived_at IS NULL AND o.status IN ('confirmed','in_production','ready','completed') AND (?1 IS NULL OR o.created_at>=?1) AND (?2 IS NULL OR o.created_at<?2)",params![from,to],|r|r.get(0)).map_err(storage)?;
+            let mut item_costs=0i64;
+            {
+                let mut q=c.prepare("SELECT oi.material_cost_rial,oi.cutting_length_mm,oi.engraving_time_ms,oi.cutting_rate_rial_per_meter,oi.engraving_rate_rial_per_minute,oi.additional_cost_rial FROM order_items oi JOIN orders o ON o.id=oi.order_id WHERE o.archived_at IS NULL AND o.status IN ('confirmed','in_production','ready','completed') AND (?1 IS NULL OR o.created_at>=?1) AND (?2 IS NULL OR o.created_at<?2)").map_err(storage)?;
+                let rows=q.query_map(params![from,to],|r|Ok((r.get::<_,Option<i64>>(0)?,r.get::<_,Option<i64>>(1)?,r.get::<_,Option<i64>>(2)?,r.get::<_,Option<i64>>(3)?,r.get::<_,Option<i64>>(4)?,r.get::<_,i64>(5)?))).map_err(storage)?;
+                for row in rows {
+                    let (material,length,engraving,cut_rate,engrave_rate,additional)=row.map_err(storage)?;
+                    let cutting=match (length.unwrap_or(0),cut_rate) {
+                        (0,_)=>0,
+                        (mm,Some(rate))=>mm.checked_mul(rate).and_then(|v|v.checked_add(500)).map(|v|v/1000).ok_or_else(||RepoError::Storage("Cutting cost snapshot overflow".into()))?,
+                        (_,None)=>return Err(RepoError::Validation("Cannot calculate profit: an order item has cutting length but no saved cutting rate".into())),
+                    };
+                    let engraving=match (engraving.unwrap_or(0),engrave_rate) {
+                        (0,_)=>0,
+                        (ms,Some(rate))=>ms.checked_mul(rate).and_then(|v|v.checked_add(30000)).map(|v|v/60000).ok_or_else(||RepoError::Storage("Engraving cost snapshot overflow".into()))?,
+                        (_,None)=>return Err(RepoError::Validation("Cannot calculate profit: an order item has engraving time but no saved engraving rate".into())),
+                    };
+                    let line_cost=material.unwrap_or(0).checked_add(additional).and_then(|v|v.checked_add(cutting)).and_then(|v|v.checked_add(engraving)).ok_or_else(||RepoError::Storage("Order item cost overflow".into()))?;
+                    item_costs=item_costs.checked_add(line_cost).ok_or_else(||RepoError::Storage("Order item costs total overflow".into()))?;
+                }
+            }
             let manual_costs:i64=c.query_row("SELECT COALESCE(SUM(oc.amount_rial),0) FROM order_cost_items oc JOIN orders o ON o.id=oc.order_id WHERE o.archived_at IS NULL AND o.status IN ('confirmed','in_production','ready','completed') AND (?1 IS NULL OR o.created_at>=?1) AND (?2 IS NULL OR o.created_at<?2)",params![from,to],|r|r.get(0)).map_err(storage)?;
             let expenses:i64=c.query_row("SELECT COALESCE(SUM(amount_rial),0) FROM financial_transactions WHERE kind='expense' AND (?1 IS NULL OR occurred_at>=?1) AND (?2 IS NULL OR occurred_at<?2)",params![from,to],|r|r.get(0)).map_err(storage)?;
             let receipts:i64=c.query_row("SELECT COALESCE(SUM(amount_rial),0) FROM payments WHERE direction='receipt' AND (?1 IS NULL OR paid_at>=?1) AND (?2 IS NULL OR paid_at<?2)",params![from,to],|r|r.get(0)).map_err(storage)?;
