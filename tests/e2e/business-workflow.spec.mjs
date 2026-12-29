@@ -31,9 +31,13 @@ describe('LaserCalc business workflow persistence', () => {
     await byTestId('nav-orders-tab').click();
     await byTestId('order-add').click();
     const customerSelect = await byTestId('order-customer');
-    await browser.waitUntil(async () => (await customerSelect.$$('option')).length > 1, {
+    await browser.waitUntil(async () => browser.execute((name) => {
+      const select = document.querySelector('[data-testid="order-customer"]');
+      return select instanceof HTMLSelectElement
+        && Array.from(select.options).some((option) => option.textContent?.includes(name));
+    }, customerName), {
       timeout: 15000,
-      timeoutMsg: 'Persistent customer options did not load in the order form',
+      timeoutMsg: 'The newly created persistent customer was not selectable for an order',
     });
     const customerOption = await browser.execute((name) => {
       const select = document.querySelector('[data-testid="order-customer"]');
