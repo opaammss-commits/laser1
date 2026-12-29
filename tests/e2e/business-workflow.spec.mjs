@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 const byTestId = (id) => $(`[data-testid="${id}"]`);
 
 describe('LaserCalc business workflow persistence', () => {
-  it('persists a customer, order payment, and workshop expense through the UI', async () => {
+  it('persists customer, order costs, order payment, standalone income, and workshop expense through the UI', async () => {
     // The desktop sidebar is hidden below the lg breakpoint.
     await browser.setWindowSize(1440, 1000);
     await browser.waitUntil(async () => (await byTestId('nav-customers-tab').isExisting()), {
@@ -49,6 +49,8 @@ describe('LaserCalc business workflow persistence', () => {
     await customerSelect.selectByAttribute('value', customerOption);
     await byTestId('order-description').setValue(orderDescription);
     await byTestId('order-total').setValue('50000');
+    await byTestId('order-laser-cost').setValue('3000');
+    await byTestId('order-other-cost').setValue('1000');
     await $('form').$('button[type="submit"]').click();
 
     const orderRow = $(`//tr[contains(., "${orderDescription}")]`);
@@ -77,8 +79,15 @@ describe('LaserCalc business workflow persistence', () => {
       timeoutMsg: 'Partial refund was not reflected in the order net paid balance',
     });
 
-    // Record a separate workshop expense in the financial ledger.
+    // Record independent income without linking it to an order.
     await byTestId('nav-finance-tab').click();
+    const standaloneIncomeTitle = 'E2E Independent Income';
+    await byTestId('finance-add-income').click();
+    await byTestId('finance-amount').setValue('2500');
+    await byTestId('finance-title').setValue(standaloneIncomeTitle);
+    await $('//button[normalize-space(.)="ثبت تراکنش"]').click();
+
+    // Record a separate workshop expense in the financial ledger.
     await byTestId('finance-add-expense').click();
     await byTestId('finance-amount').setValue('5000');
     await byTestId('finance-title').setValue(expenseTitle);
@@ -91,5 +100,6 @@ describe('LaserCalc business workflow persistence', () => {
       timeoutMsg: 'Saved expense was not visible in the financial transaction history',
     });
     assert.ok((await $('body').getText()).includes(orderDescription));
+    assert.ok((await $('body').getText()).includes(standaloneIncomeTitle));
   });
 });
