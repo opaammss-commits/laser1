@@ -17,6 +17,7 @@ from lasercalc_engine.dxf.metadata import (
 )
 
 DEFAULT_MAX_ENTITIES = 250_000
+MAX_ENTITIES_LIMIT = 1_000_000
 
 
 @dataclass(frozen=True)
@@ -152,8 +153,14 @@ def inspect_modelspace_entities(
     max_entities: int = DEFAULT_MAX_ENTITIES,
 ) -> DxfEntityInventory:
     """Inventory Modelspace entities without expanding blocks or changing DXF."""
+    if isinstance(max_entities, bool) or not isinstance(max_entities, int):
+        raise ValueError("max_entities must be an integer")
     if max_entities <= 0:
         raise ValueError("max_entities must be greater than zero")
+    if max_entities > MAX_ENTITIES_LIMIT:
+        raise ValueError(
+            f"max_entities cannot exceed the safety limit ({MAX_ENTITIES_LIMIT})"
+        )
 
     path, _size, document = _load_document(file_path, max_file_bytes)
     type_counts: Counter[str] = Counter()
