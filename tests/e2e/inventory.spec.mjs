@@ -50,7 +50,7 @@ describe('LaserCalc Windows WebView2 persistent inventory workflow', () => {
     await waitForStock(getRow(), '2.5');
 
     // Leaving and re-entering the section forces a fresh SQLite read in the UI.
-    await $('//button[contains(normalize-space(.), "داشبورد کارگاه")]').click();
+    await $('//button[contains(normalize-space(.), "محاسبه و نمایش DXF")]').click();
     await $('//button[contains(normalize-space(.), "مدیریت مواد و انبار")]').click();
     const reloadedRow = $('//tr[.//td[contains(normalize-space(.), "E2E Persistence MDF 3mm")]]');
     await reloadedRow.waitForDisplayed();
