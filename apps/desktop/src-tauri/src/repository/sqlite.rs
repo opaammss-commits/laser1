@@ -9,7 +9,7 @@
 //! - Clean connection closure via `close()` and `Drop`.
 //! - Zero floating-point columns anywhere in the schema.
 
-use super::{AppRepository, RepoError};
+use super::{AppRepository, Customer, CustomerUpdate, NewCustomer, RepoError};
 use crate::config::{resolve_data_root, BootstrapConfig, DataDirectories};
 use rusqlite::{params, Connection, ErrorCode, OptionalExtension};
 use std::path::{Path, PathBuf};
@@ -299,6 +299,94 @@ impl AppRepository for SqliteLocalRepository {
         Ok(())
     }
 
+    fn list_customers(&self, search: Option<&str>) -> Result<Vec<Customer>, RepoError> {
+        let guard = self.conn.lock()
+            .map_err(|_| RepoError::Storage("Repository lock poisoned".to_string()))?;
+        let conn = guard.as_ref().ok_or(RepoError::Closed)?;
+        let term = search.map(str::trim).filter(|value| !value.is_empty());
+        let mut stmt = conn.prepare(
+            "SELECT id, full_name, phone, email, notes, created_at, updated_at
+             FROM customers
+             WHERE archived_at IS NULL
+               AND (?1 IS NULL OR full_name LIKE '%' || ?1 || '%' OR phone LIKE '%' || ?1 || '%')
+             ORDER BY full_name COLLATE NOCASE, created_at DESC"
+        ).map_err(|e| map_sqlite_error(&self.db_path, e))?;
+        let rows = stmt.query_map([term], customer_from_row)
+            .map_err(|e| map_sqlite_error(&self.db_path, e))?;
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(|e| map_sqlite_error(&self.db_path, e))
+    }
+
+    fn create_customer(&self, customer: &NewCustomer) -> Result<Customer, RepoError> {
+        let full_name = customer.full_name.trim();
+        validate_customer(full_name, customer.email.as_deref())?;
+        let phone = clean_optional(customer.phone.as_deref());
+        let email = clean_optional(customer.email.as_deref());
+        let notes = clean_optional(customer.notes.as_deref());
+        let id = uuid::Uuid::now_v7().to_string();
+
+        let mut guard = self.conn.lock()
+            .map_err(|_| RepoError::Storage("Repository lock poisoned".to_string()))?;
+        let conn = guard.as_mut().ok_or(RepoError::Closed)?;
+        let tx = conn.transaction().map_err(|e| map_sqlite_error(&self.db_path, e))?;
+        tx.execute(
+            "INSERT INTO customers (id, full_name, phone, email, notes, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
+                     strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
+            params![id, full_name, phone, email, notes],
+        ).map_err(|e| map_sqlite_error(&self.db_path, e))?;
+        let created = tx.query_row(
+            "SELECT id, full_name, phone, email, notes, created_at, updated_at FROM customers WHERE id = ?1",
+            [&id], customer_from_row
+        ).map_err(|e| map_sqlite_error(&self.db_path, e))?;
+        tx.commit().map_err(|e| map_sqlite_error(&self.db_path, e))?;
+        Ok(created)
+    }
+
+    fn update_customer(&self, customer: &CustomerUpdate) -> Result<Customer, RepoError> {
+        let full_name = customer.full_name.trim();
+        validate_customer(full_name, customer.email.as_deref())?;
+        let phone = clean_optional(customer.phone.as_deref());
+        let email = clean_optional(customer.email.as_deref());
+        let notes = clean_optional(customer.notes.as_deref());
+
+        let mut guard = self.conn.lock()
+            .map_err(|_| RepoError::Storage("Repository lock poisoned".to_string()))?;
+        let conn = guard.as_mut().ok_or(RepoError::Closed)?;
+        let tx = conn.transaction().map_err(|e| map_sqlite_error(&self.db_path, e))?;
+        let changed = tx.execute(
+            "UPDATE customers SET full_name = ?2, phone = ?3, email = ?4, notes = ?5,
+             updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+             WHERE id = ?1 AND archived_at IS NULL",
+            params![customer.id, full_name, phone, email, notes],
+        ).map_err(|e| map_sqlite_error(&self.db_path, e))?;
+        if changed != 1 {
+            return Err(RepoError::Storage("Customer not found or already archived".to_string()));
+        }
+        let updated = tx.query_row(
+            "SELECT id, full_name, phone, email, notes, created_at, updated_at FROM customers WHERE id = ?1",
+            [&customer.id], customer_from_row
+        ).map_err(|e| map_sqlite_error(&self.db_path, e))?;
+        tx.commit().map_err(|e| map_sqlite_error(&self.db_path, e))?;
+        Ok(updated)
+    }
+
+    fn archive_customer(&self, id: &str) -> Result<(), RepoError> {
+        let guard = self.conn.lock()
+            .map_err(|_| RepoError::Storage("Repository lock poisoned".to_string()))?;
+        let conn = guard.as_ref().ok_or(RepoError::Closed)?;
+        let changed = conn.execute(
+            "UPDATE customers SET archived_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'),
+             updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+             WHERE id = ?1 AND archived_at IS NULL",
+            [id],
+        ).map_err(|e| map_sqlite_error(&self.db_path, e))?;
+        if changed != 1 {
+            return Err(RepoError::Storage("Customer not found or already archived".to_string()));
+        }
+        Ok(())
+    }
+
     fn close(&self) -> Result<(), RepoError> {
         self.close_connection()
     }
@@ -478,6 +566,38 @@ fn migrate_and_seed(
         tx.commit().map_err(|e| map_sqlite_error(db_path, e))?;
     }
 
+    Ok(())
+}
+
+
+fn customer_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Customer> {
+    Ok(Customer {
+        id: row.get(0)?,
+        full_name: row.get(1)?,
+        phone: row.get(2)?,
+        email: row.get(3)?,
+        notes: row.get(4)?,
+        created_at: row.get(5)?,
+        updated_at: row.get(6)?,
+    })
+}
+
+fn clean_optional(value: Option<&str>) -> Option<String> {
+    value.map(str::trim).filter(|value| !value.is_empty()).map(str::to_string)
+}
+
+fn validate_customer(full_name: &str, email: Option<&str>) -> Result<(), RepoError> {
+    if full_name.is_empty() {
+        return Err(RepoError::Storage("Customer name must not be empty".to_string()));
+    }
+    if full_name.chars().count() > 160 {
+        return Err(RepoError::Storage("Customer name must be at most 160 characters".to_string()));
+    }
+    if let Some(email) = email.map(str::trim).filter(|value| !value.is_empty()) {
+        if email.len() > 254 || !email.contains('@') || email.starts_with('@') || email.ends_with('@') {
+            return Err(RepoError::Storage("Customer email address is invalid".to_string()));
+        }
+    }
     Ok(())
 }
 
