@@ -10,6 +10,7 @@ import {
   Wallet,
 } from 'lucide-react';
 import type { Customer, Order, OrderStatus } from '../../types/lasercalc';
+import type { DesktopMaterial } from '../../services/desktopApi';
 import {
   ORDER_STATUS_META,
   formatPersianDate,
@@ -25,6 +26,7 @@ import { Modal } from '../ui/Modal';
 interface OrdersViewProps {
   orders: Order[];
   customers: Customer[];
+  materials: DesktopMaterial[];
   loading?: boolean;
   error?: string | null;
   onRetry?: () => void;
@@ -53,6 +55,7 @@ const STATUS_FILTER_OPTIONS: { value: OrderStatus | 'all'; label: string }[] = [
 export function OrdersView({
   orders,
   customers,
+  materials,
   loading = false,
   error = null,
   onRetry,
@@ -88,6 +91,7 @@ export function OrdersView({
     prefillOrder?.laserServiceCost ?? 0,
   );
   const [otherCost, setOtherCost] = useState<number>(0);
+  const [materialRequirements, setMaterialRequirements] = useState<Array<{ materialId: string; quantityMilli: number }>>([]);
   const [status, setStatus] = useState<OrderStatus>('new');
 
   const getCustomerName = (id: string) =>
@@ -103,6 +107,7 @@ export function OrdersView({
     setMaterialCost(0);
     setLaserServiceCost(0);
     setOtherCost(0);
+    setMaterialRequirements([]);
     setStatus('new');
     setFormOpen(true);
   };
@@ -117,6 +122,7 @@ export function OrdersView({
     setMaterialCost(order.materialCost);
     setLaserServiceCost(order.laserServiceCost);
     setOtherCost(order.otherCost);
+    setMaterialRequirements(order.materialRequirements ?? []);
     setStatus(order.status);
     setFormOpen(true);
   };
@@ -144,6 +150,7 @@ export function OrdersView({
       depositAmount: Math.max(0, depositAmount),
       paidAmount: Math.min(Math.max(0, totalAmount), Math.max(0, paidAmount)),
       materialCost: Math.max(0, materialCost),
+      materialRequirements: materialRequirements.filter((item) => item.materialId && item.quantityMilli > 0),
       laserServiceCost: Math.max(0, laserServiceCost),
       otherCost: Math.max(0, otherCost),
       status,
@@ -476,6 +483,86 @@ export function OrdersView({
             />
           </div>
 
+          <section className="space-y-3 rounded-xl border border-slate-200 dark:border-[#252c38] p-3.5">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <h3 className="text-sm font-semibold text-slate-800 dark:text-[#e6eaf1]">مواد اولیه سفارش</h3>
+                <p className="mt-1 text-[11px] text-slate-500 dark:text-[#8994a8]">مصرف مواد و هزینه آن هنگام ثبت، در پایگاه داده ذخیره می‌شود.</p>
+              </div>
+              <button
+                type="button"
+                disabled={materials.length === 0 || materialRequirements.length >= materials.length}
+                onClick={() => {
+                  const available = materials.find((material) => !materialRequirements.some((line) => line.materialId === material.id));
+                  if (available) setMaterialRequirements((current) => [...current, { materialId: available.id, quantityMilli: 1000 }]);
+                }}
+                className="rounded-lg border border-amber-500/40 px-3 py-2 text-xs font-medium text-amber-700 dark:text-amber-300 disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                افزودن متریال
+              </button>
+            </div>
+            {materials.length === 0 ? (
+              <p className="rounded-lg bg-slate-50 dark:bg-[#0f131a] px-3 py-3 text-xs text-slate-500 dark:text-[#9aa5b8]">
+                متریال فعالی در انبار ثبت نشده است. ابتدا از بخش انبار متریال و قیمت خرید آن را ثبت کنید.
+              </p>
+            ) : materialRequirements.length === 0 ? (
+              <p className="text-xs text-slate-500 dark:text-[#8994a8]">برای محاسبه بهای تمام‌شده، مواد مصرفی این سفارش را اضافه کنید.</p>
+            ) : (
+              <div className="space-y-2.5">
+                {materialRequirements.map((line, index) => {
+                  const selected = materials.find((material) => material.id === line.materialId);
+                  const estimatedCostToman = selected
+                    ? Math.round((line.quantityMilli * selected.default_unit_cost_rial) / 10000)
+                    : 0;
+                  const availableMilli = selected?.stock_quantity_milli ?? 0;
+                  return (
+                    <div key={index} className="grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_112px_auto] gap-2 items-end">
+                      <div>
+                        <label className="mb-1 block text-[11px] text-slate-500 dark:text-[#8994a8]">متریال</label>
+                        <select
+                          required
+                          value={line.materialId}
+                          onChange={(event) => setMaterialRequirements((current) => current.map((item, i) => i === index ? { ...item, materialId: event.target.value } : item))}
+                          className="h-10 w-full rounded-lg border border-slate-200 dark:border-[#2b3342] bg-slate-50 dark:bg-[#0f131a] px-2 text-xs text-slate-900 dark:text-[#edf0f5]"
+                        >
+                          <option value="" disabled>انتخاب متریال</option>
+                          {materials.filter((material) => material.id === line.materialId || !materialRequirements.some((other, i) => i !== index && other.materialId === material.id)).map((material) => (
+                            <option key={material.id} value={material.id}>{material.name} · {material.stock_unit}</option>
+                          ))}
+                        </select>
+                        {selected && <p className="mt-1 text-[10px] text-slate-500 dark:text-[#8994a8]">موجودی: {(availableMilli / 1000).toLocaleString('fa-IR')} {selected.stock_unit} · هزینه تقریبی: {formatToman(estimatedCostToman)}</p>}
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-[11px] text-slate-500 dark:text-[#8994a8]">مقدار ({selected?.stock_unit ?? 'واحد'})</label>
+                        <input
+                          required
+                          type="number"
+                          min="0.001"
+                          step="0.001"
+                          value={line.quantityMilli / 1000}
+                          onChange={(event) => {
+                            const quantityMilli = Math.round((Number(event.target.value) || 0) * 1000);
+                            setMaterialRequirements((current) => current.map((item, i) => i === index ? { ...item, quantityMilli } : item));
+                          }}
+                          dir="ltr"
+                          className="h-10 w-full rounded-lg border border-slate-200 dark:border-[#2b3342] bg-slate-50 dark:bg-[#0f131a] px-2 text-sm font-mono text-slate-900 dark:text-[#edf0f5]"
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setMaterialRequirements((current) => current.filter((_, i) => i !== index))}
+                        className="h-10 rounded-lg border border-rose-300/60 px-3 text-xs text-rose-600 dark:border-rose-900/50 dark:text-rose-300"
+                        aria-label="حذف متریال از سفارش"
+                      >
+                        حذف
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
             <div>
               <label className="block text-xs font-medium text-slate-700 dark:text-[#c5cede] mb-1.5">
@@ -531,7 +618,7 @@ export function OrdersView({
           </div>
 
           <p className="rounded-lg border border-slate-200 dark:border-[#252c38] px-3.5 py-2.5 text-xs leading-6 text-slate-500 dark:text-[#909cb2]">
-            فعلاً مبلغ سفارش و پرداخت‌ها در پایگاه داده ذخیره می‌شوند. تفکیک هزینه مواد و خدمات پس از تکمیل اتصال مواد اولیه به آیتم‌های سفارش فعال خواهد شد.
+            هزینه مواد بر اساس قیمت ثبت‌شده در انبار محاسبه و به‌صورت snapshot در سفارش نگهداری می‌شود. موجودی هنگام تکمیل سفارش کنترل و مصرف می‌شود.
           </p>
 
           <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-slate-200 dark:border-[#252c38]">
