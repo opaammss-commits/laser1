@@ -9,15 +9,7 @@ import { Sidebar } from './components/layout/Sidebar';
 import { MachinesView } from './components/machines/MachinesView';
 import { OrdersView } from './components/orders/OrdersView';
 import { Toast, type ToastMessage } from './components/ui/Toast';
-import { archiveCustomer, archiveMaterial, createCustomer, createMaterial, createOrder, getFinancialSummary, listCashOutflows, listCustomers, listMaterials, listOrderPayments, listOrders, recordCashOutflow, recordInventoryMovement, recordOrderPayment, toTomanFromRial, updateCustomer, updateMaterial, updateOrder, updateOrderStatus, type DesktopFinancialSummary, type DesktopMaterial, type DesktopOrder } from './services/desktopApi';
-import {
-  INITIAL_ACTIVITIES,
-  INITIAL_CONSUMPTION_LOGS,
-  INITIAL_CUSTOMERS,
-  INITIAL_MACHINES,
-  INITIAL_MATERIALS,
-  INITIAL_ORDERS,
-} from './data/mockData';
+import { archiveCustomer, archiveMaterial, createCustomer, createMaterial, createOrder, deleteProfile, getFinancialSummary, listCashOutflows, listCustomers, listMaterials, listOrderPayments, listOrders, listProfiles, recordCashOutflow, recordInventoryMovement, recordOrderPayment, saveProfile, toTomanFromRial, updateCustomer, updateMaterial, updateOrder, updateOrderStatus, type DesktopFinancialSummary, type DesktopMaterial, type DesktopOrder, type PersistentProfile } from './services/desktopApi';
 import type {
   ActivityItem,
   ConsumptionLog,
@@ -71,14 +63,8 @@ export default function App() {
   const [activeSection, setActiveSection] = useState<NavSection>('dashboard');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
-  // Separated mock domain state (ready to connect to Tauri backend commands later)
-  const [machines, setMachines] = useState<Machine[]>(INITIAL_MACHINES);
-  const [materials, setMaterials] = useState<MaterialItem[]>(INITIAL_MATERIALS);
-  const [consumptionLogs, setConsumptionLogs] = useState<ConsumptionLog[]>(
-    INITIAL_CONSUMPTION_LOGS,
-  );
-  const [customers] = useState<Customer[]>(INITIAL_CUSTOMERS);
-  const [orders, setOrders] = useState<Order[]>(INITIAL_ORDERS);
+  // Operational records are loaded from the local SQLite database.
+  const [machines, setMachines] = useState<Machine[]>([]);
   const [persistentOrders, setPersistentOrders] = useState<Order[]>([]);
   const [persistentOrderRecords, setPersistentOrderRecords] = useState<DesktopOrder[]>([]);
   const [persistentCustomers, setPersistentCustomers] = useState<Customer[]>([]);
@@ -91,7 +77,7 @@ export default function App() {
   const [financialSummary, setFinancialSummary] = useState<DesktopFinancialSummary | null>(null);
   const [financeLoading, setFinanceLoading] = useState(false);
   const [financeError, setFinanceError] = useState<string | null>(null);
-  const [activities, setActivities] = useState<ActivityItem[]>(INITIAL_ACTIVITIES);
+  const [activities, setActivities] = useState<ActivityItem[]>([]);
 
   const [orderPrefill, setOrderPrefill] = useState<{
     description: string;
@@ -123,6 +109,24 @@ export default function App() {
     };
   }, []);
 
+  const loadPersistentMachines = useCallback(async () => {
+    const profiles = await listProfiles('machine');
+    setMachines(profiles.map((profile) => {
+      const payload = profile.payload as Partial<Machine>;
+      return {
+        id: profile.id,
+        name: profile.name,
+        workWidthCm: Number(payload.workWidthCm ?? 130),
+        workHeightCm: Number(payload.workHeightCm ?? 90),
+        powerWatts: Number(payload.powerWatts ?? 100),
+        cutSpeedMmPerSec: Number(payload.cutSpeedMmPerSec ?? 20),
+        engraveSpeedMmPerSec: Number(payload.engraveSpeedMmPerSec ?? 300),
+        isDefault: profile.isDefault,
+        notes: typeof payload.notes === 'string' ? payload.notes : undefined,
+      };
+    }));
+  }, []);
+
   const loadPersistentOrders = useCallback(async () => {
     setOrdersLoading(true);
     setOrdersError(null);
@@ -150,6 +154,12 @@ export default function App() {
   useEffect(() => {
     if (activeSection === 'orders' || activeSection === 'customers') void loadPersistentOrders();
   }, [activeSection, loadPersistentOrders]);
+
+  useEffect(() => {
+    if (activeSection === 'machines') {
+      void loadPersistentMachines().catch((error) => setToast({ id: Date.now(), text: error instanceof Error ? error.message : 'بارگذاری دستگاه‌ها ناموفق بود.', tone: 'info' }));
+    }
+  }, [activeSection, loadPersistentMachines]);
 
   const loadPersistentInventory = useCallback(async () => {
     setInventoryLoading(true);
@@ -228,6 +238,13 @@ export default function App() {
     if (activeSection === 'finance') void loadPersistentFinance();
   }, [activeSection, loadPersistentFinance]);
 
+  useEffect(() => {
+    if (activeSection === 'dashboard') {
+      void loadPersistentFinance();
+      void loadPersistentInventory();
+    }
+  }, [activeSection, loadPersistentFinance, loadPersistentInventory]);
+
   const notify = useCallback((text: string, tone: 'success' | 'info' = 'success') => {
     if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
     setToast({ id: Date.now(), text, tone });
@@ -245,14 +262,28 @@ export default function App() {
 
   // Derived summaries
   const openOrdersCount = useMemo(
-    () => orders.filter((o) => o.status === 'new' || o.status === 'in_progress').length,
-    [orders],
+    () => persistentOrders.filter((o) => o.status === 'new' || o.status === 'in_progress').length,
+    [persistentOrders],
   );
 
   const lowStockCount = useMemo(
-    () => materials.filter((m) => m.fullSheets <= m.lowStockThreshold).length,
-    [materials],
+    () => persistentMaterials.filter((m) => m.stock_quantity_milli <= m.reorder_level_milli).length,
+    [persistentMaterials],
   );
+
+  const dashboardMaterials = useMemo<MaterialItem[]>(() => persistentMaterials.map((material) => ({
+    id: material.id,
+    name: material.name,
+    category: 'سایر',
+    thicknessMm: material.thickness_microns === null ? 0 : material.thickness_microns / 1000,
+    sheetWidthCm: 0,
+    sheetHeightCm: 0,
+    fullSheets: material.stock_quantity_milli / 1000,
+    purchasePricePerSheet: toTomanFromRial(material.default_unit_cost_rial),
+    lowStockThreshold: material.reorder_level_milli / 1000,
+    wasteAreaSqCm: 0,
+    remnants: [],
+  })), [persistentMaterials]);
 
   const monthlyRevenue = useMemo(
     () => transactions.filter((t) => t.type === 'income').reduce((s, t) => s + t.amount, 0),
@@ -264,40 +295,64 @@ export default function App() {
     [transactions],
   );
 
-  // Handlers: Machines
-  const handleSaveMachine = (payload: Omit<Machine, 'id'> & { id?: string }) => {
-    setMachines((prev) => {
-      let next: Machine[];
-      if (payload.id) {
-        next = prev.map((m) =>
-          m.id === payload.id ? { ...payload, id: payload.id } : m,
-        );
-      } else {
-        next = [...prev, { ...payload, id: createId('m') }];
+  // Machine profiles are persisted in SQLite and shared with DXF calculations.
+  const persistMachineProfiles = async (next: Machine[]) => {
+    const current = await listProfiles('machine');
+    const currentById = new Map(current.map((profile) => [profile.id, profile]));
+    for (const machine of next) {
+      const profile: PersistentProfile = {
+        id: machine.id,
+        category: 'machine',
+        name: machine.name,
+        payload: {
+          workWidthCm: machine.workWidthCm,
+          workHeightCm: machine.workHeightCm,
+          powerWatts: machine.powerWatts,
+          cutSpeedMmPerSec: machine.cutSpeedMmPerSec,
+          engraveSpeedMmPerSec: machine.engraveSpeedMmPerSec,
+          notes: machine.notes ?? null,
+        },
+        isDefault: machine.isDefault,
+      };
+      const previous = currentById.get(machine.id);
+      if (!previous || JSON.stringify(previous) !== JSON.stringify(profile)) {
+        await saveProfile(profile);
       }
-      if (payload.isDefault) {
-        const targetId = payload.id ?? next[next.length - 1].id;
-        next = next.map((m) => ({ ...m, isDefault: m.id === targetId }));
+    }
+    for (const profile of current) {
+      if (!next.some((machine) => machine.id === profile.id)) {
+        await deleteProfile('machine', profile.id);
       }
-      return next;
-    });
-    notify(payload.id ? 'پروفایل دستگاه به‌روزرسانی شد.' : 'دستگاه جدید با موفقیت ثبت شد.');
+    }
   };
 
-  const handleSetDefaultMachine = (machineId: string) => {
-    setMachines((prev) => prev.map((m) => ({ ...m, isDefault: m.id === machineId })));
-    notify('دستگاه پیش‌فرض برای محاسبات DXF تغییر کرد.');
+  const handleSaveMachine = async (payload: Omit<Machine, 'id'> & { id?: string }) => {
+    const id = payload.id ?? createId('machine');
+    let next = [...machines.filter((machine) => machine.id !== id), { ...payload, id }];
+    if (payload.isDefault) next = next.map((machine) => ({ ...machine, isDefault: machine.id === id }));
+    if (next.length > 0 && !next.some((machine) => machine.isDefault)) {
+      next = next.map((machine, index) => ({ ...machine, isDefault: index === 0 }));
+    }
+    await persistMachineProfiles(next);
+    await loadPersistentMachines();
+    notify(payload.id ? 'دستگاه در SQLite به‌روزرسانی شد.' : 'دستگاه در SQLite ثبت شد.');
   };
 
-  const handleDeleteMachine = (machineId: string) => {
-    setMachines((prev) => {
-      const remaining = prev.filter((m) => m.id !== machineId);
-      if (remaining.length > 0 && !remaining.some((m) => m.isDefault)) {
-        remaining[0] = { ...remaining[0], isDefault: true };
-      }
-      return remaining;
-    });
-    notify('دستگاه از فهرست حذف شد.', 'info');
+  const handleSetDefaultMachine = async (machineId: string) => {
+    const next = machines.map((machine) => ({ ...machine, isDefault: machine.id === machineId }));
+    await persistMachineProfiles(next);
+    await loadPersistentMachines();
+    notify('دستگاه پیش‌فرض در SQLite ذخیره شد.');
+  };
+
+  const handleDeleteMachine = async (machineId: string) => {
+    const next = machines.filter((machine) => machine.id !== machineId);
+    if (next.length > 0 && !next.some((machine) => machine.isDefault)) {
+      next[0] = { ...next[0], isDefault: true };
+    }
+    await persistMachineProfiles(next);
+    await loadPersistentMachines();
+    notify('دستگاه از SQLite حذف شد.', 'info');
   };
 
   // Inventory is backed exclusively by the persistent SQLite repository.
@@ -545,9 +600,9 @@ export default function App() {
         <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-[1440px] w-full mx-auto">
           {activeSection === 'dashboard' && (
             <DashboardView
-              orders={orders}
-              customers={customers}
-              materials={materials}
+              orders={persistentOrders}
+              customers={persistentCustomers}
+              materials={dashboardMaterials}
               monthlyRevenue={monthlyRevenue}
               monthlyProfit={monthlyRevenue - monthlyExpenses}
               activities={activities}
