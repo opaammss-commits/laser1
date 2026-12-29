@@ -27,9 +27,10 @@ export interface RasterEstimateInput {
 }
 
 export interface WholeTomanRoundingResult {
-  rial: string;
-  toman: string;
-  remainderRial: number;
+  raw_rial_i64: number;
+  rounded_toman_i64: number;
+  rounded_rial_i64: number;
+  rounding_adjustment_rial_i64: number;
 }
 
 function getInvoke() {
