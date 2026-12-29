@@ -305,7 +305,17 @@ def _expand_insert(
     depth: int,
     max_block_depth: int,
     warnings: set[str],
+    parent_matrix: Any = None,
 ) -> Iterator[tuple[Any, int, str | None, str, tuple[str, ...]]]:
+    """Expand blocks while composing transforms before touching leaf geometry.
+
+    ezdxf virtual INSERT copies cannot always represent a parent non-uniform
+    scale combined with a rotated nested INSERT. Compose the original INSERT
+    matrices instead and transform only non-INSERT leaf entities.
+    """
+    from ezdxf import transform
+    from ezdxf.math import Matrix44
+
     block_name = str(insert.dxf.name)
     if block_name in block_stack:
         warnings.add(f"Recursive block reference detected and skipped: {block_name}")
@@ -320,16 +330,22 @@ def _expand_insert(
         instances = insert.multi_insert()
         for instance_index, instance in enumerate(instances):
             current_path = instance_path + (f"{block_name}[{instance_index}]",)
-            skipped: list[str] = []
-
-            def on_skipped(entity: Any, reason: str) -> None:
-                skipped.append(f"{entity.dxftype()}: {reason}")
-
             try:
-                children = instance.virtual_entities(
-                    skipped_entity_callback=on_skipped
+                instance_matrix = instance.matrix44()
+                matrix = (
+                    instance_matrix
+                    if parent_matrix is None
+                    else Matrix44.chain(instance_matrix, parent_matrix)
                 )
-                for child in children:
+                block_layout = instance.block()
+                if block_layout is None:
+                    warnings.add(
+                        f"Unable to expand block {block_name} instance "
+                        f"{instance_index}: block definition is missing"
+                    )
+                    continue
+
+                for child in block_layout:
                     child_layer = str(child.dxf.get("layer", "0"))
                     effective_layer = (
                         inherited_layer if child_layer == "0" else child_layer
@@ -345,14 +361,35 @@ def _expand_insert(
                             depth=depth + 1,
                             max_block_depth=max_block_depth,
                             warnings=warnings,
+                            parent_matrix=matrix,
                         )
-                    else:
-                        yield (
-                            child,
-                            source_index,
-                            source_handle,
-                            effective_layer,
-                            current_path,
+                        continue
+
+                    try:
+                        logger, transformed_entities = transform.copies(
+                            [child],
+                            m=matrix,
+                        )
+                        for entry in logger:
+                            warnings.add(
+                                f"Skipped block entity in {block_name}: "
+                                f"{child.dxftype()}: {entry.msg}"
+                            )
+                        for transformed in transformed_entities:
+                            yield (
+                                transformed,
+                                source_index,
+                                source_handle,
+                                effective_layer,
+                                current_path,
+                            )
+                    except (DxfImportError, MemoryError):
+                        raise
+                    except Exception as exc:
+                        warnings.add(
+                            f"Unable to transform {child.dxftype()} in block "
+                            f"{block_name} instance {instance_index}: "
+                            f"{type(exc).__name__}: {exc}"
                         )
             except (DxfImportError, MemoryError):
                 raise
@@ -361,8 +398,6 @@ def _expand_insert(
                     f"Unable to expand block {block_name} instance "
                     f"{instance_index}: {type(exc).__name__}: {exc}"
                 )
-            for message in skipped:
-                warnings.add(f"Skipped block entity in {block_name}: {message}")
     except (DxfImportError, MemoryError):
         raise
     except Exception as exc:
