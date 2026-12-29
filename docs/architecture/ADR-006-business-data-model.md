@@ -43,6 +43,9 @@ Migrations v2 and v3 run inside the existing migration transaction and does not 
 ## Repository invariants implemented so far
 
 - Customer CRUD is exposed through the existing repository and Tauri command boundary. Archiving is soft-delete; active phone numbers remain unique.
+- Order creation/listing, server-generated daily order numbers, item price snapshots, validated lifecycle transitions and order-linked partial payments are implemented through the same repository/Tauri boundary. Subtotals, discounts, tax, totals, paid amounts and balances use integer Rial; quantity uses integer milli-units.
+- Order lines can snapshot material requirements. Transitioning an order from `in_progress` to `completed` consumes the required stock by appending inventory ledger rows in the same SQLite transaction as the status change. Insufficient stock aborts the entire completion; the transition cannot be replayed after completion.
+- Incoming payments are append-only and cannot exceed the remaining order balance. Paid totals and outstanding balances are derived from the payment ledger, not stored as independently editable totals.
 - Material CRUD is exposed through the same repository and Tauri boundary. Archiving deactivates a material without deleting its stock history.
 - Material stock is returned as a derived sum of movement deltas; no duplicated stock column is maintained.
 - Inventory movements are append-only through the repository API. Purchases and returns must increase stock, consumption must decrease it, and adjustments may move either way.
@@ -51,4 +54,4 @@ Migrations v2 and v3 run inside the existing migration transaction and does not 
 
 ## Follow-up implementation
 
-Order CRUD, payment operations, and UI screens should be added in separate focused changes on top of this schema. Every write that changes an order and its inventory/payment effects must be transactional. Reports should use read-only aggregate queries and must not maintain duplicate totals.
+Operational order and payment APIs now exist in the repository and Tauri command boundary. The UI should be connected in a separate focused change using typed adapters; it must not reintroduce mock data. Reports should use read-only aggregate queries and must not maintain duplicate totals.
