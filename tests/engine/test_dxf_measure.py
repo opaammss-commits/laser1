@@ -24,6 +24,44 @@ class DxfPathMeasurementTests(unittest.TestCase):
         except ImportError:
             raise unittest.SkipTest("ezdxf geometry extra is not installed")
 
+    def test_large_minsert_expansion_stops_at_configured_entity_limit(self) -> None:
+        import ezdxf
+        from lasercalc_engine.dxf.metadata import DxfImportError
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "large-array.dxf"
+            doc = ezdxf.new("R2013")
+            block = doc.blocks.new("SMALL_PART")
+            block.add_line((0, 0), (1, 0))
+            insert = doc.modelspace().add_blockref("SMALL_PART", (0, 0))
+            insert.dxf.row_count = 100
+            insert.dxf.column_count = 100
+            insert.dxf.row_spacing = 2
+            insert.dxf.column_spacing = 2
+            doc.saveas(path)
+
+            with self.assertRaisesRegex(DxfImportError, "Expanded DXF exceeds"):
+                measure_modelspace_paths(path, max_entities=3)
+
+    def test_expansion_safety_limits_reject_unbounded_configuration(self) -> None:
+        import ezdxf
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "limits.dxf"
+            doc = ezdxf.new()
+            doc.modelspace().add_line((0, 0), (1, 0))
+            doc.saveas(path)
+
+            for options in (
+                {"max_entities": 1_000_001},
+                {"max_entities": True},
+                {"max_block_depth": 33},
+                {"max_block_depth": 1.5},
+            ):
+                with self.subTest(options=options):
+                    with self.assertRaises(ValueError):
+                        measure_modelspace_paths(path, **options)
+
     def test_non_finite_geometry_values_are_rejected(self) -> None:
         for values in ((float("nan"),), (float("inf"),), (1.0, float("-inf"))):
             with self.subTest(values=values):
