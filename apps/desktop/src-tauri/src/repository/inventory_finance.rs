@@ -126,7 +126,8 @@ impl InventoryFinanceRepository for SqliteLocalRepository {
     fn list_pricing_rates(&self)->Result<Vec<PricingRateRecord>,RepoError>{
         self.with_connection(|c|{
             let mut s=c.prepare("SELECT id,operation_kind,billing_unit,rate_rial,entry_currency,is_enabled,updated_at FROM pricing_rates ORDER BY operation_kind").map_err(storage)?;
-            s.query_map([],map_rate).map_err(storage)?.map(|r|r.map_err(storage)).collect()
+            let rows=s.query_map([],map_rate).map_err(storage)?;
+            rows.map(|r|r.map_err(storage)).collect()
         })
     }
     fn record_financial_transaction(&self,mut i:FinancialTransactionInput)->Result<FinancialTransactionRecord,RepoError>{
