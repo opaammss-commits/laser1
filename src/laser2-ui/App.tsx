@@ -83,7 +83,9 @@ export default function App() {
   const [persistentOrders, setPersistentOrders] = useState<Order[]>([]);
   const [persistentOrderRecords, setPersistentOrderRecords] = useState<DesktopOrder[]>([]);
   const [persistentCustomers, setPersistentCustomers] = useState<Customer[]>([]);
-  const [persistentMaterials, setPersistentMaterials] = useState<DesktopMaterial[]>([]);\n  const [inventoryLoading, setInventoryLoading] = useState(false);\n  const [inventoryError, setInventoryError] = useState<string | null>(null);
+  const [persistentMaterials, setPersistentMaterials] = useState<DesktopMaterial[]>([]);
+  const [inventoryLoading, setInventoryLoading] = useState(false);
+  const [inventoryError, setInventoryError] = useState<string | null>(null);
   const [ordersLoading, setOrdersLoading] = useState(false);
   const [ordersError, setOrdersError] = useState<string | null>(null);
   const [transactions, setTransactions] = useState<Transaction[]>(INITIAL_TRANSACTIONS);
