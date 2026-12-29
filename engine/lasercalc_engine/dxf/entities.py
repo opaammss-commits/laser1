@@ -100,7 +100,7 @@ def _entity_geometry(entity: Any) -> tuple[str | None, dict[str, Any] | None]:
                 for vertex in entity.vertices
             ),
             "closed": bool(entity.is_closed),
-            "elevation": float(dxf.get("elevation", 0.0)),
+            "elevation": _point3(dxf.get("elevation", (0.0, 0.0, 0.0))),
             "extrusion": _point3(dxf.get("extrusion", (0, 0, 1))),
         }
 
