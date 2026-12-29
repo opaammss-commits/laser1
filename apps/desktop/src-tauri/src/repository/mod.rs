@@ -233,6 +233,7 @@ pub trait AppRepository: Send + Sync {
     fn archive_customer(&self, id: &str) -> Result<(), RepoError>;
     fn list_materials(&self, search: Option<&str>) -> Result<Vec<Material>, RepoError>;
     fn create_material(&self, material: &NewMaterial) -> Result<Material, RepoError>;
+    fn create_material_with_opening_stock(&self, material: &NewMaterial, opening_stock_milli: i64, note: Option<&str>) -> Result<Material, RepoError>;
     fn update_material(&self, material: &MaterialUpdate) -> Result<Material, RepoError>;
     fn archive_material(&self, id: &str) -> Result<(), RepoError>;
     fn record_inventory_movement(&self, movement: &NewInventoryMovement) -> Result<Material, RepoError>;
