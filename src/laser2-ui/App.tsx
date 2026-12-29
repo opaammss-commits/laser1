@@ -69,7 +69,7 @@ export default function App() {
     return saved === 'light' ? 'light' : 'dark';
   });
 
-  const [activeSection, setActiveSection] = useState<NavSection>('dashboard');
+  const [activeSection, setActiveSection] = useState<NavSection>('dxf');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   // Separated mock domain state (ready to connect to Tauri backend commands later)
