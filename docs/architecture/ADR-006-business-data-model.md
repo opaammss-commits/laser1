@@ -33,6 +33,15 @@ All persisted monetary values use signed 64-bit integer Rial, matching the exist
 
 Migration v2 runs inside the existing migration transaction and does not rewrite or reseed `bootstrap_config`. Existing v1 data remains in place. Foreign keys, check constraints, parameterized queries, and integer monetary columns remain mandatory. The migration is intentionally additive; no destructive table or column changes are included.
 
+## Repository invariants implemented so far
+
+- Customer CRUD is exposed through the existing repository and Tauri command boundary. Archiving is soft-delete; active phone numbers remain unique.
+- Material CRUD is exposed through the same repository and Tauri boundary. Archiving deactivates a material without deleting its stock history.
+- Material stock is returned as a derived sum of movement deltas; no duplicated stock column is maintained.
+- Inventory movements are append-only through the repository API. Purchases and returns must increase stock, consumption must decrease it, and adjustments may move either way.
+- A movement is rejected if its resulting stock would be negative. Quantities use integer milli-units and costs use integer Rial.
+- Once a material has inventory history, its stock unit cannot be changed, preventing historical quantities from being reinterpreted.
+
 ## Follow-up implementation
 
-Repository CRUD methods, Tauri commands, and UI screens should be added in separate focused changes on top of this schema. Every write that changes an order and its inventory/payment effects must be transactional. Reports should use read-only aggregate queries and must not maintain duplicate totals.
+Order CRUD, payment operations, and UI screens should be added in separate focused changes on top of this schema. Every write that changes an order and its inventory/payment effects must be transactional. Reports should use read-only aggregate queries and must not maintain duplicate totals.
