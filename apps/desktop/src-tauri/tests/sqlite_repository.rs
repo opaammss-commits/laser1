@@ -17,7 +17,7 @@ use lasercalc_desktop::config::{
     resolve_data_root, BootstrapConfig, DataDirectories, BOOTSTRAP_SCHEMA_VERSION, DB_FILENAME,
 };
 use lasercalc_desktop::repository::{
-    AppRepository, CustomerUpdate, NewCustomer, RepoError, SqliteLocalRepository, CURRENT_SCHEMA_VERSION,
+    AppRepository, CustomerUpdate, MaterialUpdate, NewCustomer, NewInventoryMovement, NewMaterial, RepoError, SqliteLocalRepository, CURRENT_SCHEMA_VERSION,
 };
 use rusqlite::Connection;
 use std::fs;
@@ -517,5 +517,104 @@ fn customer_crud_is_persistent_searchable_and_soft_deleted() {
     repo.close().expect("close failed");
     let reopened = SqliteLocalRepository::open_in_data_root(root.path()).expect("reopen failed");
     assert!(reopened.list_customers(None).unwrap().is_empty());
+    reopened.close().expect("reopened close failed");
+}
+
+#[test]
+fn material_crud_and_inventory_ledger_preserve_stock_invariants() {
+    let root = TempDataRoot::new("material-inventory");
+    let repo = SqliteLocalRepository::open_in_data_root(root.path()).expect("open failed");
+
+    let material = repo.create_material(&NewMaterial {
+        name: "MDF 3mm".to_string(),
+        material_type: "mdf".to_string(),
+        thickness_microns: Some(3000),
+        stock_unit: "sheet".to_string(),
+        reorder_level_milli: 2000,
+        default_unit_cost_rial: 850_000,
+    }).expect("create material failed");
+    assert_eq!(material.stock_quantity_milli, 0);
+    assert_eq!(repo.list_materials(None).unwrap().len(), 1);
+    assert_eq!(repo.list_materials(Some("MDF")).unwrap().len(), 1);
+
+    let purchased = repo.record_inventory_movement(&NewInventoryMovement {
+        material_id: material.id.clone(),
+        quantity_delta_milli: 5000,
+        unit_cost_rial: 800_000,
+        movement_type: "purchase".to_string(),
+        reference_type: Some("supplier_invoice".to_string()),
+        reference_id: Some("INV-100".to_string()),
+        note: Some("Initial stock".to_string()),
+    }).expect("purchase movement failed");
+    assert_eq!(purchased.stock_quantity_milli, 5000);
+
+    let consumed = repo.record_inventory_movement(&NewInventoryMovement {
+        material_id: material.id.clone(),
+        quantity_delta_milli: -1500,
+        unit_cost_rial: 800_000,
+        movement_type: "consumption".to_string(),
+        reference_type: Some("manual_job".to_string()),
+        reference_id: None,
+        note: None,
+    }).expect("consumption movement failed");
+    assert_eq!(consumed.stock_quantity_milli, 3500);
+
+    assert!(repo.record_inventory_movement(&NewInventoryMovement {
+        material_id: material.id.clone(),
+        quantity_delta_milli: -4000,
+        unit_cost_rial: 800_000,
+        movement_type: "consumption".to_string(),
+        reference_type: None,
+        reference_id: None,
+        note: None,
+    }).is_err(), "stock must never become negative");
+
+    assert!(repo.record_inventory_movement(&NewInventoryMovement {
+        material_id: material.id.clone(),
+        quantity_delta_milli: -100,
+        unit_cost_rial: 800_000,
+        movement_type: "purchase".to_string(),
+        reference_type: None,
+        reference_id: None,
+        note: None,
+    }).is_err(), "purchase must increase stock");
+
+    assert!(repo.update_material(&MaterialUpdate {
+        id: material.id.clone(),
+        name: "MDF 3mm".to_string(),
+        material_type: "mdf".to_string(),
+        thickness_microns: Some(3000),
+        stock_unit: "meter".to_string(),
+        reorder_level_milli: 2000,
+        default_unit_cost_rial: 850_000,
+    }).is_err(), "stock unit must not change after movements");
+
+    let updated = repo.update_material(&MaterialUpdate {
+        id: material.id.clone(),
+        name: "MDF Premium 3mm".to_string(),
+        material_type: "mdf".to_string(),
+        thickness_microns: Some(3000),
+        stock_unit: "sheet".to_string(),
+        reorder_level_milli: 3000,
+        default_unit_cost_rial: 900_000,
+    }).expect("update material failed");
+    assert_eq!(updated.name, "MDF Premium 3mm");
+    assert_eq!(updated.stock_quantity_milli, 3500);
+
+    repo.archive_material(&material.id).expect("archive material failed");
+    assert!(repo.list_materials(None).unwrap().is_empty());
+    assert!(repo.record_inventory_movement(&NewInventoryMovement {
+        material_id: material.id.clone(),
+        quantity_delta_milli: 1000,
+        unit_cost_rial: 900_000,
+        movement_type: "purchase".to_string(),
+        reference_type: None,
+        reference_id: None,
+        note: None,
+    }).is_err(), "archived material must reject new movements");
+
+    repo.close().expect("close failed");
+    let reopened = SqliteLocalRepository::open_in_data_root(root.path()).expect("reopen failed");
+    assert!(reopened.list_materials(None).unwrap().is_empty());
     reopened.close().expect("reopened close failed");
 }
