@@ -174,6 +174,8 @@ impl InventoryFinanceRepository for SqliteLocalRepository {
         validate_currency(&i.entry_currency)?;i.category=clean(&i.category,100,"Category")?;
         i.description=optional(i.description,2000,"Description")?;i.order_id=i.order_id.map(|v|valid_id(&v)).transpose()?;
         i.occurred_at=optional(i.occurred_at,40,"Occurred-at date")?;
+        let (occurred_at,_)=validate_period(ReportDateRange{from_utc:i.occurred_at.clone(),to_utc:None})?;
+        i.occurred_at=occurred_at;
         let id=Uuid::now_v7().to_string();
         self.with_connection(|c|{
             c.execute("INSERT INTO financial_transactions(id,kind,amount_rial,entry_currency,category,description,order_id,occurred_at,created_at) VALUES(?1,?2,?3,?4,?5,?6,?7,COALESCE(?8,strftime('%Y-%m-%dT%H:%M:%fZ','now')),strftime('%Y-%m-%dT%H:%M:%fZ','now'))",params![id,i.kind,i.amount_rial,i.entry_currency,i.category,i.description,i.order_id,i.occurred_at]).map_err(storage)?;
