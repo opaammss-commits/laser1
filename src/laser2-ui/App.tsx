@@ -8,8 +8,9 @@ import { Header } from './components/layout/Header';
 import { Sidebar } from './components/layout/Sidebar';
 import { MachinesView } from './components/machines/MachinesView';
 import { OrdersView } from './components/orders/OrdersView';
+import { ProductsView } from './components/products/ProductsView';
 import { Toast, type ToastMessage } from './components/ui/Toast';
-import { archiveCustomer, archiveMaterial, createCustomer, createMaterial, createOrder, deleteProfile, getFinancialSummary, listCashOutflows, listCustomers, listMaterials, listOrderPayments, listOrders, listProfiles, recordCashOutflow, recordInventoryMovement, recordOrderPayment, saveProfile, toTomanFromRial, updateCustomer, updateMaterial, updateOrder, updateOrderStatus, type DesktopFinancialSummary, type DesktopMaterial, type DesktopOrder, type PersistentProfile } from './services/desktopApi';
+import { archiveCustomer, archiveMaterial, archiveProduct, createCustomer, createMaterial, createOrder, createProduct, deleteProfile, getFinancialSummary, listCashOutflows, listCustomers, listMaterials, listOrderPayments, listOrders, listProducts, listProfiles, recordCashOutflow, recordInventoryMovement, recordOrderPayment, saveProfile, toTomanFromRial, updateCustomer, updateMaterial, updateOrder, updateOrderStatus, updateProduct, type DesktopFinancialSummary, type DesktopMaterial, type DesktopOrder, type DesktopProduct, type PersistentProfile, type SaveDesktopProductInput } from './services/desktopApi';
 import type {
   ActivityItem,
   ConsumptionLog,
@@ -69,6 +70,9 @@ export default function App() {
   const [persistentOrderRecords, setPersistentOrderRecords] = useState<DesktopOrder[]>([]);
   const [persistentCustomers, setPersistentCustomers] = useState<Customer[]>([]);
   const [persistentMaterials, setPersistentMaterials] = useState<DesktopMaterial[]>([]);
+  const [persistentProducts, setPersistentProducts] = useState<DesktopProduct[]>([]);
+  const [productsLoading, setProductsLoading] = useState(false);
+  const [productsError, setProductsError] = useState<string | null>(null);
   const [inventoryLoading, setInventoryLoading] = useState(false);
   const [inventoryError, setInventoryError] = useState<string | null>(null);
   const [ordersLoading, setOrdersLoading] = useState(false);
@@ -160,6 +164,22 @@ export default function App() {
       void loadPersistentMachines().catch((error) => setToast({ id: Date.now(), text: error instanceof Error ? error.message : 'بارگذاری دستگاه‌ها ناموفق بود.', tone: 'info' }));
     }
   }, [activeSection, loadPersistentMachines]);
+
+  const loadPersistentProducts = useCallback(async () => {
+    setProductsLoading(true);
+    setProductsError(null);
+    try {
+      setPersistentProducts(await listProducts());
+    } catch (error) {
+      setProductsError(error instanceof Error ? error.message : 'بارگذاری محصولات ناموفق بود.');
+    } finally {
+      setProductsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (activeSection === 'products') void loadPersistentProducts();
+  }, [activeSection, loadPersistentProducts]);
 
   const loadPersistentInventory = useCallback(async () => {
     setInventoryLoading(true);
@@ -360,6 +380,19 @@ export default function App() {
     await persistMachineProfiles(next);
     await loadPersistentMachines();
     notify('دستگاه از SQLite حذف شد.', 'info');
+  };
+
+  const handleSaveProduct = async (payload: SaveDesktopProductInput) => {
+    if (payload.id) await updateProduct({ ...payload, id: payload.id });
+    else await createProduct(payload);
+    await loadPersistentProducts();
+    notify(payload.id ? 'محصول در SQLite به‌روزرسانی شد.' : 'محصول در SQLite ثبت شد.');
+  };
+
+  const handleArchiveProduct = async (productId: string) => {
+    await archiveProduct(productId);
+    await loadPersistentProducts();
+    notify('محصول بایگانی شد.', 'info');
   };
 
   // Inventory is backed exclusively by the persistent SQLite repository.
@@ -646,6 +679,18 @@ export default function App() {
               onSaveMachine={handleSaveMachine}
               onSetDefault={handleSetDefaultMachine}
               onDeleteMachine={handleDeleteMachine}
+            />
+          )}
+
+          {activeSection === 'products' && (
+            <ProductsView
+              products={persistentProducts}
+              materials={persistentMaterials}
+              loading={productsLoading}
+              error={productsError}
+              onRetry={() => void loadPersistentProducts()}
+              onSaveProduct={handleSaveProduct}
+              onArchiveProduct={handleArchiveProduct}
             />
           )}
 
