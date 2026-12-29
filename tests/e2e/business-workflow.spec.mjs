@@ -4,6 +4,12 @@ const byTestId = (id) => $(`[data-testid="${id}"]`);
 
 describe('LaserCalc business workflow persistence', () => {
   it('persists a customer, order payment, and workshop expense through the UI', async () => {
+    // The desktop sidebar is hidden below the lg breakpoint.
+    await browser.setWindowSize(1440, 1000);
+    await browser.waitUntil(async () => (await byTestId('nav-customers-tab').isExisting()), {
+      timeout: 15000,
+      timeoutMsg: 'Desktop navigation did not become available after resizing the window',
+    });
     const customerName = 'E2E Business Customer';
     const customerPhone = '09120001122';
     const orderDescription = 'E2E Laser Job';
