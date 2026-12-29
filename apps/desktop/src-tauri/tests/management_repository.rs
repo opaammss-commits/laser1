@@ -1,5 +1,4 @@
 //! Customer and product CRUD integration tests against persistent SQLite.
-use lasercalc_desktop::config::DataDirectories;
 use lasercalc_desktop::repository::{
     AppRepository, CustomerInput, ManagementRepository, ProductInput, RepoError,
     SqliteLocalRepository,
