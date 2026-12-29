@@ -294,19 +294,23 @@ export interface InventoryMovementInput {
   note?: string;
 }
 export async function createMaterial(input: SaveDesktopMaterialInput): Promise<DesktopMaterial> {
+  const costRial = Math.round(input.defaultUnitCostToman * 10);
+  if (!Number.isSafeInteger(costRial) || costRial < 0) throw new Error('قیمت متریال خارج از محدوده مجاز است.');
   return invokeCommand<DesktopMaterial>('create_material', { material: {
     name: input.name.trim(), material_type: input.materialType.trim(),
     thickness_microns: input.thicknessMicrons, stock_unit: input.stockUnit,
     reorder_level_milli: input.reorderLevelMilli,
-    default_unit_cost_rial: Math.round(input.defaultUnitCostToman * 10),
+    default_unit_cost_rial: costRial,
   }});
 }
 export async function updateMaterial(input: SaveDesktopMaterialInput & { id: string }): Promise<DesktopMaterial> {
+  const costRial = Math.round(input.defaultUnitCostToman * 10);
+  if (!Number.isSafeInteger(costRial) || costRial < 0) throw new Error('قیمت متریال خارج از محدوده مجاز است.');
   return invokeCommand<DesktopMaterial>('update_material', { material: {
     id: input.id, name: input.name.trim(), material_type: input.materialType.trim(),
     thickness_microns: input.thicknessMicrons, stock_unit: input.stockUnit,
     reorder_level_milli: input.reorderLevelMilli,
-    default_unit_cost_rial: Math.round(input.defaultUnitCostToman * 10),
+    default_unit_cost_rial: costRial,
   }});
 }
 export async function archiveMaterial(id: string): Promise<void> {
