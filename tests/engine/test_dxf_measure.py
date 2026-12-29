@@ -427,8 +427,8 @@ class DxfPathMeasurementTests(unittest.TestCase):
             doc = ezdxf.new("R2013")
             doc.header["$INSUNITS"] = 4
             block = doc.blocks.new("SPLINE_PART")
-            block.add_spline(
-                fit_points=[(0, 0), (1, 2), (3, 2), (4, 0)],
+            block.add_open_spline(
+                control_points=[(0, 0), (1, 2), (3, 2), (4, 0)],
                 degree=3,
             )
             insert = doc.modelspace().add_blockref(
