@@ -109,9 +109,14 @@ class DxfEntityInventoryTests(unittest.TestCase):
             with self.assertRaises(DxfImportError):
                 inspect_modelspace_entities(path, max_entities=1)
 
-    def test_invalid_entity_limit_is_rejected(self) -> None:
-        with self.assertRaises(ValueError):
-            inspect_modelspace_entities("not-read.dxf", max_entities=0)
+    def test_invalid_entity_limits_are_rejected_before_file_access(self) -> None:
+        for value in (0, True, 1.5, 1_000_001):
+            with self.subTest(max_entities=value):
+                with self.assertRaises(ValueError):
+                    inspect_modelspace_entities(
+                        "not-read.dxf",
+                        max_entities=value,
+                    )
 
 
 if __name__ == "__main__":
