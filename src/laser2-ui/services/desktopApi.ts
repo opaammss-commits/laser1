@@ -275,3 +275,59 @@ export function toTomanFromRial(amountRial: number): number {
   if (!Number.isSafeInteger(amountRial)) throw new Error('مبلغ ریالی نامعتبر است.');
   return Math.round(amountRial / 10);
 }
+
+
+export interface SaveDesktopMaterialInput {
+  id?: string;
+  name: string;
+  materialType: string;
+  thicknessMicrons: number | null;
+  stockUnit: string;
+  reorderLevelMilli: number;
+  defaultUnitCostToman: number;
+}
+export interface InventoryMovementInput {
+  materialId: string;
+  quantityDeltaMilli: number;
+  unitCostToman: number;
+  movementType: 'purchase' | 'consumption' | 'adjustment';
+  note?: string;
+}
+export async function createMaterial(input: SaveDesktopMaterialInput): Promise<DesktopMaterial> {
+  return invokeCommand<DesktopMaterial>('create_material', { material: {
+    name: input.name.trim(), material_type: input.materialType.trim(),
+    thickness_microns: input.thicknessMicrons, stock_unit: input.stockUnit,
+    reorder_level_milli: input.reorderLevelMilli,
+    default_unit_cost_rial: Math.round(input.defaultUnitCostToman * 10),
+  }});
+}
+export async function updateMaterial(input: SaveDesktopMaterialInput & { id: string }): Promise<DesktopMaterial> {
+  return invokeCommand<DesktopMaterial>('update_material', { material: {
+    id: input.id, name: input.name.trim(), material_type: input.materialType.trim(),
+    thickness_microns: input.thicknessMicrons, stock_unit: input.stockUnit,
+    reorder_level_milli: input.reorderLevelMilli,
+    default_unit_cost_rial: Math.round(input.defaultUnitCostToman * 10),
+  }});
+}
+export async function archiveMaterial(id: string): Promise<void> {
+  return invokeCommand<void>('archive_material', { id });
+}
+export async function recordInventoryMovement(input: InventoryMovementInput): Promise<DesktopMaterial> {
+  const quantityDelta = input.quantityDeltaMilli;
+  if (!Number.isSafeInteger(quantityDelta) || quantityDelta === 0) {
+    throw new Error('مقدار گردش انبار باید عدد صحیح و غیرصفر باشد.');
+  }
+  const unitCostRial = Math.round(input.unitCostToman * 10);
+  if (!Number.isSafeInteger(unitCostRial) || unitCostRial < 0) {
+    throw new Error('قیمت واحد نامعتبر است.');
+  }
+  return invokeCommand<DesktopMaterial>('record_inventory_movement', { movement: {
+    material_id: input.materialId, quantity_delta_milli: quantityDelta,
+    unit_cost_rial: unitCostRial, movement_type: input.movementType,
+    reference_type: null, reference_id: null, note: input.note?.trim() || null,
+  }});
+}
+export function toTomanFromRial(amountRial: number): number {
+  if (!Number.isSafeInteger(amountRial)) throw new Error('مبلغ ریالی نامعتبر است.');
+  return Math.round(amountRial / 10);
+}
