@@ -39,6 +39,7 @@ export interface Machine {
   powerWatts: number;
   cutSpeedMmPerSec: number;
   engraveSpeedMmPerSec: number;
+  laserRateTomanPerMeter?: number;
   isDefault: boolean;
   notes?: string;
 }
