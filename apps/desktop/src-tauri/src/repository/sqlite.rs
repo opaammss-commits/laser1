@@ -9,6 +9,7 @@
 //! - Clean connection closure via `close()` and `Drop`.
 //! - Zero floating-point columns anywhere in the schema.
 
+use super::management_schema::MANAGEMENT_SCHEMA_V2;
 use super::{AppRepository, RepoError};
 use crate::config::{resolve_data_root, BootstrapConfig, DataDirectories};
 use rusqlite::{params, Connection, ErrorCode, OptionalExtension};
@@ -16,7 +17,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Duration;
 
-pub const CURRENT_SCHEMA_VERSION: i64 = 1;
+pub const CURRENT_SCHEMA_VERSION: i64 = 2;
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 
 struct Migration {
@@ -46,6 +47,10 @@ const MIGRATIONS: &[Migration] = &[Migration {
             updated_at          TEXT    NOT NULL
         );
     ",
+}, Migration {
+    version: 2,
+    name: "management_finance_domain",
+    sql: MANAGEMENT_SCHEMA_V2,
 }];
 
 pub struct SqliteLocalRepository {
