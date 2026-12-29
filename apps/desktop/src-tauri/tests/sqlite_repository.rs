@@ -865,6 +865,20 @@ fn draft_order_updates_are_atomic_validated_and_persistent() {
     assert_eq!(updated.items[0].materials[0].quantity_milli, 1500);
     assert_eq!(updated.notes.as_deref(), Some("after"));
 
+    repo.update_material(&MaterialUpdate {
+        id: material.id.clone(),
+        name: "MDF 3mm - new price".to_string(),
+        material_type: "mdf".to_string(),
+        thickness_microns: Some(3000),
+        stock_unit: "sheet".to_string(),
+        reorder_level_milli: 1000,
+        default_unit_cost_rial: 950_000,
+    }).expect("update material price");
+    let snapshot_after_price_change = repo.list_orders(None).expect("reload order").remove(0);
+    assert_eq!(snapshot_after_price_change.items[0].material_cost_rial, 1_200_000,
+        "saved order cost must not change when current material price changes");
+    assert_eq!(snapshot_after_price_change.items[0].materials[0].unit_cost_rial, 800_000);
+
     let invalid = repo.update_order(&UpdateOrder {
         id: order.id.clone(), customer_id: None,
         items: vec![NewOrderItem { description: "Bad".to_string(), quantity_milli: 0,
