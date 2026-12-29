@@ -381,8 +381,22 @@ def _expand_insert(
                         continue
 
                     try:
+                        transform_source = child
+                        if (
+                            child.dxftype() == "SPLINE"
+                            and not child.control_points
+                            and child.fit_points
+                        ):
+                            # Fit-point-only SPLINEs are reconstructed from fit
+                            # points when flattened. Non-uniform scaling changes
+                            # their chord parameterization, so materialize the
+                            # original control frame before applying the matrix.
+                            transform_source = child.copy()
+                            transform_source.apply_construction_tool(
+                                child.construction_tool()
+                            )
                         logger, transformed_entities = transform.copies(
-                            [child],
+                            [transform_source],
                             m=matrix,
                         )
                         for entry in logger:
