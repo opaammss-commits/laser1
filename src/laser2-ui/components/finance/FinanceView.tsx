@@ -288,6 +288,7 @@ export function FinanceView({
           <button
             type="button"
             onClick={() => openModal('income')}
+            data-testid="finance-add-income"
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs sm:text-sm font-medium bg-emerald-600 hover:bg-emerald-700 text-white transition-colors cursor-pointer whitespace-nowrap shrink-0"
           >
             <Plus className="w-4 h-4" />
@@ -296,6 +297,7 @@ export function FinanceView({
           <button
             type="button"
             onClick={() => openModal('expense')}
+            data-testid="finance-add-expense"
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs sm:text-sm font-medium border border-slate-300 dark:border-[#323c4e] bg-white dark:bg-[#141820] text-slate-800 dark:text-[#e2e7f0] hover:bg-slate-50 dark:hover:bg-[#1c2330] transition-colors cursor-pointer whitespace-nowrap shrink-0"
           >
             <Plus className="w-4 h-4" />
@@ -662,6 +664,7 @@ export function FinanceView({
                 min={1000}
                 step={10000}
                 value={amount || ''}
+                data-testid="finance-amount"
                 onChange={(e) => setAmount(Number(e.target.value) || 0)}
                 dir="ltr"
                 className="w-full h-10 px-3 rounded-lg border border-slate-200 dark:border-[#2b3342] bg-slate-50 dark:bg-[#0f131a] text-sm font-mono tabular-nums text-slate-900 dark:text-[#edf0f5]"
@@ -690,6 +693,7 @@ export function FinanceView({
               type="text"
               required
               value={title}
+              data-testid="finance-title"
               onChange={(e) => setTitle(e.target.value)}
               placeholder={
                 modalType === 'income'
@@ -707,6 +711,7 @@ export function FinanceView({
               </label>
               <select
                 value={expenseCategory}
+                data-testid="finance-expense-category"
                 onChange={(e) => setExpenseCategory(e.target.value as ExpenseCategory)}
                 className="w-full h-10 px-3 rounded-lg border border-slate-200 dark:border-[#2b3342] bg-slate-50 dark:bg-[#0f131a] text-sm text-slate-900 dark:text-[#edf0f5]"
               >
@@ -759,6 +764,7 @@ export function FinanceView({
                 <select
                   required={modalType === 'income'}
                   value={orderId}
+                  data-testid="finance-order"
                   onChange={(e) => setOrderId(e.target.value)}
                   className="w-full h-10 px-3 rounded-lg border border-slate-200 dark:border-[#2b3342] bg-slate-50 dark:bg-[#0f131a] text-sm text-slate-900 dark:text-[#edf0f5]"
                 >
