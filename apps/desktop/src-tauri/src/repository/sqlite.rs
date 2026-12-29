@@ -1259,7 +1259,21 @@ fn query_order(conn: &Connection, id: &str) -> rusqlite::Result<Order> {
     order.items = stmt.query_map([id], |row| Ok(OrderItem {
         id: row.get(0)?, description: row.get(1)?, quantity_milli: row.get(2)?,
         unit_price_rial: row.get(3)?, line_total_rial: row.get(4)?, material_cost_rial: row.get(5)?,
+        materials: Vec::new(),
     }))?.collect::<Result<Vec<_>, _>>()?;
+    for item in &mut order.items {
+        let mut material_stmt = conn.prepare(
+            "SELECT material_id, material_name_snapshot, stock_unit_snapshot, quantity_milli, unit_cost_rial
+             FROM order_item_materials WHERE order_item_id = ?1 ORDER BY rowid"
+        )?;
+        item.materials = material_stmt.query_map([&item.id], |row| Ok(super::OrderItemMaterialSnapshot {
+            material_id: row.get(0)?,
+            material_name: row.get(1)?,
+            stock_unit: row.get(2)?,
+            quantity_milli: row.get(3)?,
+            unit_cost_rial: row.get(4)?,
+        }))?.collect::<Result<Vec<_>, _>>()?;
+    }
     Ok(order)
 }
 
