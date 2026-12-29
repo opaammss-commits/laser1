@@ -120,11 +120,12 @@ export default function App() {
       return {
         id: profile.id,
         name: profile.name,
-        workWidthCm: Number(payload.workWidthCm ?? 130),
+        workWidthCm: Number(payload.workWidthCm ?? 60),
         workHeightCm: Number(payload.workHeightCm ?? 90),
         powerWatts: Number(payload.powerWatts ?? 100),
-        cutSpeedMmPerSec: Number(payload.cutSpeedMmPerSec ?? 20),
+        cutSpeedMmPerSec: Number(payload.cutSpeedMmPerSec ?? 22),
         engraveSpeedMmPerSec: Number(payload.engraveSpeedMmPerSec ?? 300),
+        laserRateTomanPerMeter: Number(payload.laserRateTomanPerMeter ?? 0),
         isDefault: profile.isDefault,
         notes: typeof payload.notes === 'string' ? payload.notes : undefined,
       };
@@ -339,6 +340,7 @@ export default function App() {
           powerWatts: machine.powerWatts,
           cutSpeedMmPerSec: machine.cutSpeedMmPerSec,
           engraveSpeedMmPerSec: machine.engraveSpeedMmPerSec,
+          laserRateTomanPerMeter: machine.laserRateTomanPerMeter ?? 0,
           notes: machine.notes ?? null,
         },
         isDefault: machine.isDefault,
