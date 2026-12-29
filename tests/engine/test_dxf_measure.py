@@ -1463,5 +1463,23 @@ class DxfPathMeasurementTests(unittest.TestCase):
             self.assertLess(elapsed, 15.0, f"nested DXF took {elapsed:.2f}s")
 
 
+    def test_unit_override_rejects_boolean_non_integer_and_unknown_codes(self) -> None:
+        import ezdxf
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "unit-override-validation.dxf"
+            doc = ezdxf.new("R2013")
+            doc.modelspace().add_line((0, 0), (3, 4))
+            doc.saveas(path)
+
+            for value in (True, False, 1.5, "4", 0, 999):
+                with self.subTest(unit_override_code=value):
+                    with self.assertRaises(ValueError):
+                        measure_modelspace_paths(path, unit_override_code=value)
+
+            valid = measure_modelspace_paths(path, unit_override_code=4)
+            self.assertAlmostEqual(valid.total_length_mm or 0.0, 5.0)
+
+
 if __name__ == "__main__":
     unittest.main()
