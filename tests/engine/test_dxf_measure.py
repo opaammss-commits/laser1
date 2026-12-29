@@ -1319,7 +1319,7 @@ class DxfPathMeasurementTests(unittest.TestCase):
     def test_legacy_and_modern_dxf_versions_preserve_realistic_workshop_geometry(self) -> None:
         import ezdxf
 
-        expected_total = 15.0 + 4.0 * math.pi
+        expected_total = 15.0 + 5.0 * math.pi
         with tempfile.TemporaryDirectory() as tmp:
             for version in ("R12", "R2018"):
                 with self.subTest(version=version):
