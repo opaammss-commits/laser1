@@ -261,7 +261,7 @@ def _measure_entity(
             raise ValueError("Arc radius must be positive")
         sweep = (end_angle - start_angle) % 360.0
         return radius * sweep * pi / 180.0, "exact", None, None
-    if kind == "POLYLINE" and not bool(entity.is_2d_polyline):
+    if kind == "POLYLINE" and entity.get_mode() != "AcDb2dPolyline":
         return None, None, None, "3D POLYLINE is not supported for 2D laser path totals"
     if kind in {"LWPOLYLINE", "POLYLINE"} and geometry is not None:
         if not _is_xy_planar_ocs(geometry):
