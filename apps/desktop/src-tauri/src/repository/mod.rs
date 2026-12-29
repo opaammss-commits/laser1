@@ -4,6 +4,7 @@
 //! Future multi-PC support swaps `SqliteLocalRepository` for a network-backed implementation
 //! implementing this exact trait.
 
+pub mod management_schema;
 pub mod sqlite;
 
 use crate::config::BootstrapConfig;
