@@ -322,14 +322,26 @@ export default function App() {
     remnants: [],
   })), [persistentMaterials]);
 
+  const currentMonthKey = (() => {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+  })();
+
+  const monthlyTransactions = useMemo(
+    () => transactions.filter((transaction) => transaction.date.startsWith(currentMonthKey)),
+    [transactions, currentMonthKey],
+  );
+
   const monthlyRevenue = useMemo(
-    () => transactions.filter((t) => t.type === 'income').reduce((s, t) => s + t.amount, 0),
-    [transactions],
+    () => monthlyTransactions.filter((t) => t.type === 'income').reduce((s, t) => s + t.amount, 0),
+    [monthlyTransactions],
   );
 
   const monthlyExpenses = useMemo(
-    () => transactions.filter((t) => t.type === 'expense').reduce((s, t) => s + t.amount, 0),
-    [transactions],
+    () => monthlyTransactions
+      .filter((t) => t.type === 'expense' || t.type === 'refund')
+      .reduce((s, t) => s + t.amount, 0),
+    [monthlyTransactions],
   );
 
   // Machine profiles are persisted in SQLite and shared with DXF calculations.
