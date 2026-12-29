@@ -9,7 +9,7 @@ import { Sidebar } from './components/layout/Sidebar';
 import { MachinesView } from './components/machines/MachinesView';
 import { OrdersView } from './components/orders/OrdersView';
 import { Toast, type ToastMessage } from './components/ui/Toast';
-import { createOrder, listCustomers, listOrders, recordOrderPayment, toTomanFromRial, updateOrderStatus, type DesktopOrder } from './services/desktopApi';
+import { createOrder, listCustomers, listOrders, recordOrderPayment, toTomanFromRial, updateOrder, updateOrderStatus, type DesktopOrder } from './services/desktopApi';
 import {
   INITIAL_ACTIVITIES,
   INITIAL_CONSUMPTION_LOGS,
@@ -356,7 +356,23 @@ export default function App() {
   ) => {
     try {
       if (payload.id) {
-        throw new Error('ویرایش سفارش هنوز در API ذخیره‌سازی پیاده‌سازی نشده است.');
+        const updated = await updateOrder({
+          id: payload.id,
+          customerId: payload.customerId || null,
+          description: payload.description,
+          totalToman: payload.totalAmount,
+        });
+        if (payload.depositAmount > 0) {
+          await recordOrderPayment({
+            orderId: updated.id,
+            amountToman: payload.depositAmount,
+            note: 'بیعانه سفارش',
+            paymentMethod: 'cash',
+          });
+        }
+        await loadPersistentOrders();
+        notify(`سفارش ${updated.order_number} به‌روزرسانی شد.`);
+        return;
       }
       if (payload.status === 'delivered') {
         throw new Error('وضعیت «تحویل شده» هنوز در گردش‌کار backend پشتیبانی نمی‌شود.');
@@ -519,6 +535,9 @@ export default function App() {
               loading={ordersLoading}
               error={ordersError}
               onRetry={() => void loadPersistentOrders()}
+              editableOrderIds={persistentOrderRecords
+                .filter((order) => order.status === 'draft' && order.paid_rial === 0)
+                .map((order) => order.id)}
               onSaveOrder={handleSaveOrder}
               onUpdateStatus={handleUpdateOrderStatus}
               onRecordPayment={handleRecordOrderPayment}
