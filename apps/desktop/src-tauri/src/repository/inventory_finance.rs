@@ -44,6 +44,16 @@ pub struct FinancialTransactionRecord {
     pub description: Option<String>, pub order_id: Option<String>, pub payment_id: Option<String>,
     pub occurred_at: String, pub created_at: String,
 }
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct OrderCostInput { pub order_id:String, pub order_item_id:Option<String>, pub material_id:Option<String>, pub cost_type:String, pub description:String, pub amount_rial:i64 }
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct OrderCostRecord { pub id:String, pub order_id:String, pub order_item_id:Option<String>, pub material_id:Option<String>, pub cost_type:String, pub description:String, pub amount_rial:i64, pub created_at:String }
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct CustomerBalanceRecord { pub customer_id:String, pub customer_name:String, pub order_total_rial:i64, pub paid_rial:i64, pub balance_rial:i64 }
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ProfitLossReport { pub sales_rial:i64, pub order_costs_rial:i64, pub other_expenses_rial:i64, pub receipts_rial:i64, pub refunds_rial:i64, pub cash_net_rial:i64, pub gross_profit_rial:i64 }
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct FinancialSummary {
     pub income_rial: i64, pub expense_rial: i64, pub refund_rial: i64, pub net_rial: i64,
@@ -60,6 +70,10 @@ pub trait InventoryFinanceRepository: Send + Sync {
     fn record_financial_transaction(&self, input: FinancialTransactionInput) -> Result<FinancialTransactionRecord, RepoError>;
     fn list_financial_transactions(&self) -> Result<Vec<FinancialTransactionRecord>, RepoError>;
     fn financial_summary(&self) -> Result<FinancialSummary, RepoError>;
+    fn create_order_cost(&self,input:OrderCostInput)->Result<OrderCostRecord,RepoError>;
+    fn list_order_costs(&self,order_id:&str)->Result<Vec<OrderCostRecord>,RepoError>;
+    fn customer_balances(&self)->Result<Vec<CustomerBalanceRecord>,RepoError>;
+    fn profit_loss_report(&self)->Result<ProfitLossReport,RepoError>;
 }
 impl InventoryFinanceRepository for SqliteLocalRepository {
     fn create_material(&self, mut i: MaterialInput) -> Result<MaterialRecord, RepoError> {
@@ -155,7 +169,46 @@ impl InventoryFinanceRepository for SqliteLocalRepository {
             Ok(FinancialSummary{income_rial:income,expense_rial:expense,refund_rial:refund,net_rial:net})
         })
     }
+
+    fn create_order_cost(&self,mut i:OrderCostInput)->Result<OrderCostRecord,RepoError>{
+        i.order_id=valid_id(&i.order_id)?;i.order_item_id=i.order_item_id.map(|v|valid_id(&v)).transpose()?;i.material_id=i.material_id.map(|v|valid_id(&v)).transpose()?;
+        if !matches!(i.cost_type.as_str(),"material"|"cutting"|"engraving"|"labor"|"overhead"|"other")||i.amount_rial<0{return Err(RepoError::Validation("Invalid order cost type or negative amount".into()));}
+        i.description=clean(&i.description,300,"Cost description")?;let id=Uuid::now_v7().to_string();
+        self.with_connection(|c|{
+            let tx=c.transaction().map_err(storage)?;
+            let exists:i64=tx.query_row("SELECT COUNT(*) FROM orders WHERE id=?1 AND archived_at IS NULL",params![i.order_id],|r|r.get(0)).map_err(storage)?;
+            if exists!=1{return Err(RepoError::NotFound("Active order not found".into()));}
+            if let Some(item)=&i.order_item_id{let n:i64=tx.query_row("SELECT COUNT(*) FROM order_items WHERE id=?1 AND order_id=?2",params![item,i.order_id],|r|r.get(0)).map_err(storage)?;if n!=1{return Err(RepoError::Validation("Cost item must belong to the selected order".into()));}}
+            tx.execute("INSERT INTO order_cost_items(id,order_id,order_item_id,material_id,cost_type,description,amount_rial,created_at) VALUES(?1,?2,?3,?4,?5,?6,?7,strftime('%Y-%m-%dT%H:%M:%fZ','now'))",params![id,i.order_id,i.order_item_id,i.material_id,i.cost_type,i.description,i.amount_rial]).map_err(storage)?;
+            tx.commit().map_err(storage)?;order_cost(c,&id)?.ok_or_else(||RepoError::Storage("Order cost could not be loaded".into()))
+        })
+    }
+    fn list_order_costs(&self,id:&str)->Result<Vec<OrderCostRecord>,RepoError>{
+        let id=valid_id(id)?;self.with_connection(|c|{let mut q=c.prepare("SELECT id,order_id,order_item_id,material_id,cost_type,description,amount_rial,created_at FROM order_cost_items WHERE order_id=?1 ORDER BY created_at,id").map_err(storage)?;let rows=q.query_map(params![id],map_order_cost).map_err(storage)?;rows.map(|r|r.map_err(storage)).collect()})
+    }
+    fn customer_balances(&self)->Result<Vec<CustomerBalanceRecord>,RepoError>{
+        self.with_connection(|c|{let mut q=c.prepare("SELECT c.id,c.name,COALESCE((SELECT SUM(oi.line_total_rial) FROM orders o JOIN order_items oi ON oi.order_id=o.id WHERE o.customer_id=c.id AND o.archived_at IS NULL),0),COALESCE((SELECT SUM(CASE p.direction WHEN 'receipt' THEN p.amount_rial ELSE -p.amount_rial END) FROM orders o JOIN payments p ON p.order_id=o.id WHERE o.customer_id=c.id AND o.archived_at IS NULL),0) FROM customers c WHERE c.archived_at IS NULL ORDER BY c.name COLLATE NOCASE").map_err(storage)?;let rows=q.query_map([],|r|{let total:i64=r.get(2)?;let paid:i64=r.get(3)?;Ok(CustomerBalanceRecord{customer_id:r.get(0)?,customer_name:r.get(1)?,order_total_rial:total,paid_rial:paid,balance_rial:total.saturating_sub(paid)})}).map_err(storage)?;rows.map(|r|r.map_err(storage)).collect()})
+    }
+    fn profit_loss_report(&self)->Result<ProfitLossReport,RepoError>{
+        self.with_connection(|c|{
+            let sales:i64=c.query_row("SELECT COALESCE(SUM(oi.line_total_rial),0) FROM order_items oi JOIN orders o ON o.id=oi.order_id WHERE o.archived_at IS NULL AND o.status<>'cancelled'",[],|r|r.get(0)).map_err(storage)?;
+            let item_costs:i64=c.query_row("SELECT COALESCE(SUM(COALESCE(oi.material_cost_rial,0)+oi.additional_cost_rial),0) FROM order_items oi JOIN orders o ON o.id=oi.order_id WHERE o.archived_at IS NULL AND o.status<>'cancelled'",[],|r|r.get(0)).map_err(storage)?;
+            let manual_costs:i64=c.query_row("SELECT COALESCE(SUM(oc.amount_rial),0) FROM order_cost_items oc JOIN orders o ON o.id=oc.order_id WHERE o.archived_at IS NULL AND o.status<>'cancelled'",[],|r|r.get(0)).map_err(storage)?;
+            let expenses:i64=c.query_row("SELECT COALESCE(SUM(amount_rial),0) FROM financial_transactions WHERE kind='expense'",[],|r|r.get(0)).map_err(storage)?;
+            let receipts:i64=c.query_row("SELECT COALESCE(SUM(amount_rial),0) FROM payments WHERE direction='receipt'",[],|r|r.get(0)).map_err(storage)?;
+            let refunds:i64=c.query_row("SELECT COALESCE(SUM(amount_rial),0) FROM payments WHERE direction='refund'",[],|r|r.get(0)).map_err(storage)?;
+            let costs=item_costs.checked_add(manual_costs).ok_or_else(||RepoError::Storage("Order cost total overflow".into()))?;
+            let gross=sales.checked_sub(costs).ok_or_else(||RepoError::Storage("Gross profit overflow".into()))?;
+            let cash=receipts.checked_sub(refunds).and_then(|v|v.checked_sub(expenses)).ok_or_else(||RepoError::Storage("Cash net overflow".into()))?;
+            Ok(ProfitLossReport{sales_rial:sales,order_costs_rial:costs,other_expenses_rial:expenses,receipts_rial:receipts,refunds_rial:refunds,cash_net_rial:cash,gross_profit_rial:gross})
+        })
+    }
+
 }
+
+fn map_order_cost(r:&rusqlite::Row<'_>)->rusqlite::Result<OrderCostRecord>{Ok(OrderCostRecord{id:r.get(0)?,order_id:r.get(1)?,order_item_id:r.get(2)?,material_id:r.get(3)?,cost_type:r.get(4)?,description:r.get(5)?,amount_rial:r.get(6)?,created_at:r.get(7)?})}
+fn order_cost(c:&rusqlite::Connection,id:&str)->Result<Option<OrderCostRecord>,RepoError>{c.query_row("SELECT id,order_id,order_item_id,material_id,cost_type,description,amount_rial,created_at FROM order_cost_items WHERE id=?1",params![id],map_order_cost).optional().map_err(storage)}
+
 fn valid_id(v:&str)->Result<String,RepoError>{let v=v.trim();if v.is_empty()||v.len()>64{return Err(RepoError::Validation("ID must contain 1–64 characters".into()));}Ok(v.into())}
 fn clean(v:&str,max:usize,field:&str)->Result<String,RepoError>{let v=v.trim();if v.is_empty()||v.len()>max{return Err(RepoError::Validation(format!("{field} must contain 1–{max} characters")));}Ok(v.into())}
 fn optional(v:Option<String>,max:usize,field:&str)->Result<Option<String>,RepoError>{let v=v.map(|x|x.trim().to_string()).filter(|x|!x.is_empty());if v.as_ref().is_some_and(|x|x.len()>max){return Err(RepoError::Validation(format!("{field} exceeds {max} characters")));}Ok(v)}
