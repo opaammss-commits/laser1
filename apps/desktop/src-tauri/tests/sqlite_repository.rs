@@ -341,7 +341,7 @@ fn schema_contains_no_floating_point_columns() {
     repo.close().expect("close failed");
 
     let conn = Connection::open(&db_path).expect("raw open failed");
-    for table in ["bootstrap_config", "schema_migrations", "customers", "materials", "orders", "order_items", "inventory_movements", "payments"] {
+    for table in ["bootstrap_config", "schema_migrations", "customers", "materials", "orders", "order_items", "inventory_movements", "payments", "order_item_materials"] {
         let pragma = format!("PRAGMA table_info({table});");
         let mut stmt = conn.prepare(&pragma).expect("prepare table_info failed");
         let types: Vec<String> = stmt
@@ -408,7 +408,7 @@ fn business_schema_migrates_existing_database_and_enforces_financial_constraints
     let conn = Connection::open(&db_path).expect("raw open failed");
     conn.pragma_update(None, "foreign_keys", 1i64).expect("enable foreign keys");
     let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
-    assert_eq!(version, 2);
+    assert_eq!(version, 3);
 
     // Existing v1 user settings survive the additive v2 migration unchanged.
     let saved_root: String = conn.query_row(
@@ -437,6 +437,18 @@ fn business_schema_migrates_existing_database_and_enforces_financial_constraints
         "INSERT INTO order_items (id, order_id, description, quantity_milli, unit_price_rial, line_total_rial, material_cost_rial, created_at)
          VALUES ('i1', 'o1', 'Laser-cut MDF part', 1000, 10000, 10000, 2500, '2026-01-01')", []
     ).unwrap();
+    conn.execute(
+        "INSERT INTO order_item_materials
+            (id, order_item_id, material_id, material_name_snapshot, stock_unit_snapshot,
+             quantity_milli, unit_cost_rial, created_at)
+         VALUES ('om1', 'i1', 'm1', 'MDF 3mm', 'sheet', 1000, 2500, '2026-01-01')", []
+    ).unwrap();
+    assert!(conn.execute(
+        "INSERT INTO order_item_materials
+            (id, order_item_id, material_id, material_name_snapshot, stock_unit_snapshot,
+             quantity_milli, unit_cost_rial, created_at)
+         VALUES ('om-bad', 'i1', 'm1', 'MDF 3mm', 'sheet', 0, 2500, '2026-01-01')", []
+    ).is_err(), "required material quantity must be positive");
     conn.execute(
         "INSERT INTO inventory_movements (id, material_id, quantity_delta_milli, unit_cost_rial, movement_type, occurred_at)
          VALUES ('s1', 'm1', 2000, 2500, 'purchase', '2026-01-01')", []
