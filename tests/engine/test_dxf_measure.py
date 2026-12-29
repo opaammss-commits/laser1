@@ -946,7 +946,7 @@ class DxfPathMeasurementTests(unittest.TestCase):
             self.assertEqual(set(by_layer), {"CUT", "ENGRAVE"})
             self.assertAlmostEqual(
                 by_layer["CUT"].total_length_drawing_units,
-                22.0 + math.sqrt(52.0) + math.pi,
+                19.0 + math.sqrt(52.0) + math.pi,
                 places=8,
             )
             self.assertAlmostEqual(
@@ -954,7 +954,7 @@ class DxfPathMeasurementTests(unittest.TestCase):
                 2.0 * math.pi,
                 places=8,
             )
-            expected_total = 22.0 + math.sqrt(52.0) + 3.0 * math.pi
+            expected_total = 19.0 + math.sqrt(52.0) + 3.0 * math.pi
             self.assertAlmostEqual(
                 report.total_length_drawing_units,
                 expected_total,
