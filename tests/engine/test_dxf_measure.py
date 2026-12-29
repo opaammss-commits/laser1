@@ -467,5 +467,111 @@ class DxfPathMeasurementTests(unittest.TestCase):
             self.assertAlmostEqual(report.total_length_drawing_units, 4.0 * math.pi)
 
 
+    def test_nested_rotated_nonuniform_blocks_preserve_path_length(self) -> None:
+        import ezdxf
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "nested-rotated-scaled.dxf"
+            doc = ezdxf.new("R2013")
+            doc.header["$INSUNITS"] = 4
+
+            inner = doc.blocks.new("INNER_TRANSFORM")
+            inner.add_line((0, 0), (5, 0))
+
+            outer = doc.blocks.new("OUTER_TRANSFORM")
+            outer.add_blockref(
+                "INNER_TRANSFORM",
+                (7, 3),
+                dxfattribs={
+                    "xscale": 2.0,
+                    "yscale": 1.0,
+                    "rotation": 90.0,
+                },
+            )
+
+            doc.modelspace().add_blockref(
+                "OUTER_TRANSFORM",
+                (100, 50),
+                dxfattribs={
+                    "xscale": 3.0,
+                    "yscale": 1.0,
+                    "rotation": 90.0,
+                    "layer": "CUT",
+                },
+            )
+            doc.saveas(path)
+
+            report = measure_modelspace_paths(path)
+            self.assertEqual(report.entity_count, 1)
+            self.assertEqual(report.expanded_entity_count, 1)
+            self.assertEqual(report.measured_path_count, 1)
+            self.assertEqual(
+                report.measurements[0].instance_path,
+                ("OUTER_TRANSFORM[0]", "INNER_TRANSFORM[0]"),
+            )
+            # The inner X scale doubles the 5-unit line. The outer
+            # quarter-turn and anisotropic scale preserve that vertical vector.
+            self.assertAlmostEqual(report.total_length_drawing_units, 10.0, places=7)
+            self.assertEqual(report.measurements[0].layer, "CUT")
+
+    def test_minsert_nested_transforms_keep_each_instance_length(self) -> None:
+        import ezdxf
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "nested-minsert-transforms.dxf"
+            doc = ezdxf.new("R2013")
+            doc.header["$INSUNITS"] = 4
+
+            part = doc.blocks.new("TRANSFORMED_PART")
+            part.add_line((0, 0), (3, 4))
+
+            wrapper = doc.blocks.new("ARRAY_WRAPPER")
+            wrapper.add_blockref(
+                "TRANSFORMED_PART",
+                (0, 0),
+                dxfattribs={
+                    "xscale": 2.0,
+                    "yscale": 1.0,
+                    "rotation": 90.0,
+                },
+            )
+
+            insert = doc.modelspace().add_blockref(
+                "ARRAY_WRAPPER",
+                (0, 0),
+                dxfattribs={
+                    "xscale": 1.0,
+                    "yscale": 2.0,
+                    "rotation": 37.0,
+                },
+            )
+            insert.dxf.row_count = 2
+            insert.dxf.column_count = 2
+            insert.dxf.row_spacing = 20
+            insert.dxf.column_spacing = 30
+            doc.saveas(path)
+
+            report = measure_modelspace_paths(path)
+            self.assertEqual(report.entity_count, 1)
+            self.assertEqual(report.expanded_entity_count, 4)
+            self.assertEqual(report.measured_path_count, 4)
+            self.assertEqual(len({item.instance_path for item in report.measurements}), 4)
+            self.assertTrue(
+                all(
+                    item.instance_path[0] == "ARRAY_WRAPPER"
+                    and item.instance_path[1] == "TRANSFORMED_PART[0]"
+                    for item in report.measurements
+                )
+            )
+            # (3, 4) -> inner X scale (6, 4), then outer Y scale
+            # is applied after the inner quarter-turn: length sqrt(6^2 + 8^2).
+            expected_each = math.sqrt(100.0)
+            self.assertAlmostEqual(
+                report.total_length_drawing_units,
+                expected_each * 4,
+                places=7,
+            )
+
+
 if __name__ == "__main__":
     unittest.main()
