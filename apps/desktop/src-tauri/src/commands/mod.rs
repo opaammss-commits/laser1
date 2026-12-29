@@ -2,7 +2,7 @@
 
 use crate::config::BootstrapConfig;
 use crate::money::{MoneyAmount, WholeTomanRoundingResult};
-use crate::repository::{AppRepository, Customer, CustomerUpdate, NewCustomer};
+use crate::repository::{AppRepository, Customer, CustomerUpdate, Material, MaterialUpdate, NewCustomer, NewInventoryMovement, NewMaterial};
 use crate::sidecar::{SidecarPingResult, SidecarStatus, SidecarSupervisor};
 use std::sync::Arc;
 use tauri::State;
@@ -78,6 +78,66 @@ pub async fn archive_customer(
     tauri::async_runtime::spawn_blocking(move || repo.archive_customer(&id))
         .await
         .map_err(|e| format!("Archive customer task failed: {e}"))?
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn list_materials(
+    repo: State<'_, Arc<dyn AppRepository>>,
+    search: Option<String>,
+) -> Result<Vec<Material>, String> {
+    let repo = Arc::clone(repo.inner());
+    tauri::async_runtime::spawn_blocking(move || repo.list_materials(search.as_deref()))
+        .await
+        .map_err(|e| format!("List materials task failed: {e}"))?
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn create_material(
+    repo: State<'_, Arc<dyn AppRepository>>,
+    material: NewMaterial,
+) -> Result<Material, String> {
+    let repo = Arc::clone(repo.inner());
+    tauri::async_runtime::spawn_blocking(move || repo.create_material(&material))
+        .await
+        .map_err(|e| format!("Create material task failed: {e}"))?
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn update_material(
+    repo: State<'_, Arc<dyn AppRepository>>,
+    material: MaterialUpdate,
+) -> Result<Material, String> {
+    let repo = Arc::clone(repo.inner());
+    tauri::async_runtime::spawn_blocking(move || repo.update_material(&material))
+        .await
+        .map_err(|e| format!("Update material task failed: {e}"))?
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn archive_material(
+    repo: State<'_, Arc<dyn AppRepository>>,
+    id: String,
+) -> Result<(), String> {
+    let repo = Arc::clone(repo.inner());
+    tauri::async_runtime::spawn_blocking(move || repo.archive_material(&id))
+        .await
+        .map_err(|e| format!("Archive material task failed: {e}"))?
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn record_inventory_movement(
+    repo: State<'_, Arc<dyn AppRepository>>,
+    movement: NewInventoryMovement,
+) -> Result<Material, String> {
+    let repo = Arc::clone(repo.inner());
+    tauri::async_runtime::spawn_blocking(move || repo.record_inventory_movement(&movement))
+        .await
+        .map_err(|e| format!("Record inventory movement task failed: {e}"))?
         .map_err(|e| e.to_string())
 }
 
