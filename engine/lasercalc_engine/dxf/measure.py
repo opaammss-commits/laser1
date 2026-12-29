@@ -31,6 +31,26 @@ DEFAULT_MAX_BLOCK_DEPTH = 8
 MAX_BLOCK_DEPTH_LIMIT = 32
 MAX_SPLINE_FLATTENED_POINTS = 100_000
 
+# These entities are known annotations or markers, not laser-cut paths.
+# Other unmeasured entity types are surfaced as warnings so geometry is never
+# silently omitted from a user's estimate.
+NON_PATH_ENTITY_TYPES = frozenset({
+    "POINT",
+    "TEXT",
+    "MTEXT",
+    "ATTRIB",
+    "ATTDEF",
+    "DIMENSION",
+    "LEADER",
+    "MLEADER",
+    "TOLERANCE",
+    "ACAD_TABLE",
+    "VIEWPORT",
+    "IMAGE",
+    "WIPEOUT",
+    "UNDERLAY",
+})
+
 
 @dataclass(frozen=True)
 class DxfPathMeasurement:
@@ -582,6 +602,16 @@ def measure_modelspace_paths(
         except (AttributeError, TypeError, ValueError, OverflowError) as exc:
             length, method, used_tolerance = None, None, None
             warning = f"Unable to measure {kind}: {exc}"
+
+        if (
+            length is None
+            and warning is None
+            and kind not in NON_PATH_ENTITY_TYPES
+        ):
+            warning = (
+                f"Unsupported DXF entity type {kind}; it was not included "
+                "in laser path length totals."
+            )
 
         length_mm = (
             length * unit.millimeters_per_unit
