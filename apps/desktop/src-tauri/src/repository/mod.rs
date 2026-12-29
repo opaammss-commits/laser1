@@ -4,12 +4,14 @@
 //! Future multi-PC support swaps `SqliteLocalRepository` for a network-backed implementation
 //! implementing this exact trait.
 
+pub mod management;
 pub mod management_schema;
 pub mod sqlite;
 
 use crate::config::BootstrapConfig;
 use thiserror::Error;
 
+pub use management::{CustomerInput, CustomerRecord, ManagementRepository, ProductInput, ProductRecord};
 pub use sqlite::{SqliteLocalRepository, CURRENT_SCHEMA_VERSION};
 
 #[derive(Debug, Error)]
@@ -28,6 +30,10 @@ pub enum RepoError {
     DataRootUnavailable(String),
     #[error("Database connection is already closed")]
     Closed,
+    #[error("Validation failed: {0}")]
+    Validation(String),
+    #[error("Record not found: {0}")]
+    NotFound(String),
 }
 
 pub trait AppRepository: Send + Sync {
