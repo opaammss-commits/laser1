@@ -363,6 +363,8 @@ export interface DesktopFinancialSummary {
   completed_orders_count: number;
   completed_revenue_rial: number;
   material_cost_rial: number;
+  order_cost_rial: number;
+  standalone_income_rial: number;
   gross_profit_rial: number;
   customer_receipts_rial: number;
   cash_outflows_rial: number;
@@ -378,6 +380,29 @@ export interface RecordDesktopCashOutflowInput {
   note?: string;
   paidAt?: string;
   paymentMethod?: 'cash' | 'card' | 'transfer' | 'other';
+}
+
+export interface RecordDesktopCashInflowInput {
+  amountToman: number;
+  category: string;
+  note?: string;
+  paidAt?: string;
+  paymentMethod?: 'cash' | 'card' | 'transfer' | 'other';
+}
+
+export interface DesktopOrderCost {
+  id: string;
+  order_id: string;
+  cost_type: 'cutting' | 'engraving' | 'labor' | 'overhead' | 'other';
+  description: string;
+  amount_rial: number;
+  created_at: string;
+}
+
+export interface SaveDesktopOrderCostInput {
+  costType: DesktopOrderCost['cost_type'];
+  description: string;
+  amountToman: number;
 }
 
 export async function listOrderPayments(orderId: string): Promise<DesktopPayment[]> {
@@ -409,6 +434,54 @@ export async function recordCashOutflow(input: RecordDesktopCashOutflowInput): P
 export async function listCashOutflows(): Promise<DesktopPayment[]> {
   return invokeCommand<DesktopPayment[]>('list_cash_outflows');
 }
+
+export async function recordCashInflow(input: RecordDesktopCashInflowInput): Promise<DesktopPayment> {
+  if (!Number.isSafeInteger(input.amountToman) || input.amountToman <= 0) {
+    throw new Error('مبلغ درآمد باید عدد صحیح و بیشتر از صفر باشد.');
+  }
+  const amountRial = input.amountToman * 10;
+  const category = input.category.trim();
+  if (!Number.isSafeInteger(amountRial) || !category) {
+    throw new Error('مبلغ یا دسته‌بندی درآمد نامعتبر است.');
+  }
+  return invokeCommand<DesktopPayment>('record_cash_inflow', {
+    inflow: {
+      amount_rial: amountRial,
+      payment_method: input.paymentMethod ?? 'cash',
+      category,
+      reference: null,
+      note: input.note?.trim() || null,
+      paid_at: input.paidAt ?? null,
+    },
+  });
+}
+
+export async function listCashInflows(): Promise<DesktopPayment[]> {
+  return invokeCommand<DesktopPayment[]>('list_cash_inflows');
+}
+
+export async function replaceOrderCosts(orderId: string, costs: SaveDesktopOrderCostInput[]): Promise<DesktopOrderCost[]> {
+  if (!orderId.trim()) throw new Error('شناسه سفارش نامعتبر است.');
+  const normalized = costs.map((cost) => {
+    const amountRial = Math.round(cost.amountToman * 10);
+    if (!Number.isSafeInteger(amountRial) || amountRial < 0 || !cost.description.trim()) {
+      throw new Error('هزینه سفارش نامعتبر است.');
+    }
+    return {
+      order_id: orderId,
+      cost_type: cost.costType,
+      description: cost.description.trim(),
+      amount_rial: amountRial,
+    };
+  });
+  return invokeCommand<DesktopOrderCost[]>('replace_order_costs', { orderId, costs: normalized });
+}
+
+export async function listOrderCosts(orderId: string): Promise<DesktopOrderCost[]> {
+  if (!orderId.trim()) throw new Error('شناسه سفارش نامعتبر است.');
+  return invokeCommand<DesktopOrderCost[]>('list_order_costs', { orderId });
+}
+
 
 export async function getFinancialSummary(): Promise<DesktopFinancialSummary> {
   return invokeCommand<DesktopFinancialSummary>('get_financial_summary');
