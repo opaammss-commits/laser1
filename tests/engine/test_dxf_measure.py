@@ -109,6 +109,48 @@ class DxfPathMeasurementTests(unittest.TestCase):
                         warnings=set(),
                     ))
 
+    def test_block_expansion_reports_recoverable_errors_as_warnings(self) -> None:
+        class BrokenInstance:
+            def virtual_entities(self, *, skipped_entity_callback):
+                raise RuntimeError("damaged block entity")
+
+        insert = SimpleNamespace(
+            dxf=SimpleNamespace(name="DAMAGED"),
+            multi_insert=lambda: [BrokenInstance()],
+        )
+        warnings = set()
+        leaves = list(_expand_insert(
+            insert,
+            source_index=0,
+            source_handle=None,
+            inherited_layer="0",
+            block_stack=(),
+            instance_path=(),
+            depth=0,
+            max_block_depth=8,
+            warnings=warnings,
+        ))
+        self.assertEqual(leaves, [])
+        self.assertTrue(any("damaged block entity" in item for item in warnings))
+
+    def test_block_instance_enumeration_preserves_resource_errors(self) -> None:
+        insert = SimpleNamespace(
+            dxf=SimpleNamespace(name="BROKEN"),
+            multi_insert=lambda: (_ for _ in ()).throw(MemoryError("out of memory")),
+        )
+        with self.assertRaises(MemoryError):
+            list(_expand_insert(
+                insert,
+                source_index=0,
+                source_handle=None,
+                inherited_layer="0",
+                block_stack=(),
+                instance_path=(),
+                depth=0,
+                max_block_depth=8,
+                warnings=set(),
+            ))
+
     def test_spline_flattening_stops_at_hard_point_limit(self) -> None:
         class OversizedSpline:
             def flattening(self, *, distance):
