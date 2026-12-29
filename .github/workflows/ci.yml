@@ -101,6 +101,7 @@ jobs:
       - name: Start Vite dev server for the Tauri debug build
         shell: pwsh
         run: |
+          $env:LASERCALC_WDIO_E2E = "true"
           $server = Start-Process -FilePath "cmd.exe" -ArgumentList @("/c", "npm run dev -- --host 127.0.0.1 > vite-e2e.log 2>&1") -PassThru -WindowStyle Hidden
           $ready = $false
           for ($attempt = 0; $attempt -lt 30; $attempt++) {
