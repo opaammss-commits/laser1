@@ -9,9 +9,9 @@ import { Tooltip } from '../ui/Tooltip';
 
 interface MachinesViewProps {
   machines: Machine[];
-  onSaveMachine: (machine: Omit<Machine, 'id'> & { id?: string }) => void;
-  onSetDefault: (machineId: string) => void;
-  onDeleteMachine: (machineId: string) => void;
+  onSaveMachine: (machine: Omit<Machine, 'id'> & { id?: string }) => Promise<void> | void;
+  onSetDefault: (machineId: string) => Promise<void> | void;
+  onDeleteMachine: (machineId: string) => Promise<void> | void;
 }
 
 export function MachinesView({
@@ -32,6 +32,22 @@ export function MachinesView({
   const [engraveSpeedMmPerSec, setEngraveSpeedMmPerSec] = useState(280);
   const [isDefault, setIsDefault] = useState(false);
   const [notes, setNotes] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  const runAction = async (action: () => Promise<void> | void): Promise<boolean> => {
+    setBusy(true);
+    setError('');
+    try {
+      await action();
+      return true;
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'ذخیره اطلاعات دستگاه ناموفق بود.');
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const openNew = () => {
     setEditing(null);
@@ -59,10 +75,10 @@ export function MachinesView({
     setFormOpen(true);
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!name.trim()) return;
-    onSaveMachine({
+    if (!name.trim() || busy) return;
+    const saved = await runAction(() => onSaveMachine({
       id: editing?.id,
       name: name.trim(),
       workWidthCm: Math.max(10, workWidthCm),
@@ -72,19 +88,21 @@ export function MachinesView({
       engraveSpeedMmPerSec: Math.max(10, engraveSpeedMmPerSec),
       isDefault,
       notes: notes.trim() || undefined,
-    });
-    setFormOpen(false);
+    }));
+    if (saved) setFormOpen(false);
   };
 
   return (
     <div className="space-y-5">
+      {error && <p role="alert" className="rounded-lg border border-rose-300/60 bg-rose-50 px-3 py-2 text-sm text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/30 dark:text-rose-300">{error}</p>}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-slate-500 dark:text-[#8b96aa]">
           مشخصات ساده دستگاه‌های لیزر کارگاه را برای محاسبه سریع زمان برش ذخیره کنید.
         </p>
         <button
           type="button"
-          onClick={openNew}
+          onClick={() => { setError(''); openNew(); }}
+          data-testid="machine-add"
           className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium bg-amber-600 hover:bg-amber-700 text-white transition-colors cursor-pointer whitespace-nowrap shrink-0"
         >
           <Plus className="w-4 h-4" />
@@ -107,6 +125,7 @@ export function MachinesView({
           {machines.map((machine) => (
             <div
               key={machine.id}
+              data-testid={`machine-row-${machine.id}`}
               className={`rounded-xl border p-5 bg-white dark:bg-[#141820] flex flex-col justify-between transition-colors ${
                 machine.isDefault
                   ? 'border-amber-500/50 dark:border-amber-500/40'
@@ -165,7 +184,8 @@ export function MachinesView({
                 ) : (
                   <button
                     type="button"
-                    onClick={() => onSetDefault(machine.id)}
+                    onClick={() => { void runAction(() => onSetDefault(machine.id)); }}
+                    disabled={busy}
                     className="text-xs font-medium text-amber-600 dark:text-amber-400 hover:underline cursor-pointer whitespace-nowrap"
                   >
                     تنظیم به‌عنوان پیش‌فرض
@@ -175,7 +195,7 @@ export function MachinesView({
                 <div className="flex items-center gap-1">
                   <button
                     type="button"
-                    onClick={() => openEdit(machine)}
+                    onClick={() => { setError(''); openEdit(machine); }}
                     className="p-1.5 rounded-md text-slate-500 hover:text-slate-900 hover:bg-slate-100 dark:text-[#8b96aa] dark:hover:text-white dark:hover:bg-[#232b38] cursor-pointer"
                     title="ویرایش دستگاه"
                     aria-label="ویرایش دستگاه"
@@ -213,6 +233,7 @@ export function MachinesView({
             <input
               type="text"
               required
+              data-testid="machine-name"
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="مثلاً: لیزر CO2 مدل 1390"
@@ -228,6 +249,7 @@ export function MachinesView({
               <input
                 type="number"
                 min={10}
+                data-testid="machine-work-width"
                 value={workWidthCm}
                 onChange={(e) => setWorkWidthCm(Number(e.target.value) || 10)}
                 dir="ltr"
@@ -333,9 +355,11 @@ export function MachinesView({
             </button>
             <button
               type="submit"
+              disabled={busy}
+              data-testid="machine-save"
               className="px-5 py-2 rounded-lg text-sm font-medium bg-amber-600 hover:bg-amber-700 text-white cursor-pointer"
             >
-              ذخیره پروفایل
+              {busy ? 'در حال ذخیره…' : 'ذخیره پروفایل'}
             </button>
           </div>
         </form>
@@ -345,7 +369,10 @@ export function MachinesView({
         open={Boolean(deleteTarget)}
         onClose={() => setDeleteTarget(null)}
         onConfirm={() => {
-          if (deleteTarget) onDeleteMachine(deleteTarget.id);
+          if (deleteTarget) {
+            const id = deleteTarget.id;
+            void runAction(async () => { await onDeleteMachine(id); setDeleteTarget(null); });
+          }
         }}
         title="حذف دستگاه"
         message={
