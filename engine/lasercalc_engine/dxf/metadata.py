@@ -125,9 +125,11 @@ def _load_document(
         ) from exc
     try:
         return path, size, ezdxf.readfile(path)
+    except MemoryError:
+        raise
     except Exception as exc:
         # Parser internals can raise unexpected ordinary exceptions on damaged files.
-        # Exception deliberately excludes process-control signals and MemoryError.
+        # Memory exhaustion must propagate rather than being disguised as a bad file.
         raise DxfImportError(f"Unable to read DXF document: {exc}") from exc
 
 
