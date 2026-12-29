@@ -65,6 +65,18 @@ describe('LaserCalc business workflow persistence', () => {
       timeoutMsg: 'Order payment was not reflected in the order list',
     });
 
+    // Refund part of the received amount and verify the net paid balance.
+    await orderRow.$('button[aria-label="ثبت بازپرداخت"]').click();
+    await byTestId('order-refund-amount').setValue('4000');
+    await $('//button[normalize-space(.)="ثبت بازپرداخت"]').click();
+    await browser.waitUntil(async () => {
+      const rowText = await orderRow.getText();
+      return rowText.includes('۶٬۰۰۰') || rowText.includes('6,000') || rowText.includes('6000');
+    }, {
+      timeout: 15000,
+      timeoutMsg: 'Partial refund was not reflected in the order net paid balance',
+    });
+
     // Record a separate workshop expense in the financial ledger.
     await byTestId('nav-finance-tab').click();
     await byTestId('finance-add-expense').click();
