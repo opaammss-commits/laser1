@@ -15,7 +15,7 @@ export default defineConfig(() => {
             enforce: 'pre' as const,
             transform(code: string, id: string) {
               if (id.endsWith('/src/main.tsx')) {
-                return `import '@wdio/tauri-plugin';\\n${code}`;
+                return `import '@wdio/tauri-plugin';\n${code}`;
               }
               return null;
             },
