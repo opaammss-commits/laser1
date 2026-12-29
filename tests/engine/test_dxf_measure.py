@@ -1120,5 +1120,53 @@ class DxfPathMeasurementTests(unittest.TestCase):
             )
 
 
+
+    def test_extreme_coordinate_magnitudes_preserve_small_and_large_lengths(self) -> None:
+        import ezdxf
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "extreme-coordinate-ranges.dxf"
+            doc = ezdxf.new("R2013")
+            doc.header["$INSUNITS"] = 4
+            msp = doc.modelspace()
+
+            cases = (
+                # Tiny geometry near the origin.
+                (0.0, 0.0, 3e-9, 4e-9),
+                # Small geometry translated far from the origin.
+                (1e9, -1e9, 0.125, 0.25),
+                # Sub-unit geometry at a very large coordinate magnitude.
+                (1e12, -1e12, 0.125, 0.25),
+                # Large geometry, to expose overflow or scale-sensitive errors.
+                (-1e12, 1e12, 3e8, 4e8),
+            )
+            expected = 0.0
+            for x, y, dx, dy in cases:
+                msp.add_line((x, y), (x + dx, y + dy))
+                expected += math.hypot(dx, dy)
+
+            # Radius is independent of the center coordinates in DXF; these
+            # circles probe tiny and huge lengths at translated positions.
+            msp.add_circle((1e12, 1e12), 1e-5)
+            expected += 2.0 * math.pi * 1e-5
+            msp.add_circle((-1e12, -1e12), 2e8)
+            expected += 2.0 * math.pi * 2e8
+
+            doc.saveas(path)
+            report = measure_modelspace_paths(path)
+            self.assertEqual(report.entity_count, 6)
+            self.assertEqual(report.measured_path_count, 6)
+            self.assertAlmostEqual(
+                report.total_length_drawing_units,
+                expected,
+                delta=max(1e-7, expected * 2e-12),
+            )
+            self.assertAlmostEqual(
+                report.total_length_mm,
+                expected,
+                delta=max(1e-7, expected * 2e-12),
+            )
+
+
 if __name__ == "__main__":
     unittest.main()
