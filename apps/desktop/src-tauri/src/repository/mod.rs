@@ -29,9 +29,41 @@ pub enum RepoError {
     Closed,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Customer {
+    pub id: String,
+    pub full_name: String,
+    pub phone: Option<String>,
+    pub email: Option<String>,
+    pub notes: Option<String>,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct NewCustomer {
+    pub full_name: String,
+    pub phone: Option<String>,
+    pub email: Option<String>,
+    pub notes: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct CustomerUpdate {
+    pub id: String,
+    pub full_name: String,
+    pub phone: Option<String>,
+    pub email: Option<String>,
+    pub notes: Option<String>,
+}
+
 pub trait AppRepository: Send + Sync {
     fn load_bootstrap_config(&self) -> Result<BootstrapConfig, RepoError>;
     fn save_bootstrap_config(&self, config: &BootstrapConfig) -> Result<(), RepoError>;
+    fn list_customers(&self, search: Option<&str>) -> Result<Vec<Customer>, RepoError>;
+    fn create_customer(&self, customer: &NewCustomer) -> Result<Customer, RepoError>;
+    fn update_customer(&self, customer: &CustomerUpdate) -> Result<Customer, RepoError>;
+    fn archive_customer(&self, id: &str) -> Result<(), RepoError>;
     fn close(&self) -> Result<(), RepoError> {
         Ok(())
     }
