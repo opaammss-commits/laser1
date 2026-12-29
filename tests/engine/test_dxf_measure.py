@@ -1170,3 +1170,90 @@ class DxfPathMeasurementTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+    def test_ellipse_extreme_aspect_ratios_and_parameter_spans_match_independent_simpson_reference(self) -> None:
+        import ezdxf
+
+        def reference_length(a: float, b: float, start: float, end: float) -> float:
+            # Composite Simpson reference, independent from the production
+            # adaptive integrator.  A dense fixed grid handles high eccentricity.
+            intervals = 65536
+            if intervals % 2:
+                intervals += 1
+            step = (end - start) / intervals
+            def speed(angle: float) -> float:
+                return math.hypot(a * math.sin(angle), b * math.cos(angle))
+            total = speed(start) + speed(end)
+            for index in range(1, intervals):
+                total += (4.0 if index % 2 else 2.0) * speed(start + index * step)
+            return total * step / 3.0
+
+        cases = (
+            (1000.0, 5.0, 0.0, 2.0 * math.pi),
+            (250.0, 2.5, 0.0, math.pi / 2.0),
+            (40.0, 20.0, 0.37, 5.81),
+            (3.0, 2.985, 1.2, 1.2005),
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "ellipse-stress.dxf"
+            doc = ezdxf.new("R2013")
+            msp = doc.modelspace()
+            expected = []
+            for a, b, start, end in cases:
+                msp.add_ellipse(
+                    center=(0, 0), major_axis=(a, 0), ratio=b / a,
+                    start_param=start, end_param=end,
+                )
+                expected.append(reference_length(a, b, start, end))
+            doc.saveas(path)
+
+            report = measure_modelspace_paths(path)
+            self.assertEqual(report.measured_path_count, len(cases))
+            for measured, reference in zip(report.measurements, expected):
+                self.assertEqual(measured.method, "adaptive_simpson")
+                self.assertAlmostEqual(
+                    measured.length_drawing_units, reference,
+                    delta=max(2e-7, reference * 2e-9),
+                )
+
+    def test_spline_stress_shapes_and_tighter_tolerance_do_not_reduce_accuracy(self) -> None:
+        import ezdxf
+
+        control_sets = (
+            # Very narrow loop, long shallow curve, and sharp multi-turn bends.
+            [(0, 0), (0.02, 80), (0.04, -80), (0.06, 80), (0.08, 0)],
+            [(0, 0), (250, 0.001), (500, -0.001), (750, 0.001), (1000, 0)],
+            [(0, 0), (30, 120), (-25, 150), (35, -130), (0, 0)],
+            [(0, 0), (1, 1e-8), (2, -1e-8), (3, 1e-8), (4, 0)],
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "spline-stress.dxf"
+            doc = ezdxf.new("R2013")
+            msp = doc.modelspace()
+            for points in control_sets:
+                msp.add_spline(control_points=points, degree=3)
+            doc.saveas(path)
+
+            coarse = measure_modelspace_paths(path, spline_tolerance=0.05)
+            fine = measure_modelspace_paths(path, spline_tolerance=0.002)
+            reference = measure_modelspace_paths(path, spline_tolerance=0.0001)
+            self.assertEqual(coarse.measured_path_count, len(control_sets))
+            self.assertEqual(fine.measured_path_count, len(control_sets))
+            self.assertEqual(reference.measured_path_count, len(control_sets))
+            for coarse_item, fine_item, reference_item in zip(
+                coarse.measurements, fine.measurements, reference.measurements
+            ):
+                self.assertGreaterEqual(
+                    fine_item.length_drawing_units + 1e-10,
+                    coarse_item.length_drawing_units,
+                )
+                self.assertGreaterEqual(
+                    reference_item.length_drawing_units + 1e-10,
+                    fine_item.length_drawing_units,
+                )
+                self.assertLessEqual(
+                    reference_item.length_drawing_units - coarse_item.length_drawing_units,
+                    max(0.08, reference_item.length_drawing_units * 0.002),
+                )
+                self.assertTrue(math.isfinite(reference_item.length_drawing_units))
