@@ -1,14 +1,18 @@
 name: CI (Phase 0 Verification)
 
+# CI only reads source and uploads run artifacts; it never writes repository contents.
+permissions:
+  contents: read
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 on:
   push:
-    branches: [main]
+    branches: [main, "qa/security-release-hardening"]
   pull_request:
-    branches: [main]
+    branches: [main, "feature/dxf-import-foundation"]
 
 jobs:
   windows-webview2-e2e:
@@ -148,6 +152,7 @@ jobs:
 
   rust-core-windows:
     runs-on: windows-latest
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -206,5 +211,6 @@ jobs:
         working-directory: apps/desktop/src-tauri
         run: cargo test --test sqlite_repository -- --nocapture
       - name: Test Rust-to-Python sidecar subprocess integration
+        timeout-minutes: 3
         working-directory: apps/desktop/src-tauri
         run: cargo test --test sidecar_integration -- --nocapture
