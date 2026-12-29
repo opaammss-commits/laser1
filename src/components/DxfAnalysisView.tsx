@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { AlertTriangle, CheckCircle2, FileCode2, FolderOpen, RefreshCw } from 'lucide-react';
 import { formatUiNumber } from '../lib/formatters';
 import { mapMachineProfilePayload, mapMaterialProfilePayload } from '../lib/dxfProfiles';
+import type { DxfAnalysisResponse } from '../../packages/contracts/generated/contracts';
 
 interface PersistentProfile {
   id: string;
@@ -76,25 +77,13 @@ interface RasterTimeEstimateSummary {
   warnings: string[];
 }
 
-interface DxfAnalysisSummary {
-  analysis_version: string;
-  file_name: string;
-  dxf_version: string;
+type DxfAnalysisSummary = DxfAnalysisResponse & {
   unit: DxfUnitSummary;
   layers: DxfLayerSummary[];
-  entity_count: number;
-  source_entity_type_counts: Record<string, number>;
-  expanded_entity_count: number;
-  expanded_entity_type_counts: Record<string, number>;
-  measured_path_count: number;
-  total_length_drawing_units: number;
-  total_length_mm: number | null;
   by_layer: DxfLayerLengthSummary[];
-  warnings: string[];
-  operation_summary?: DxfOperationSummary;
-  vector_time_estimate?: DxfVectorTimeEstimate;
-}
-
+  operation_summary?: DxfOperationSummary | null;
+  vector_time_estimate?: DxfVectorTimeEstimate | null;
+};
 const OPERATION_LABELS: Record<string, string> = {
   cut: 'برش',
   vector_engrave: 'حکاکی برداری',
