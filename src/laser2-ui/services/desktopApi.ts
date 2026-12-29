@@ -308,6 +308,32 @@ export async function recordOrderPayment(input: RecordDesktopPaymentInput): Prom
   });
 }
 
+export interface RecordDesktopRefundInput {
+  orderId: string;
+  amountToman: number;
+  note?: string;
+  paymentMethod?: 'cash' | 'card' | 'transfer' | 'other';
+  paidAt?: string;
+}
+
+export async function recordOrderRefund(input: RecordDesktopRefundInput): Promise<DesktopOrder> {
+  if (!input.orderId.trim()) throw new Error('شناسه سفارش نامعتبر است.');
+  if (!Number.isSafeInteger(input.amountToman) || input.amountToman <= 0) {
+    throw new Error('مبلغ بازپرداخت باید عدد صحیح و بیشتر از صفر باشد.');
+  }
+  const amountRial = input.amountToman * 10;
+  if (!Number.isSafeInteger(amountRial)) throw new Error('مبلغ بازپرداخت از محدوده مجاز بیشتر است.');
+  return invokeCommand<DesktopOrder>('record_order_refund', {
+    refund: {
+      order_id: input.orderId,
+      amount_rial: amountRial,
+      payment_method: input.paymentMethod ?? 'cash',
+      note: input.note?.trim() || null,
+      paid_at: input.paidAt ?? null,
+    },
+  });
+}
+
 export interface DesktopPayment {
   id: string;
   order_id: string | null;
@@ -329,6 +355,7 @@ export interface DesktopFinancialSummary {
   customer_receipts_rial: number;
   cash_outflows_rial: number;
   operating_expenses_rial: number;
+  refunds_rial: number;
   net_profit_rial: number;
   outstanding_order_balance_rial: number;
 }
