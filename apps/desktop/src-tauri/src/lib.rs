@@ -83,6 +83,7 @@ pub fn run() {
             commands::list_orders,
             commands::update_order,
             commands::archive_order,
+            commands::transition_order_status,
             commands::record_payment,
             commands::list_payments,
             commands::inventory_finance::create_material,
