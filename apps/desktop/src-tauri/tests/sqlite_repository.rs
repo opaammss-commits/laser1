@@ -684,6 +684,27 @@ fn orders_status_and_partial_payments_are_transactional_and_persistent() {
     assert_eq!(completed.status, "completed");
     assert_eq!(repo.list_materials(None).unwrap()[0].stock_quantity_milli, 1800);
 
+    let stock_limited = repo.create_order(&NewOrder {
+        customer_id: Some(customer.id.clone()),
+        items: vec![NewOrderItem {
+            description: "Second MDF job".to_string(),
+            quantity_milli: 1000,
+            unit_price_rial: 1000,
+            materials: vec![NewOrderItemMaterial {
+                material_id: material.id.clone(), quantity_milli: 2000,
+            }],
+        }],
+        discount_rial: 0, tax_rial: 0, notes: None,
+    }).expect("create second order");
+    repo.update_order_status(&stock_limited.id, "confirmed").expect("confirm second order");
+    repo.update_order_status(&stock_limited.id, "in_progress").expect("start second order");
+    assert!(repo.update_order_status(&stock_limited.id, "completed").is_err(),
+        "insufficient stock must reject completion");
+    let still_open = repo.list_orders(Some(&stock_limited.order_number)).unwrap().remove(0);
+    assert_eq!(still_open.status, "in_progress", "failed completion must roll back status");
+    assert_eq!(repo.list_materials(None).unwrap()[0].stock_quantity_milli, 1800,
+        "failed completion must not append a partial inventory movement");
+
     let partial = repo.record_order_payment(&NewPayment {
         order_id: order.id.clone(),
         amount_rial: 1000,
