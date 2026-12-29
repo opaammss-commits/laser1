@@ -1,5 +1,6 @@
 import {
   ClipboardList,
+  Database,
   FileCode2,
   Layers,
   Moon,
@@ -27,6 +28,7 @@ const MANAGEMENT_ITEMS: {
 }[] = [
   { id: 'orders', label: 'مدیریت سفارش‌ها', icon: ClipboardList },
   { id: 'inventory', label: 'مدیریت مواد و انبار', icon: Layers },
+  { id: 'profiles', label: 'پروفایل دستگاه و مواد', icon: Database },
 ];
 
 export function Sidebar({
@@ -125,6 +127,7 @@ export function Sidebar({
           return (
             <button
               key={item.id}
+              data-testid={item.id === 'profiles' ? 'nav-profiles-tab' : undefined}
               type="button"
               onClick={() => handleSelect(item.id)}
               className={`w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors cursor-pointer whitespace-nowrap ${
