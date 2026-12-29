@@ -305,9 +305,9 @@ def _expand_insert(
     depth: int,
     max_block_depth: int,
     warnings: set[str],
-    parent_matrix: Any = None,
     block_instance_count: list[int],
     max_entities: int,
+    parent_matrix: Any = None,
 ) -> Iterator[tuple[Any, int, str | None, str, tuple[str, ...]]]:
     """Expand blocks while composing transforms before touching leaf geometry.
 
