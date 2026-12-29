@@ -197,6 +197,59 @@ class DxfPathMeasurementTests(unittest.TestCase):
             self.assertEqual(ellipse.method, "adaptive_simpson")
             self.assertAlmostEqual(ellipse.length_drawing_units or 0.0, 9.6884482, places=5)
 
+    def test_nonuniformly_scaled_block_arc_is_measured_as_ellipse(self) -> None:
+        import ezdxf
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "scaled-block-arc.dxf"
+            doc = ezdxf.new("R2013")
+            doc.header["$INSUNITS"] = 4
+            block = doc.blocks.new("ARC_PART")
+            block.add_arc((0, 0), 1.0, 0.0, 90.0)
+            doc.modelspace().add_blockref(
+                "ARC_PART",
+                (20, 20),
+                dxfattribs={"xscale": 2.0, "yscale": 1.0},
+            )
+            doc.saveas(path)
+
+            report = measure_modelspace_paths(path)
+            self.assertEqual(report.expanded_entity_count, 1)
+            self.assertEqual(report.measured_path_count, 1)
+            self.assertEqual(report.measurements[0].entity_type, "ELLIPSE")
+            self.assertEqual(report.measurements[0].method, "adaptive_simpson")
+            # Quarter of an ellipse with semi-axes 2 and 1.
+            expected = 2.422112055136919
+            self.assertAlmostEqual(
+                report.total_length_drawing_units,
+                expected,
+                places=5,
+            )
+
+    def test_minsert_rotated_instances_keep_independent_path_lengths(self) -> None:
+        import ezdxf
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "rotated-minsert.dxf"
+            doc = ezdxf.new("R2013")
+            doc.header["$INSUNITS"] = 4
+            block = doc.blocks.new("LINE_PART")
+            block.add_line((0, 0), (3, 4))
+            insert = doc.modelspace().add_blockref("LINE_PART", (0, 0))
+            insert.dxf.row_count = 2
+            insert.dxf.column_count = 2
+            insert.dxf.row_spacing = 20
+            insert.dxf.column_spacing = 30
+            insert.dxf.rotation = 37.0
+            doc.saveas(path)
+
+            report = measure_modelspace_paths(path)
+            self.assertEqual(report.entity_count, 1)
+            self.assertEqual(report.expanded_entity_count, 4)
+            self.assertEqual(report.measured_path_count, 4)
+            self.assertAlmostEqual(report.total_length_drawing_units, 20.0)
+            self.assertEqual(len({item.instance_path for item in report.measurements}), 4)
+
     def test_nonplanar_line_is_not_measured_as_a_2d_path(self) -> None:
         import ezdxf
 
