@@ -128,6 +128,16 @@ pub struct NewOrder {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct UpdateOrder {
+    pub id: String,
+    pub customer_id: Option<String>,
+    pub items: Vec<NewOrderItem>,
+    pub discount_rial: i64,
+    pub tax_rial: i64,
+    pub notes: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct OrderItem {
     pub id: String,
     pub description: String,
@@ -218,6 +228,7 @@ pub trait AppRepository: Send + Sync {
     fn record_inventory_movement(&self, movement: &NewInventoryMovement) -> Result<Material, RepoError>;
     fn list_orders(&self, search: Option<&str>) -> Result<Vec<Order>, RepoError>;
     fn create_order(&self, order: &NewOrder) -> Result<Order, RepoError>;
+    fn update_order(&self, order: &UpdateOrder) -> Result<Order, RepoError>;
     fn update_order_status(&self, id: &str, status: &str) -> Result<Order, RepoError>;
     fn list_order_payments(&self, order_id: &str) -> Result<Vec<Payment>, RepoError>;
     fn record_order_payment(&self, payment: &NewPayment) -> Result<Order, RepoError>;
