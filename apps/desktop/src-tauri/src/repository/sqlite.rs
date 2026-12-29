@@ -1032,8 +1032,8 @@ impl AppRepository for SqliteLocalRepository {
         ).optional().map_err(|e| map_sqlite_error(&self.db_path, e))?
          .ok_or_else(|| RepoError::Storage("Order not found or cancelled".to_string()))?;
         let paid: i64 = tx.query_row(
-            "SELECT COALESCE(SUM(amount_rial), 0) FROM payments
-             WHERE order_id = ?1 AND direction = 'in'",
+            "SELECT COALESCE(SUM(CASE WHEN direction = 'in' THEN amount_rial ELSE -amount_rial END), 0)
+             FROM payments WHERE order_id = ?1",
             [&payment.order_id], |row| row.get(0)
         ).map_err(|e| map_sqlite_error(&self.db_path, e))?;
         let next_paid = paid.checked_add(payment.amount_rial)
