@@ -617,6 +617,35 @@ def measure_modelspace_paths(
             if length is not None and unit.is_resolved
             else None
         )
+        if length is not None:
+            if not isfinite(length) or length < 0.0:
+                length = None
+                length_mm = None
+                warning = (
+                    f"Unable to measure {kind}: computed path length is "
+                    "non-finite or negative."
+                )
+            elif length_mm is not None and not isfinite(length_mm):
+                length = None
+                length_mm = None
+                warning = (
+                    f"Unable to measure {kind}: converted millimeter length "
+                    "is non-finite."
+                )
+            else:
+                next_total = total + length
+                next_layer_total = layer_totals[layer] + length
+                if not isfinite(next_total) or not isfinite(next_layer_total):
+                    length = None
+                    length_mm = None
+                    warning = (
+                        f"Unable to measure {kind}: accumulated path total "
+                        "would exceed the finite numeric range."
+                    )
+                else:
+                    total = next_total
+                    layer_totals[layer] = next_layer_total
+                    layer_counts[layer] += 1
         if include_measurements:
             measurements.append(
                 DxfPathMeasurement(
@@ -633,10 +662,7 @@ def measure_modelspace_paths(
                 )
             )
         if length is not None:
-            total += length
             measured_count += 1
-            layer_totals[layer] += length
-            layer_counts[layer] += 1
         if warning:
             warnings.add(warning)
 
