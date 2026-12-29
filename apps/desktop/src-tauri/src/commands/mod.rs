@@ -2,7 +2,7 @@
 
 use crate::config::BootstrapConfig;
 use crate::money::{MoneyAmount, WholeTomanRoundingResult};
-use crate::repository::{AppRepository, Customer, CustomerUpdate, Material, MaterialUpdate, NewCustomer, NewInventoryMovement, NewMaterial, NewOrder, NewPayment, NewCashOutflow, Order, Payment, FinancialSummary};
+use crate::repository::{AppRepository, Customer, CustomerUpdate, Material, MaterialUpdate, NewCustomer, NewInventoryMovement, NewMaterial, NewOrder, UpdateOrder, NewPayment, NewCashOutflow, Order, Payment, FinancialSummary};
 use crate::sidecar::{SidecarPingResult, SidecarStatus, SidecarSupervisor};
 use std::sync::Arc;
 use tauri::State;
@@ -161,6 +161,17 @@ pub async fn create_order(
     let repo = Arc::clone(repo.inner());
     tauri::async_runtime::spawn_blocking(move || repo.create_order(&order))
         .await.map_err(|e| format!("Create order task failed: {e}"))?
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn update_order(
+    repo: State<'_, Arc<dyn AppRepository>>,
+    order: UpdateOrder,
+) -> Result<Order, String> {
+    let repo = Arc::clone(repo.inner());
+    tauri::async_runtime::spawn_blocking(move || repo.update_order(&order))
+        .await.map_err(|e| format!("Update order task failed: {e}"))?
         .map_err(|e| e.to_string())
 }
 
