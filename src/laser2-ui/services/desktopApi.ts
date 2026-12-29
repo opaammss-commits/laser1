@@ -157,11 +157,11 @@ export interface RecordDesktopPaymentInput {
 }
 
 export async function listCustomers(): Promise<DesktopCustomer[]> {
-  return invokeCommand<DesktopCustomer[]>('list_customers');
+  return invokeCommand<DesktopCustomer[]>('list_customers', { search: null });
 }
 
 export async function listOrders(search?: string): Promise<DesktopOrder[]> {
-  return invokeCommand<DesktopOrder[]>('list_orders', search ? { search } : {});
+  return invokeCommand<DesktopOrder[]>('list_orders', { search: search?.trim() || null });
 }
 
 export async function createOrder(input: CreateDesktopOrderInput): Promise<DesktopOrder> {
