@@ -365,8 +365,43 @@ fn schema_contains_no_floating_point_columns() {
 #[test]
 fn business_schema_migrates_existing_database_and_enforces_financial_constraints() {
     let root = TempDataRoot::new("business-schema");
-    let repo = SqliteLocalRepository::open_in_data_root(root.path()).expect("open failed");
+    let dirs = DataDirectories::from_root(root.path());
+    dirs.ensure_exists().expect("create directories");
+    let db_path = dirs.db_path();
+
+    // Construct a real v1 database to verify an in-place upgrade, not just fresh initialization.
+    {
+        let legacy = Connection::open(&db_path).expect("create v1 database");
+        legacy.execute_batch(
+            "CREATE TABLE schema_migrations (
+                version INTEGER PRIMARY KEY NOT NULL,
+                name TEXT NOT NULL,
+                applied_at TEXT NOT NULL
+             );
+             INSERT INTO schema_migrations (version, name, applied_at)
+             VALUES (1, 'initial_bootstrap_config', '2026-01-01T00:00:00Z');
+             CREATE TABLE bootstrap_config (
+                id INTEGER PRIMARY KEY NOT NULL CHECK (id = 1),
+                schema_version INTEGER NOT NULL CHECK (schema_version = 1),
+                data_root_path TEXT NOT NULL CHECK (length(trim(data_root_path)) > 0),
+                preferred_locale TEXT NOT NULL CHECK (preferred_locale IN ('fa-IR')),
+                preferred_calendar TEXT NOT NULL CHECK (preferred_calendar IN ('jalali', 'gregorian')),
+                preferred_currency TEXT NOT NULL CHECK (preferred_currency IN ('IRT', 'IRR')),
+                preferred_theme TEXT NOT NULL CHECK (preferred_theme IN ('dark', 'light')),
+                updated_at TEXT NOT NULL
+             );
+             INSERT INTO bootstrap_config
+                (id, schema_version, data_root_path, preferred_locale, preferred_calendar, preferred_currency, preferred_theme, updated_at)
+             VALUES
+                (1, 1, 'legacy-data-root', 'fa-IR', 'jalali', 'IRT', 'dark', '2026-01-01T00:00:00Z');
+             PRAGMA user_version = 1;"
+        ).expect("seed v1 schema");
+        legacy.close().expect("close v1 database");
+    }
+
+    let repo = SqliteLocalRepository::open_in_data_root(root.path()).expect("upgrade v1 database");
     let original_config = repo.load_bootstrap_config().expect("bootstrap config missing");
+    assert_eq!(original_config.data_root_path, "legacy-data-root");
     let db_path = repo.db_path().to_path_buf();
     repo.close().expect("close failed");
 
