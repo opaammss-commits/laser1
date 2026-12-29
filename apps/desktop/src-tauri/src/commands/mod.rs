@@ -106,6 +106,22 @@ pub async fn create_material(
 }
 
 #[tauri::command]
+pub async fn create_material_with_opening_stock(
+    repo: State<'_, Arc<dyn AppRepository>>,
+    material: NewMaterial,
+    opening_stock_milli: i64,
+    note: Option<String>,
+) -> Result<Material, String> {
+    let repo = Arc::clone(repo.inner());
+    tauri::async_runtime::spawn_blocking(move || {
+        repo.create_material_with_opening_stock(&material, opening_stock_milli, note.as_deref())
+    })
+    .await
+    .map_err(|e| format!("Create material with opening stock task failed: {e}"))?
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 pub async fn update_material(
     repo: State<'_, Arc<dyn AppRepository>>,
     material: MaterialUpdate,
