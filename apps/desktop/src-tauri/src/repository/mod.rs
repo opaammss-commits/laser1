@@ -57,6 +57,52 @@ pub struct CustomerUpdate {
     pub notes: Option<String>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Material {
+    pub id: String,
+    pub name: String,
+    pub material_type: String,
+    pub thickness_microns: Option<i64>,
+    pub stock_unit: String,
+    pub reorder_level_milli: i64,
+    pub default_unit_cost_rial: i64,
+    pub stock_quantity_milli: i64,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct NewMaterial {
+    pub name: String,
+    pub material_type: String,
+    pub thickness_microns: Option<i64>,
+    pub stock_unit: String,
+    pub reorder_level_milli: i64,
+    pub default_unit_cost_rial: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct MaterialUpdate {
+    pub id: String,
+    pub name: String,
+    pub material_type: String,
+    pub thickness_microns: Option<i64>,
+    pub stock_unit: String,
+    pub reorder_level_milli: i64,
+    pub default_unit_cost_rial: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct NewInventoryMovement {
+    pub material_id: String,
+    pub quantity_delta_milli: i64,
+    pub unit_cost_rial: i64,
+    pub movement_type: String,
+    pub reference_type: Option<String>,
+    pub reference_id: Option<String>,
+    pub note: Option<String>,
+}
+
 pub trait AppRepository: Send + Sync {
     fn load_bootstrap_config(&self) -> Result<BootstrapConfig, RepoError>;
     fn save_bootstrap_config(&self, config: &BootstrapConfig) -> Result<(), RepoError>;
@@ -64,6 +110,11 @@ pub trait AppRepository: Send + Sync {
     fn create_customer(&self, customer: &NewCustomer) -> Result<Customer, RepoError>;
     fn update_customer(&self, customer: &CustomerUpdate) -> Result<Customer, RepoError>;
     fn archive_customer(&self, id: &str) -> Result<(), RepoError>;
+    fn list_materials(&self, search: Option<&str>) -> Result<Vec<Material>, RepoError>;
+    fn create_material(&self, material: &NewMaterial) -> Result<Material, RepoError>;
+    fn update_material(&self, material: &MaterialUpdate) -> Result<Material, RepoError>;
+    fn archive_material(&self, id: &str) -> Result<(), RepoError>;
+    fn record_inventory_movement(&self, movement: &NewInventoryMovement) -> Result<Material, RepoError>;
     fn close(&self) -> Result<(), RepoError> {
         Ok(())
     }
