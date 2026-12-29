@@ -74,6 +74,7 @@ export function ProductsView({ products, materials, loading, error, onRetry, onS
       <button type="button" data-testid="product-add" onClick={openNew} className="inline-flex items-center gap-2 rounded-lg bg-amber-600 px-4 py-2 text-sm font-medium text-white hover:bg-amber-700"><Plus className="h-4 w-4"/>افزودن محصول</button>
     </div>
     {error && <div role="alert" className="rounded-lg border border-rose-300/60 bg-rose-50 px-3 py-2 text-sm text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/30 dark:text-rose-300">{error} <button type="button" onClick={onRetry} className="ms-2 underline">تلاش دوباره</button></div>}
+    {formError && !formOpen && <p role="alert" className="text-sm text-rose-500">{formError}</p>}
     <div className="relative max-w-sm"><Search className="absolute start-3 top-3 h-4 w-4 text-slate-400"/><input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="جستجو در نام یا کد محصول..." className={field+' ps-9'}/></div>
     <div className="overflow-hidden rounded-xl border border-slate-200 bg-white dark:border-[#252c38] dark:bg-[#141820]">
       {loading ? <div role="status" className="p-10 text-center text-sm text-slate-500">در حال بارگذاری محصولات از SQLite...</div> : rows.length === 0 ? <EmptyState icon={<Package className="h-5 w-5"/>} title="محصولی ثبت نشده است" description="برای شروع، اولین محصول کارگاه را اضافه کنید." actionLabel="افزودن محصول" onAction={openNew}/> : <div className="overflow-x-auto"><table className="w-full min-w-[760px] text-sm">
