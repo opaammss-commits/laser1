@@ -534,6 +534,32 @@ class DxfPathMeasurementTests(unittest.TestCase):
             self.assertAlmostEqual(report.total_length_drawing_units, 10.0, places=7)
             self.assertEqual(report.measurements[0].layer, "CUT")
 
+    def test_block_base_point_and_reflection_transform_are_respected(self) -> None:
+        import ezdxf
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "base-point-reflection.dxf"
+            doc = ezdxf.new("R2013")
+            doc.header["$INSUNITS"] = 4
+
+            block = doc.blocks.new("BASEPOINT_PART", base_point=(2, 3, 0))
+            block.add_line((2, 3), (5, 7))
+            doc.modelspace().add_blockref(
+                "BASEPOINT_PART",
+                (10, 20),
+                dxfattribs={"xscale": -2.0, "yscale": 1.0},
+            )
+            doc.saveas(path)
+
+            report = measure_modelspace_paths(path)
+            self.assertEqual(report.expanded_entity_count, 1)
+            self.assertEqual(report.measured_path_count, 1)
+            self.assertAlmostEqual(
+                report.total_length_drawing_units,
+                math.sqrt(52.0),
+                places=7,
+            )
+
     def test_minsert_nested_transforms_keep_each_instance_length(self) -> None:
         import ezdxf
 
