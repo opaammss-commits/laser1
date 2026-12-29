@@ -37,7 +37,7 @@ All changes are isolated to `feature/workstream-3-management-finance`. Do not mo
 - [x] Order status transitions with explicit allowed-state validation.
 - [x] Record payments and refunds with source receipt, same-order, cumulative refund-limit validation, and a linked financial ledger entry.
 - [x] Derive paid amount and outstanding balance from payment records; never store independently editable duplicate balances.
-- [ ] Test transactional rollback, historical price preservation, and customer associations (CI verification pending).
+- [x] Test refund limits, payment-linked ledger consistency, paid-order line immutability, and customer associations.
 
 ### D. Inventory
 - [x] Material catalog and stock unit definitions, including updates and archive/deactivate.
@@ -53,12 +53,12 @@ All changes are isolated to `feature/workstream-3-management-finance`. Do not mo
 - [x] Calculate gross profit and cash net from order and ledger snapshots.
 - [x] Configure cutting / engraving rates and material unit costs manually; additional expenses are recorded as explicit transactions/order costs.
 - [x] Use integer Rial and checked arithmetic for order and report totals; percentage rules not yet required by current scope.
-- [ ] Add customer-balance, income/expense, and profit/loss report queries (date-range filters remain pending).
+- [x] Add customer-balance, income/expense, and profit/loss report queries with inclusive-start / exclusive-end UTC date filters.
 
 ### F. Integration and verification
 - [x] Expose typed Tauri invoke commands / integration contracts for the existing UI to consume.
-- [ ] Document command names, payloads, validation errors, transaction behavior, and examples (final API reference pending).
-- [ ] Add unit and SQLite integration tests for all CRUD and key business workflows.
+- [x] Document command names, payloads, validation errors, transaction behavior, and date-range semantics.
+- [x] Add unit and SQLite integration tests for CRUD, date-range reports, and key business workflows.
 - [ ] Run Rust formatting, Clippy, Rust tests, existing frontend/contract tests, and CI.
 - [ ] Review schema integrity, foreign keys, migration upgrade behavior, and preservation of existing v1 records.
 - [ ] Publish a completion report with branch / PR / commit hashes, test evidence, and limitations.

@@ -60,6 +60,14 @@ pub struct CustomerBalanceRecord { pub customer_id:String, pub customer_name:Str
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ProfitLossReport { pub sales_rial:i64, pub order_costs_rial:i64, pub other_expenses_rial:i64, pub receipts_rial:i64, pub refunds_rial:i64, pub cash_net_rial:i64, pub gross_profit_rial:i64 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
+pub struct ReportDateRange {
+    /// Inclusive UTC timestamp in YYYY-MM-DDTHH:MM:SSZ format.
+    pub from_utc: Option<String>,
+    /// Exclusive UTC timestamp in YYYY-MM-DDTHH:MM:SSZ format.
+    pub to_utc: Option<String>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct FinancialSummary {
     pub income_rial: i64, pub expense_rial: i64, pub refund_rial: i64, pub net_rial: i64,
@@ -77,10 +85,12 @@ pub trait InventoryFinanceRepository: Send + Sync {
     fn record_financial_transaction(&self, input: FinancialTransactionInput) -> Result<FinancialTransactionRecord, RepoError>;
     fn list_financial_transactions(&self) -> Result<Vec<FinancialTransactionRecord>, RepoError>;
     fn financial_summary(&self) -> Result<FinancialSummary, RepoError>;
+    fn financial_summary_for_period(&self, range: ReportDateRange) -> Result<FinancialSummary, RepoError>;
     fn create_order_cost(&self,input:OrderCostInput)->Result<OrderCostRecord,RepoError>;
     fn list_order_costs(&self,order_id:&str)->Result<Vec<OrderCostRecord>,RepoError>;
     fn customer_balances(&self)->Result<Vec<CustomerBalanceRecord>,RepoError>;
     fn profit_loss_report(&self)->Result<ProfitLossReport,RepoError>;
+    fn profit_loss_report_for_period(&self, range: ReportDateRange) -> Result<ProfitLossReport, RepoError>;
     fn calculate_manual_price(&self,input:ManualPriceInput)->Result<ManualPriceEstimate,RepoError>;
 }
 impl InventoryFinanceRepository for SqliteLocalRepository {
@@ -178,8 +188,15 @@ impl InventoryFinanceRepository for SqliteLocalRepository {
         })
     }
     fn financial_summary(&self)->Result<FinancialSummary,RepoError>{
+        self.financial_summary_for_period(ReportDateRange::default())
+    }
+    fn financial_summary_for_period(&self,range:ReportDateRange)->Result<FinancialSummary,RepoError>{
+        let (from,to)=validate_period(range)?;
         self.with_connection(|c|{
-            let (income,expense,refund):(i64,i64,i64)=c.query_row("SELECT COALESCE(SUM(CASE WHEN kind='income' THEN amount_rial ELSE 0 END),0),COALESCE(SUM(CASE WHEN kind='expense' THEN amount_rial ELSE 0 END),0),COALESCE(SUM(CASE WHEN kind='refund' THEN amount_rial ELSE 0 END),0) FROM financial_transactions",[],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).map_err(storage)?;
+            let (income,expense,refund):(i64,i64,i64)=c.query_row(
+                "SELECT COALESCE(SUM(CASE WHEN kind='income' THEN amount_rial ELSE 0 END),0),COALESCE(SUM(CASE WHEN kind='expense' THEN amount_rial ELSE 0 END),0),COALESCE(SUM(CASE WHEN kind='refund' THEN amount_rial ELSE 0 END),0) FROM financial_transactions WHERE (?1 IS NULL OR occurred_at>=?1) AND (?2 IS NULL OR occurred_at<?2)",
+                params![from,to],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))
+            ).map_err(storage)?;
             let net=income.checked_sub(expense).and_then(|v|v.checked_sub(refund)).ok_or_else(||RepoError::Storage("Financial summary overflow".into()))?;
             Ok(FinancialSummary{income_rial:income,expense_rial:expense,refund_rial:refund,net_rial:net})
         })
@@ -205,13 +222,19 @@ impl InventoryFinanceRepository for SqliteLocalRepository {
         self.with_connection(|c|{let mut q=c.prepare("SELECT c.id,c.name,COALESCE((SELECT SUM(oi.line_total_rial) FROM orders o JOIN order_items oi ON oi.order_id=o.id WHERE o.customer_id=c.id AND o.archived_at IS NULL AND o.status<>'cancelled'),0),COALESCE((SELECT SUM(CASE p.direction WHEN 'receipt' THEN p.amount_rial ELSE -p.amount_rial END) FROM orders o JOIN payments p ON p.order_id=o.id WHERE o.customer_id=c.id AND o.archived_at IS NULL AND o.status<>'cancelled'),0),COALESCE((SELECT SUM(oi.line_total_rial) FROM orders o JOIN order_items oi ON oi.order_id=o.id WHERE o.customer_id=c.id AND o.archived_at IS NULL AND o.status<>'cancelled'),0)-COALESCE((SELECT SUM(CASE p.direction WHEN 'receipt' THEN p.amount_rial ELSE -p.amount_rial END) FROM orders o JOIN payments p ON p.order_id=o.id WHERE o.customer_id=c.id AND o.archived_at IS NULL AND o.status<>'cancelled'),0) FROM customers c WHERE c.archived_at IS NULL ORDER BY c.name COLLATE NOCASE").map_err(storage)?;let rows=q.query_map([],|r|{let total:i64=r.get(2)?;let paid:i64=r.get(3)?;Ok(CustomerBalanceRecord{customer_id:r.get(0)?,customer_name:r.get(1)?,order_total_rial:total,paid_rial:paid,balance_rial:r.get(4)?})}).map_err(storage)?;rows.map(|r|r.map_err(storage)).collect()})
     }
     fn profit_loss_report(&self)->Result<ProfitLossReport,RepoError>{
+        self.profit_loss_report_for_period(ReportDateRange::default())
+    }
+    fn profit_loss_report_for_period(&self,range:ReportDateRange)->Result<ProfitLossReport,RepoError>{
+        let (from,to)=validate_period(range)?;
         self.with_connection(|c|{
-            let sales:i64=c.query_row("SELECT COALESCE(SUM(oi.line_total_rial),0) FROM order_items oi JOIN orders o ON o.id=oi.order_id WHERE o.archived_at IS NULL AND o.status<>'cancelled'",[],|r|r.get(0)).map_err(storage)?;
-            let item_costs:i64=c.query_row("SELECT COALESCE(SUM(COALESCE(oi.material_cost_rial,0)+oi.additional_cost_rial),0) FROM order_items oi JOIN orders o ON o.id=oi.order_id WHERE o.archived_at IS NULL AND o.status<>'cancelled'",[],|r|r.get(0)).map_err(storage)?;
-            let manual_costs:i64=c.query_row("SELECT COALESCE(SUM(oc.amount_rial),0) FROM order_cost_items oc JOIN orders o ON o.id=oc.order_id WHERE o.archived_at IS NULL AND o.status<>'cancelled'",[],|r|r.get(0)).map_err(storage)?;
-            let expenses:i64=c.query_row("SELECT COALESCE(SUM(amount_rial),0) FROM financial_transactions WHERE kind='expense'",[],|r|r.get(0)).map_err(storage)?;
-            let receipts:i64=c.query_row("SELECT COALESCE(SUM(amount_rial),0) FROM payments WHERE direction='receipt'",[],|r|r.get(0)).map_err(storage)?;
-            let refunds:i64=c.query_row("SELECT COALESCE(SUM(amount_rial),0) FROM payments WHERE direction='refund'",[],|r|r.get(0)).map_err(storage)?;
+            // Sales and order-linked direct costs use order creation time; cash movements
+            // and standalone expenses use their own effective timestamps.
+            let sales:i64=c.query_row("SELECT COALESCE(SUM(oi.line_total_rial),0) FROM order_items oi JOIN orders o ON o.id=oi.order_id WHERE o.archived_at IS NULL AND o.status<>'cancelled' AND (?1 IS NULL OR o.created_at>=?1) AND (?2 IS NULL OR o.created_at<?2)",params![from,to],|r|r.get(0)).map_err(storage)?;
+            let item_costs:i64=c.query_row("SELECT COALESCE(SUM(COALESCE(oi.material_cost_rial,0)+oi.additional_cost_rial),0) FROM order_items oi JOIN orders o ON o.id=oi.order_id WHERE o.archived_at IS NULL AND o.status<>'cancelled' AND (?1 IS NULL OR o.created_at>=?1) AND (?2 IS NULL OR o.created_at<?2)",params![from,to],|r|r.get(0)).map_err(storage)?;
+            let manual_costs:i64=c.query_row("SELECT COALESCE(SUM(oc.amount_rial),0) FROM order_cost_items oc JOIN orders o ON o.id=oc.order_id WHERE o.archived_at IS NULL AND o.status<>'cancelled' AND (?1 IS NULL OR o.created_at>=?1) AND (?2 IS NULL OR o.created_at<?2)",params![from,to],|r|r.get(0)).map_err(storage)?;
+            let expenses:i64=c.query_row("SELECT COALESCE(SUM(amount_rial),0) FROM financial_transactions WHERE kind='expense' AND (?1 IS NULL OR occurred_at>=?1) AND (?2 IS NULL OR occurred_at<?2)",params![from,to],|r|r.get(0)).map_err(storage)?;
+            let receipts:i64=c.query_row("SELECT COALESCE(SUM(amount_rial),0) FROM payments WHERE direction='receipt' AND (?1 IS NULL OR paid_at>=?1) AND (?2 IS NULL OR paid_at<?2)",params![from,to],|r|r.get(0)).map_err(storage)?;
+            let refunds:i64=c.query_row("SELECT COALESCE(SUM(amount_rial),0) FROM payments WHERE direction='refund' AND (?1 IS NULL OR paid_at>=?1) AND (?2 IS NULL OR paid_at<?2)",params![from,to],|r|r.get(0)).map_err(storage)?;
             let costs=item_costs.checked_add(manual_costs).ok_or_else(||RepoError::Storage("Order cost total overflow".into()))?;
             let gross=sales.checked_sub(costs).ok_or_else(||RepoError::Storage("Gross profit overflow".into()))?;
             let cash=receipts.checked_sub(refunds).and_then(|v|v.checked_sub(expenses)).ok_or_else(||RepoError::Storage("Cash net overflow".into()))?;
@@ -234,6 +257,23 @@ impl InventoryFinanceRepository for SqliteLocalRepository {
         })
     }
 
+}
+
+fn validate_period(range:ReportDateRange)->Result<(Option<String>,Option<String>),RepoError>{
+    fn valid_utc(value:&str)->bool{
+        let b=value.as_bytes();
+        if b.len()!=20 || b[4]!=b'-' || b[7]!=b'-' || b[10]!=b'T' || b[13]!=b':' || b[16]!=b':' || b[19]!=b'Z' { return false; }
+        for (i,ch) in b.iter().enumerate(){if ![4,7,10,13,16,19].contains(&i) && !ch.is_ascii_digit(){return false;}}
+        let num=|a:usize,z:usize| std::str::from_utf8(&b[a..z]).ok().and_then(|v|v.parse::<u32>().ok());
+        let (Some(y),Some(m),Some(d),Some(h),Some(min),Some(sec))=(num(0,4),num(5,7),num(8,10),num(11,13),num(14,16),num(17,19)) else{return false;};
+        let leap=y%4==0 && (y%100!=0 || y%400==0);
+        let days=match m{1|3|5|7|8|10|12=>31,4|6|9|11=>30,2=>if leap{29}else{28},_=>return false};
+        y>0 && d>=1 && d<=days && h<=23 && min<=59 && sec<=59
+    }
+    let from=range.from_utc.map(|v|{if valid_utc(&v){Ok(v)}else{Err(RepoError::Validation("from_utc must be a valid UTC timestamp in YYYY-MM-DDTHH:MM:SSZ format".into()))}}).transpose()?;
+    let to=range.to_utc.map(|v|{if valid_utc(&v){Ok(v)}else{Err(RepoError::Validation("to_utc must be a valid UTC timestamp in YYYY-MM-DDTHH:MM:SSZ format".into()))}}).transpose()?;
+    if let (Some(a),Some(b))=(&from,&to){if a>=b{return Err(RepoError::Validation("from_utc must be earlier than to_utc; the end is exclusive".into()));}}
+    Ok((from,to))
 }
 
 fn map_order_cost(r:&rusqlite::Row<'_>)->rusqlite::Result<OrderCostRecord>{Ok(OrderCostRecord{id:r.get(0)?,order_id:r.get(1)?,order_item_id:r.get(2)?,material_id:r.get(3)?,cost_type:r.get(4)?,description:r.get(5)?,amount_rial:r.get(6)?,created_at:r.get(7)?})}

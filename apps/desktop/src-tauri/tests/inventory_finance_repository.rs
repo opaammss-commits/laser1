@@ -1,4 +1,4 @@
-use lasercalc_desktop::repository::{AppRepository,InventoryFinanceRepository,ManagementRepository,CustomerInput,OrderInput,OrderItemInput,MaterialInput,InventoryMovementInput,PricingRateInput,FinancialTransactionInput,OrderCostInput,ManualPriceInput,SqliteLocalRepository,RepoError};
+use lasercalc_desktop::repository::{AppRepository,InventoryFinanceRepository,ManagementRepository,CustomerInput,OrderInput,OrderItemInput,MaterialInput,InventoryMovementInput,PricingRateInput,FinancialTransactionInput,OrderCostInput,ManualPriceInput,ReportDateRange,SqliteLocalRepository,RepoError};
 use std::{fs,path::PathBuf,sync::atomic::{AtomicU64,Ordering},time::{SystemTime,UNIX_EPOCH}};
 static N:AtomicU64=AtomicU64::new(0);
 struct Root(PathBuf);
@@ -50,5 +50,30 @@ fn material()->MaterialInput{MaterialInput{name:"MDF 3mm".into(),material_type:"
  let balances=repo.customer_balances().unwrap();assert_eq!(balances[0].balance_rial,100000);
  let report=repo.profit_loss_report().unwrap();assert_eq!(report.sales_rial,100000);assert_eq!(report.order_costs_rial,35000);assert_eq!(report.gross_profit_rial,65000);
  assert_eq!(repo.list_order_costs(&order.id).unwrap().len(),1);
+ repo.close().unwrap();
+}
+
+#[test]
+fn financial_reports_filter_inclusive_start_and_exclusive_end_utc_periods(){
+ let root=Root::new();let repo=SqliteLocalRepository::open_in_data_root(&root.0).unwrap();
+ for (kind,amount,date) in [
+  ("income",1_000_000,"2026-01-01T00:00:00Z"),
+  ("expense",200_000,"2026-01-31T23:59:59Z"),
+  ("expense",300_000,"2026-02-01T00:00:00Z"),
+  ("refund",50_000,"2025-12-31T23:59:59Z"),
+ ] {
+  repo.record_financial_transaction(FinancialTransactionInput{kind:kind.into(),amount_rial:amount,entry_currency:"IRT".into(),category:"period-test".into(),description:None,order_id:None,occurred_at:Some(date.into())}).unwrap();
+ }
+ let range=ReportDateRange{from_utc:Some("2026-01-01T00:00:00Z".into()),to_utc:Some("2026-02-01T00:00:00Z".into())};
+ let summary=repo.financial_summary_for_period(range.clone()).unwrap();
+ assert_eq!(summary.income_rial,1_000_000);
+ assert_eq!(summary.expense_rial,200_000);
+ assert_eq!(summary.refund_rial,0);
+ assert_eq!(summary.net_rial,800_000);
+ let report=repo.profit_loss_report_for_period(range).unwrap();
+ assert_eq!(report.other_expenses_rial,200_000);
+ assert_eq!(report.cash_net_rial,-200_000);
+ assert!(matches!(repo.financial_summary_for_period(ReportDateRange{from_utc:Some("2026-02-01T00:00:00Z".into()),to_utc:Some("2026-01-01T00:00:00Z".into())}),Err(RepoError::Validation(_))));
+ assert!(matches!(repo.financial_summary_for_period(ReportDateRange{from_utc:Some("2026-02-30T00:00:00Z".into()),to_utc:None}),Err(RepoError::Validation(_))));
  repo.close().unwrap();
 }

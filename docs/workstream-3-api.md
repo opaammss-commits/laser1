@@ -43,13 +43,14 @@ Cutting uses Rial per metre; engraving uses Rial per minute. The estimator uses 
 
 - `record_financial_transaction(input)`, `list_financial_transactions()`, `financial_summary()`
 - `create_order_cost(input)`, `list_order_costs(order_id)`
-- `customer_balances()`, `profit_loss_report()`
+- `customer_balances()`, `profit_loss_report()`, `profit_loss_report_for_period(range)`
+- `financial_summary_for_period(range)`
 
-Order payments/refunds automatically create linked ledger rows; do not separately record the same payment as another income/expense. The profit report separates order direct costs from the cash-flow net. Customer balances are derived from non-cancelled order totals and payment records.
+Date-range commands accept `ReportDateRange { from_utc, to_utc }` using strict UTC `YYYY-MM-DDTHH:MM:SSZ`; the start is inclusive and the end is exclusive. Sales and order-linked costs are grouped by order creation time; standalone expenses use `occurred_at`; receipts/refunds use payment time. Omitting either bound leaves that side open. The no-argument summary/report commands remain all-time views. Order payments/refunds automatically create linked ledger rows; do not separately record the same payment as another income/expense. The profit report separates order direct costs from the cash-flow net. Customer balances are derived from non-cancelled order totals and payment records.
 
 ## Current limitations
 
-- Date-range report filters are not yet exposed.
+- Report ranges use UTC timestamps with second precision; convert local business dates to UTC before calling the commands.
 - Automatic inventory consumption on order completion is not enabled; stock movements are explicit operator actions.
 - Direct-cost calculation is explicit: the manual estimate command calculates cutting/engraving/material/additional costs, while order cost rows are recorded separately. It does not automatically post a quote as an order or consume inventory.
 - There is no management UI in this workstream; these are backend contracts for the UI workstream to consume.

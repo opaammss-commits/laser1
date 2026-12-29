@@ -7,7 +7,7 @@ pub mod sqlite;
 use crate::config::BootstrapConfig;
 use thiserror::Error;
 pub use management::{CustomerInput,CustomerRecord,ManagementRepository,OrderInput,OrderItemInput,OrderItemRecord,OrderRecord,PaymentInput,PaymentRecord,ProductInput,ProductRecord};
-pub use inventory_finance::{CustomerBalanceRecord,FinancialSummary,ManualPriceEstimate,ManualPriceInput,FinancialTransactionInput,FinancialTransactionRecord,InventoryFinanceRepository,InventoryMovementInput,InventoryMovementRecord,MaterialInput,MaterialRecord,OrderCostInput,OrderCostRecord,PricingRateInput,PricingRateRecord,ProfitLossReport};
+pub use inventory_finance::{CustomerBalanceRecord,FinancialSummary,ManualPriceEstimate,ManualPriceInput,FinancialTransactionInput,FinancialTransactionRecord,InventoryFinanceRepository,InventoryMovementInput,InventoryMovementRecord,MaterialInput,MaterialRecord,OrderCostInput,OrderCostRecord,PricingRateInput,PricingRateRecord,ProfitLossReport,ReportDateRange};
 pub use sqlite::{SqliteLocalRepository,CURRENT_SCHEMA_VERSION};
 #[derive(Debug,Error)]
 pub enum RepoError {
