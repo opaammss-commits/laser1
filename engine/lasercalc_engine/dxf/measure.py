@@ -19,6 +19,7 @@ from lasercalc_engine.dxf.metadata import (
     DxfImportError,
     DxfLayerMetadata,
     DxfUnit,
+    MAX_LAYER_COUNT_LIMIT,
     _load_document,
     resolve_insunits,
 )
@@ -458,20 +459,31 @@ def measure_modelspace_paths(
     if unit_override_code is not None and not unit.is_resolved:
         raise ValueError("unit_override_code must identify a supported linear unit")
 
-    source_type_counts = Counter(
-        str(entity.dxftype()).upper() for entity in document.modelspace()
-    )
+    source_type_counts: Counter[str] = Counter()
+    for source_index, source_entity in enumerate(document.modelspace()):
+        if source_index >= max_entities:
+            raise DxfImportError(
+                f"DXF exceeds the configured Modelspace entity limit ({max_entities})"
+            )
+        source_type_counts[str(source_entity.dxftype()).upper()] += 1
     source_entity_count = sum(source_type_counts.values())
-    layers = tuple(
-        DxfLayerMetadata(
-            name=str(layer.dxf.name),
-            color=int(layer.dxf.color),
-            is_off=bool(layer.is_off()),
-            is_frozen=bool(layer.is_frozen()),
-            is_locked=bool(layer.is_locked()),
+
+    layer_records: list[DxfLayerMetadata] = []
+    for layer_index, layer in enumerate(document.layers):
+        if layer_index >= MAX_LAYER_COUNT_LIMIT:
+            raise DxfImportError(
+                f"DXF exceeds the layer count safety limit ({MAX_LAYER_COUNT_LIMIT})"
+            )
+        layer_records.append(
+            DxfLayerMetadata(
+                name=str(layer.dxf.name),
+                color=int(layer.dxf.color),
+                is_off=bool(layer.is_off()),
+                is_frozen=bool(layer.is_frozen()),
+                is_locked=bool(layer.is_locked()),
+            )
         )
-        for layer in document.layers
-    )
+    layers = tuple(layer_records)
     expanded_type_counts: Counter[str] = Counter()
     measurements: list[DxfPathMeasurement] = []
     layer_totals: dict[str, float] = defaultdict(float)
