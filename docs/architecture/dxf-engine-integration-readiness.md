@@ -1,44 +1,45 @@
 # DXF Engine Integration Readiness
 
-Reviewed against `feature/dxf-engine-planarity-guard` after the 75-test DXF engine suite passed.
+Reviewed against `feature/dxf-engine-planarity-guard` at commit `54d2c2b`.
 
-## Current integration path
+## Connected desktop path
 
-The DXF analysis path is already connected end to end at the command/RPC level:
+- The DXF view invokes Tauri commands for analysis and read-only geometry preview.
+- Rust forwards both requests to the Python sidecar through `dxf.analyze` and `dxf.preview` JSON-RPC methods.
+- The analysis result includes layer lengths, operation classification and optional vector-time estimates.
+- The preview result contains bounded, flattened WCS XY paths, bounds, unit metadata and warnings. It does not modify the source drawing.
+- Preview rendering is implemented in the desktop UI as an SVG. Unsupported/non-planar geometry is reported rather than silently treated as a valid 2D path.
+- The Rust commands use `spawn_blocking` so file parsing does not block the async command executor.
 
-1. `src/components/DxfAnalysisView.tsx` invokes the Tauri command `analyze_dxf`.
-2. `apps/desktop/src-tauri/src/commands/mod.rs` forwards the file path, optional unit override, layer mapping, and vector machine profile.
-3. `SidecarSupervisor::analyze_dxf` sends the `dxf.analyze` JSON-RPC method.
-4. `engine/lasercalc_engine/rpc/server.py` calls `measure_modelspace_paths`, optionally classifies layers and estimates vector time, then returns a compact JSON object.
-5. `tests/engine/test_rpc.py` launches the actual Python sidecar subprocess and verifies the analysis response, layer operation summary, vector estimate, invalid parameters, and clean shutdown.
+## Contract and versioning
 
-The Rust supervisor gives DXF analysis a 120-second RPC timeout. Python and Rust use the same 4-byte big-endian length-prefixed UTF-8 JSON frame format, with a 16 MiB frame cap.
+- The analysis response has the versioned `dxf-analysis-v1` payload.
+- `packages/contracts/schemas/dxf_analysis_response.schema.json` defines the analysis response schema.
+- The generated TypeScript contract exports `DxfAnalysisResponse`, which the DXF view imports.
+- The preview currently has its own `dxf-preview-v1` versioned response and a local UI type. A separate generated preview schema is not currently required for the implemented read-only display path.
 
-## Contract and versioning status
+## Safety and scope
 
-- The response currently includes `analysis_version: "dxf-analysis-v1"`.
-- The common RPC envelope and sidecar ping have JSON Schemas and generated TypeScript/Python/Rust definitions.
-- There is **no dedicated JSON Schema for the DXF analysis request/response yet**. The UI's `DxfAnalysisSummary` is currently declared locally in `DxfAnalysisView.tsx`, rather than imported from generated contracts.
-- Therefore the runtime response version exists, but the DXF payload's field-level contract is not yet enforced by the shared schema generator/tests.
+- Source DXF files are read-only; there is no nesting, rearranging or editing feature.
+- Preview paths, points, flattening tolerance and coordinate magnitudes are bounded.
+- 2D preview rejects non-planar paths and reports warnings for unsupported geometry.
+- Analysis and preview both retain explicit unit metadata; unitless drawings are not silently assumed to be millimeters.
+- The DXF engine test suite includes generated fixtures for entity types, units, block expansion/transforms, malformed or unsupported geometry, limits and RPC behavior.
 
-## Preview status
+## Automated verification
 
-- The DXF view currently displays file metadata, entity counts, layer lengths, operation classification and time estimates.
-- No actual DXF geometry preview renderer or preview RPC payload was found in the reviewed UI path. The inventory/measurement engine can inspect geometry, but that is not equivalent to a rendered preview.
-- A read-only preview remains a separate integration task. It must not rewrite, rearrange, or nest the source drawing.
+At commit `54d2c2b`:
 
-## Test-data status
+- DXF Engine Tests workflow run `52531308527`: success.
+- Phase 0 CI workflow run `52531308465`: success, including frontend/Python contracts, Windows WebView2 E2E and Rust core jobs.
+- The WebView2 E2E verifies that the rendered preview contains multiple SVG paths.
 
-The engine suite contains generated and synthetic DXF drawings covering entity types, units, block transforms, R12/R2018 compatibility, large flat drawings and nested block expansion. The performance checks added in this branch are synthetic deterministic fixtures. No claim is made that a representative DXF exported from the user's actual RDWorks/CorelDRAW workflow has been validated.
+These results verify synthetic/generated test drawings and the automated desktop integration path. They do not prove compatibility or measurement accuracy for a real drawing exported by the workshop's exact CorelDRAW/RDWorks workflow.
 
-## Readiness decision
+## Final readiness decision
 
-**The analysis engine is connected to the desktop command/RPC path, but this DXF Engine workstream is not fully integration-complete.**
+**Implementation and automated integration are complete; one real-workshop-file validation remains.**
 
-Remaining before calling the desktop integration complete:
-
-1. Add a dedicated versioned DXF analysis request/response schema and consume its generated TypeScript type in the UI.
-2. Implement and test a read-only geometry preview in the desktop UI.
-3. Validate with at least one real, representative DXF exported from the workshop's design workflow, including a large file if available.
+The final validation requires at least one representative DXF exported from the user's normal design workflow. It should include the kinds of curves, polylines, blocks and layers commonly used in the workshop. We will compare the preview, units and reported path length against the source drawing and a trusted reference measurement. If the file exposes a defect, fix it on this feature branch and rerun CI.
 
 No automatic nesting or DXF editing is part of this scope.
