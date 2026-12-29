@@ -173,7 +173,7 @@ class DxfPreviewTests(unittest.TestCase):
             preview = build_dxf_preview(path, tolerance=0.1)
             report = measure_modelspace_paths(path, spline_tolerance=0.01)
 
-        self.assertEqual(preview["unit"]["name"], "millimeters")
+        self.assertEqual(preview["unit"]["name"], "mm")
         self.assertGreaterEqual(preview["path_count"], 7)
         preview_types = {item["entity_type"] for item in preview["paths"]}
         self.assertTrue({"LINE", "LWPOLYLINE", "CIRCLE", "ARC", "ELLIPSE", "SPLINE"}.issubset(preview_types))
