@@ -7,6 +7,20 @@ import {defineConfig} from 'vite';
 export default defineConfig(() => {
   return {
     plugins: [
+      // The WebDriver guest bridge is injected only into the dedicated E2E
+      // dev server. It must never be shipped in normal production builds.
+      ...(process.env.LASERCALC_WDIO_E2E === 'true'
+        ? [{
+            name: 'wdio-test-bridge',
+            enforce: 'pre' as const,
+            transform(code: string, id: string) {
+              if (id.endsWith('/src/main.tsx')) {
+                return `import '@wdio/tauri-plugin';\\n${code}`;
+              }
+              return null;
+            },
+          }]
+        : []),
       react(),
       tailwindcss(),
       // Copies src/assets into dist/ so root-relative URLs like
