@@ -300,6 +300,11 @@ impl ManagementRepository for SqliteLocalRepository {
             let order_exists:i64=tx.query_row("SELECT COUNT(*) FROM orders WHERE id=?1 AND archived_at IS NULL",params![input.order_id],|r|r.get(0))
                 .map_err(|e|RepoError::Storage(format!("Check payment order failed: {e}")))?;
             if order_exists!=1{return Err(RepoError::NotFound("Active order not found".into()));}
+            let order_status:String=tx.query_row("SELECT status FROM orders WHERE id=?1",params![input.order_id],|r|r.get(0))
+                .map_err(|e|RepoError::Storage(format!("Read payment order status failed: {e}")))?;
+            if order_status=="cancelled" {
+                return Err(RepoError::Validation("Payments and refunds cannot be recorded against a cancelled order".into()));
+            }
             let kind=if input.direction=="receipt"{"income"}else{"refund"};
             if input.direction=="refund" {
                 let related=input.related_payment_id.as_ref().expect("validated refund link");
