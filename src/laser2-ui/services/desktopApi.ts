@@ -1,0 +1,277 @@
+/**
+ * Typed boundary between the imported laser2 presentation and the real Tauri backend.
+ *
+ * Keep this module free of mock data and UI state. Only commands that already exist
+ * in apps/desktop/src-tauri/src/commands/mod.rs are exposed here.
+ */
+export type ProfileCategory = 'machine' | 'material';
+
+export interface PersistentProfile {
+  id: string;
+  category: ProfileCategory;
+  name: string;
+  payload: Record<string, unknown>;
+  isDefault: boolean;
+}
+
+export interface DxfAnalyzeOptions {
+  filePath: string;
+  unitOverrideCode?: number;
+  layerMapping?: Record<string, string>;
+  vectorMachineProfile?: Record<string, unknown>;
+}
+
+export interface RasterEstimateInput {
+  job: Record<string, unknown>;
+  profile: Record<string, unknown>;
+}
+
+export interface WholeTomanRoundingResult {
+  raw_rial_i64: number;
+  rounded_toman_i64: number;
+  rounded_rial_i64: number;
+  rounding_adjustment_rial_i64: number;
+}
+
+function getInvoke() {
+  const invoke = window.__TAURI__?.core?.invoke;
+  if (!invoke) {
+    throw new Error('ارتباط با هسته دسکتاپ برقرار نیست. برنامه را در نسخه دسکتاپ اجرا کنید.');
+  }
+  return invoke.bind(window.__TAURI__!.core);
+}
+
+/** Keep generic result typing separate from the overloaded Tauri global declaration. */
+function invokeCommand<T>(
+  command: string,
+  args?: Record<string, unknown>,
+): Promise<T> {
+  return getInvoke()(command, args) as Promise<T>;
+}
+
+/** Select a real DXF file through the native desktop dialog. */
+export async function pickDxfFile(): Promise<string | null> {
+  return invokeCommand<string | null>('pick_dxf_file');
+}
+
+/** Analyze the selected DXF using the existing Python sidecar engine. */
+export async function analyzeDxf<TReport = Record<string, unknown>>(
+  options: DxfAnalyzeOptions,
+): Promise<TReport> {
+  if (!options.filePath.trim()) throw new Error('مسیر فایل DXF خالی است.');
+  return invokeCommand<TReport>('analyze_dxf', {
+    filePath: options.filePath,
+    ...(options.unitOverrideCode === undefined
+      ? {}
+      : { unitOverrideCode: options.unitOverrideCode }),
+    ...(options.layerMapping === undefined ? {} : { layerMapping: options.layerMapping }),
+    ...(options.vectorMachineProfile === undefined
+      ? {}
+      : { vectorMachineProfile: options.vectorMachineProfile }),
+  });
+}
+
+/** Estimate raster engraving time through the existing sidecar command. */
+export async function estimateRasterTime<TEstimate = Record<string, unknown>>(
+  input: RasterEstimateInput,
+): Promise<TEstimate> {
+  return invokeCommand<TEstimate>('estimate_raster_time', {
+    job: input.job,
+    profile: input.profile,
+  });
+}
+
+export async function listProfiles(category: ProfileCategory): Promise<PersistentProfile[]> {
+  return invokeCommand<PersistentProfile[]>('list_profiles', { category });
+}
+
+export async function saveProfile(profile: PersistentProfile): Promise<void> {
+  return invokeCommand<void>('save_profile', { profile });
+}
+
+export async function deleteProfile(category: ProfileCategory, id: string): Promise<void> {
+  return invokeCommand<void>('delete_profile', { category, id });
+}
+
+export async function convertRialToToman(
+  rialStr: string,
+): Promise<WholeTomanRoundingResult> {
+  return invokeCommand<WholeTomanRoundingResult>('convert_rial_to_toman', { rialStr });
+}
+
+export async function pingSidecar<T = Record<string, unknown>>(): Promise<T> {
+  return invokeCommand<T>('ping_sidecar');
+}
+
+
+export interface DesktopCustomer {
+  id: string;
+  full_name: string;
+  phone: string | null;
+  email: string | null;
+  notes: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface DesktopOrderItemMaterial {
+  material_id: string;
+  material_name: string;
+  stock_unit: string;
+  quantity_milli: number;
+  unit_cost_rial: number;
+}
+
+export interface DesktopOrderItem {
+  id: string;
+  description: string;
+  quantity_milli: number;
+  unit_price_rial: number;
+  line_total_rial: number;
+  material_cost_rial: number;
+  materials: DesktopOrderItemMaterial[];
+}
+
+export interface DesktopMaterial {
+  id: string;
+  name: string;
+  material_type: string;
+  thickness_microns: number | null;
+  stock_unit: string;
+  reorder_level_milli: number;
+  default_unit_cost_rial: number;
+  stock_quantity_milli: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface DesktopOrder {
+  id: string;
+  order_number: string;
+  customer_id: string | null;
+  customer_name: string | null;
+  status: 'draft' | 'confirmed' | 'in_progress' | 'completed' | 'cancelled';
+  subtotal_rial: number;
+  discount_rial: number;
+  tax_rial: number;
+  total_rial: number;
+  paid_rial: number;
+  balance_rial: number;
+  notes: string | null;
+  created_at: string;
+  updated_at: string;
+  completed_at: string | null;
+  items: DesktopOrderItem[];
+}
+
+export interface CreateDesktopOrderInput {
+  customerId: string | null;
+  description: string;
+  totalToman: number;
+  notes?: string;
+  materials?: Array<{ materialId: string; quantityMilli: number }>;
+}
+
+export interface RecordDesktopPaymentInput {
+  orderId: string;
+  amountToman: number;
+  note?: string;
+  paymentMethod?: 'cash' | 'card' | 'transfer' | 'other';
+}
+
+export async function listCustomers(): Promise<DesktopCustomer[]> {
+  return invokeCommand<DesktopCustomer[]>('list_customers', { search: null });
+}
+
+export async function listMaterials(search?: string): Promise<DesktopMaterial[]> {
+  return invokeCommand<DesktopMaterial[]>('list_materials', { search: search?.trim() || null });
+}
+
+export async function listOrders(search?: string): Promise<DesktopOrder[]> {
+  return invokeCommand<DesktopOrder[]>('list_orders', { search: search?.trim() || null });
+}
+
+export async function createOrder(input: CreateDesktopOrderInput): Promise<DesktopOrder> {
+  const description = input.description.trim();
+  if (!description) throw new Error('شرح سفارش الزامی است.');
+  if (!Number.isSafeInteger(input.totalToman) || input.totalToman < 0) {
+    throw new Error('مبلغ سفارش باید عدد صحیح و معتبر باشد.');
+  }
+  const unitPriceRial = input.totalToman * 10;
+  if (!Number.isSafeInteger(unitPriceRial)) throw new Error('مبلغ سفارش از محدوده مجاز بیشتر است.');
+  return invokeCommand<DesktopOrder>('create_order', {
+    order: {
+      customer_id: input.customerId || null,
+      items: [{
+        description,
+        quantity_milli: 1000,
+        unit_price_rial: unitPriceRial,
+        materials: (input.materials ?? []).map((material) => ({
+          material_id: material.materialId,
+          quantity_milli: material.quantityMilli,
+        })),
+      }],
+      discount_rial: 0,
+      tax_rial: 0,
+      notes: input.notes?.trim() || null,
+    },
+  });
+}
+
+export async function updateOrder(input: CreateDesktopOrderInput & { id: string }): Promise<DesktopOrder> {
+  const description = input.description.trim();
+  if (!input.id.trim() || !description) throw new Error('شناسه و شرح سفارش الزامی است.');
+  if (!Number.isSafeInteger(input.totalToman) || input.totalToman < 0) {
+    throw new Error('مبلغ سفارش باید عدد صحیح و معتبر باشد.');
+  }
+  const unitPriceRial = input.totalToman * 10;
+  if (!Number.isSafeInteger(unitPriceRial)) throw new Error('مبلغ سفارش از محدوده مجاز بیشتر است.');
+  return invokeCommand<DesktopOrder>('update_order', {
+    order: {
+      id: input.id,
+      customer_id: input.customerId || null,
+      items: [{
+        description,
+        quantity_milli: 1000,
+        unit_price_rial: unitPriceRial,
+        materials: (input.materials ?? []).map((material) => ({
+          material_id: material.materialId,
+          quantity_milli: material.quantityMilli,
+        })),
+      }],
+      discount_rial: 0,
+      tax_rial: 0,
+      notes: input.notes?.trim() || null,
+    },
+  });
+}
+
+export async function updateOrderStatus(
+  id: string,
+  status: DesktopOrder['status'],
+): Promise<DesktopOrder> {
+  return invokeCommand<DesktopOrder>('update_order_status', { id, status });
+}
+
+export async function recordOrderPayment(input: RecordDesktopPaymentInput): Promise<DesktopOrder> {
+  if (!Number.isSafeInteger(input.amountToman) || input.amountToman <= 0) {
+    throw new Error('مبلغ پرداخت باید عدد صحیح و بیشتر از صفر باشد.');
+  }
+  const amountRial = input.amountToman * 10;
+  if (!Number.isSafeInteger(amountRial)) throw new Error('مبلغ پرداخت از محدوده مجاز بیشتر است.');
+  return invokeCommand<DesktopOrder>('record_order_payment', {
+    payment: {
+      order_id: input.orderId,
+      amount_rial: amountRial,
+      payment_method: input.paymentMethod ?? 'cash',
+      reference: null,
+      note: input.note?.trim() || null,
+      paid_at: null,
+    },
+  });
+}
+
+export function toTomanFromRial(amountRial: number): number {
+  if (!Number.isSafeInteger(amountRial)) throw new Error('مبلغ ریالی نامعتبر است.');
+  return Math.round(amountRial / 10);
+}
