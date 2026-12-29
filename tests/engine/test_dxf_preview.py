@@ -131,5 +131,79 @@ class DxfPreviewTests(unittest.TestCase):
         self.assertEqual(result["unit"]["millimeters_per_unit"], None)
 
 
+    def test_complex_workshop_drawing_measurement_and_preview(self) -> None:
+        """Exercise mixed laser geometry, layers, units, and transformed blocks."""
+        import ezdxf
+        from lasercalc_engine.dxf.measure import measure_modelspace_paths
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "complex-workshop.dxf"
+            doc = ezdxf.new("R2013")
+            doc.header["$INSUNITS"] = 4  # millimeters
+            msp = doc.modelspace()
+
+            msp.add_line((0, 0), (3, 4), dxfattribs={"layer": "CUT"})
+            msp.add_lwpolyline(
+                [(0, 10), (10, 10), (10, 20), (0, 20)],
+                close=True,
+                dxfattribs={"layer": "PROFILE"},
+            )
+            msp.add_circle((30, 10), 2, dxfattribs={"layer": "CIRCLE"})
+            msp.add_arc((45, 10), 3, 0, 90, dxfattribs={"layer": "CURVE"})
+            msp.add_ellipse(
+                center=(60, 10),
+                major_axis=(5, 0, 0),
+                ratio=0.5,
+                dxfattribs={"layer": "CURVE"},
+            )
+            msp.add_spline(
+                fit_points=[(75, 0), (80, 8), (85, 0)],
+                dxfattribs={"layer": "SPLINE"},
+            )
+            block = doc.blocks.new("LASER_PART")
+            block.add_line((0, 0), (4, 0), dxfattribs={"layer": "0"})
+            msp.add_blockref(
+                "LASER_PART",
+                (95, 10),
+                dxfattribs={"layer": "BLOCK", "xscale": 2, "yscale": 2},
+            )
+            msp.add_text("ANNOTATION ONLY", dxfattribs={"layer": "NOT_CUT"})
+            doc.saveas(path)
+
+            preview = build_dxf_preview(path, tolerance=0.1)
+            report = measure_modelspace_paths(path, spline_tolerance=0.01)
+
+        self.assertEqual(preview["unit"]["name"], "millimeters")
+        self.assertGreaterEqual(preview["path_count"], 7)
+        preview_types = {item["entity_type"] for item in preview["paths"]}
+        self.assertTrue({"LINE", "LWPOLYLINE", "CIRCLE", "ARC", "ELLIPSE", "SPLINE"}.issubset(preview_types))
+        self.assertTrue(any(item["layer"] == "BLOCK" for item in preview["paths"]))
+        self.assertTrue(all(
+            math.isfinite(value)
+            for item in preview["paths"]
+            for point in item["points"]
+            for value in point
+        ))
+
+        measured = {
+            item.entity_type: item
+            for item in report.measurements
+            if item.length_mm is not None
+        }
+        self.assertTrue({"LINE", "LWPOLYLINE", "CIRCLE", "ARC", "ELLIPSE", "SPLINE"}.issubset(measured))
+        self.assertAlmostEqual(measured["LINE"].length_mm, 5.0, places=6)
+        self.assertAlmostEqual(measured["CIRCLE"].length_mm, 4 * math.pi, places=6)
+        self.assertAlmostEqual(measured["ARC"].length_mm, 1.5 * math.pi, places=6)
+        block_measurements = [
+            item for item in report.measurements
+            if item.layer == "BLOCK" and item.length_mm is not None
+        ]
+        self.assertEqual(len(block_measurements), 1)
+        self.assertAlmostEqual(block_measurements[0].length_mm, 8.0, places=6)
+        self.assertGreater(report.total_length_mm, 0.0)
+        self.assertTrue(math.isfinite(report.total_length_mm))
+        self.assertTrue(any("TEXT" in warning for warning in report.warnings))
+
+
 if __name__ == "__main__":
     unittest.main()
