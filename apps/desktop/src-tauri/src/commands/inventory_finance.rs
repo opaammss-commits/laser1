@@ -18,3 +18,5 @@ use tauri::State;
 #[tauri::command] pub async fn profit_loss_report(repo:State<'_,Arc<dyn InventoryFinanceRepository>>)->Result<crate::repository::ProfitLossReport,String>{let r=Arc::clone(repo.inner());tauri::async_runtime::spawn_blocking(move||r.profit_loss_report()).await.map_err(|e|e.to_string())?.map_err(|e|e.to_string())}
 
 #[tauri::command] pub async fn update_material(repo:State<'_,Arc<dyn InventoryFinanceRepository>>,id:String,input:MaterialInput)->Result<crate::repository::MaterialRecord,String>{let r=Arc::clone(repo.inner());tauri::async_runtime::spawn_blocking(move||r.update_material(&id,input)).await.map_err(|e|e.to_string())?.map_err(|e|e.to_string())}
+
+#[tauri::command] pub async fn calculate_manual_price(repo:State<'_,Arc<dyn InventoryFinanceRepository>>,input:crate::repository::ManualPriceInput)->Result<crate::repository::ManualPriceEstimate,String>{let r=Arc::clone(repo.inner());tauri::async_runtime::spawn_blocking(move||r.calculate_manual_price(input)).await.map_err(|e|e.to_string())?.map_err(|e|e.to_string())}
