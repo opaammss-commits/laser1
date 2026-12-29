@@ -5,6 +5,7 @@ import { DxfCalculatorView } from './components/dxf/DxfCalculatorView';
 import { FinanceView } from './components/finance/FinanceView';
 import { InventoryView } from './components/inventory/InventoryView';
 import { ProfilesView } from '../components/ProfilesView';
+import { BenchmarkCanvasView } from '../components/BenchmarkCanvasView';
 import { Header } from './components/layout/Header';
 import { Sidebar } from './components/layout/Sidebar';
 import { MachinesView } from './components/machines/MachinesView';
@@ -518,6 +519,7 @@ export default function App() {
           )}
 
           {activeSection === 'profiles' && <ProfilesView />}
+          {activeSection === 'benchmark' && <BenchmarkCanvasView theme={theme} />}
 
           {activeSection === 'inventory' && (
             <InventoryView
