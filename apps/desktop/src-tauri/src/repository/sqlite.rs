@@ -140,15 +140,6 @@ const MIGRATIONS: &[Migration] = &[Migration {
         CREATE INDEX payments_order_date_idx ON payments(order_id, paid_at DESC);
         CREATE INDEX payments_direction_date_idx ON payments(direction, paid_at DESC);
 
-        CREATE TABLE expenses (
-            id                  TEXT PRIMARY KEY NOT NULL,
-            category            TEXT NOT NULL CHECK (length(trim(category)) > 0),
-            description         TEXT,
-            amount_rial         INTEGER NOT NULL CHECK (amount_rial > 0),
-            expense_date        TEXT NOT NULL,
-            created_at          TEXT NOT NULL
-        );
-        CREATE INDEX expenses_date_category_idx ON expenses(expense_date DESC, category);
     "
 }];
 
