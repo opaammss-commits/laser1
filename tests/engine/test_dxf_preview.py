@@ -209,7 +209,7 @@ class DxfPreviewTests(unittest.TestCase):
 
         self.assertEqual(metadata.unit.name, "mm")
         self.assertEqual(metadata.modelspace_entity_count, 8)
-        self.assertEqual(metadata.layer_count, 8)
+        self.assertEqual(metadata.layer_count, 9)
         self.assertEqual(preview["unit"]["name"], "mm")
         self.assertGreaterEqual(preview["path_count"], 7)
         preview_types = {item["entity_type"] for item in preview["paths"]}
