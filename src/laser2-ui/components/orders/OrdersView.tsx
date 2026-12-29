@@ -534,7 +534,14 @@ export function OrdersView({
                             <option key={material.id} value={material.id}>{material.name} · {material.stock_unit}</option>
                           ))}
                         </select>
-                        {selected && <p className="mt-1 text-[10px] text-slate-500 dark:text-[#8994a8]">موجودی: {(availableMilli / 1000).toLocaleString('fa-IR')} {selected.stock_unit} · هزینه تقریبی: {formatToman(estimatedCostToman)}</p>}
+                        {selected && (
+                          <div className="mt-1 space-y-0.5 text-[10px]">
+                            <p className="text-slate-500 dark:text-[#8994a8]">موجودی: {(availableMilli / 1000).toLocaleString('fa-IR')} {selected.stock_unit} · هزینه تقریبی: {formatToman(estimatedCostToman)}</p>
+                            {line.quantityMilli > availableMilli && (
+                              <p className="text-amber-700 dark:text-amber-300">موجودی فعلی کافی نیست؛ تکمیل سفارش تا تأمین موجودی ممکن نخواهد بود.</p>
+                            )}
+                          </div>
+                        )}
                       </div>
                       <div>
                         <label className="mb-1 block text-[11px] text-slate-500 dark:text-[#8994a8]">مقدار ({selected?.stock_unit ?? 'واحد'})</label>
