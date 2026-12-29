@@ -10,6 +10,7 @@ import io
 import os
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -60,8 +61,134 @@ class SidecarSubprocessTests(unittest.TestCase):
             self.assertEqual(ping["id"], 1)
             self.assertFalse(ping["result"]["financial_math_enabled"])
             self.assertEqual(ping["result"]["protocol_version"], "1.0")
+            self.assertIn("dxf.analyze", ping["result"]["capabilities"])
+            self.assertIn("raster.estimate", ping["result"]["capabilities"])
 
-            # 2. Demo job completes with progress notifications
+            # 2. DXF analysis returns a compact summary without per-entity payloads.
+            import ezdxf
+
+            with tempfile.TemporaryDirectory() as tmp:
+                dxf_path = Path(tmp) / "rpc-sample.dxf"
+                drawing = ezdxf.new("R2013")
+                drawing.header["$INSUNITS"] = 4
+                drawing.modelspace().add_line((0, 0), (3, 4))
+                drawing.saveas(dxf_path)
+
+                write_frame(
+                    proc.stdin,
+                    {
+                        "jsonrpc": "2.0",
+                        "id": 7,
+                        "method": "dxf.analyze",
+                        "params": {"file_path": str(dxf_path)},
+                    },
+                )
+                dxf_response = read_frame(proc.stdout)
+                assert dxf_response is not None
+                self.assertEqual(dxf_response["id"], 7)
+                self.assertEqual(dxf_response["result"]["analysis_version"], "dxf-analysis-v1")
+                self.assertEqual(dxf_response["result"]["dxf_version"], "AC1027")
+                self.assertEqual(dxf_response["result"]["measured_path_count"], 1)
+                self.assertAlmostEqual(dxf_response["result"]["total_length_mm"], 5.0)
+                self.assertNotIn("measurements", dxf_response["result"])
+
+                write_frame(
+                    proc.stdin,
+                    {
+                        "jsonrpc": "2.0",
+                        "id": 9,
+                        "method": "dxf.analyze",
+                        "params": {
+                            "file_path": str(dxf_path),
+                            "layer_mapping": {"0": "cut"},
+                        },
+                    },
+                )
+                mapped_response = read_frame(proc.stdout)
+                assert mapped_response is not None
+                self.assertEqual(mapped_response["id"], 9)
+                operation_summary = mapped_response["result"]["operation_summary"]
+                self.assertEqual(operation_summary["assigned_layers"], ["0"])
+                self.assertEqual(operation_summary["unassigned_layers"], [])
+                self.assertEqual(operation_summary["by_operation"][0]["operation"], "cut")
+                self.assertAlmostEqual(
+                    operation_summary["by_operation"][0]["total_length_mm"],
+                    5.0,
+                )
+
+                write_frame(
+                    proc.stdin,
+                    {
+                        "jsonrpc": "2.0",
+                        "id": 10,
+                        "method": "dxf.analyze",
+                        "params": {
+                            "file_path": str(dxf_path),
+                            "layer_mapping": {"0": "cut"},
+                            "vector_machine_profile": {
+                                "operation_speeds_mm_per_min": {"cut": 6000},
+                                "acceleration_mm_per_s2": 1000,
+                                "pierce_delay_seconds": {"cut": 0.5},
+                                "pass_counts": {"cut": 2},
+                                "path_start_overhead_seconds": 0.1,
+                                "calibration_factor": 1.0,
+                                "operation_calibration_factors": {"cut": 2.0},
+                            },
+                        },
+                    },
+                )
+                timed_response = read_frame(proc.stdout)
+                assert timed_response is not None
+                self.assertEqual(timed_response["id"], 10)
+                self.assertAlmostEqual(
+                    timed_response["result"]["vector_time_estimate"]["total_estimated_seconds"],
+                    1.765685424949238,
+                )
+
+                write_frame(
+                    proc.stdin,
+                    {
+                        "jsonrpc": "2.0",
+                        "id": 11,
+                        "method": "raster.estimate",
+                        "params": {
+                            "job": {
+                                "width_pixels": 1000,
+                                "height_pixels": 10,
+                                "dpi_x": 254,
+                                "dpi_y": 254,
+                            },
+                            "profile": {
+                                "scan_speed_mm_per_min": 6000,
+                                "rapid_speed_mm_per_min": 12000,
+                                "acceleration_mm_per_s2": 1000,
+                                "overscan_mm": 10,
+                                "bidirectional": True,
+                                "pass_count": 1,
+                                "line_start_overhead_seconds": 0.05,
+                                "calibration_factor": 1.0,
+                            },
+                        },
+                    },
+                )
+                raster_response = read_frame(proc.stdout)
+                assert raster_response is not None
+                self.assertEqual(raster_response["id"], 11)
+                self.assertAlmostEqual(
+                    raster_response["result"]["total_estimated_seconds"],
+                    13.68,
+                )
+
+            write_frame(
+                proc.stdin,
+                {"jsonrpc": "2.0", "id": 8, "method": "dxf.analyze", "params": {}},
+            )
+            invalid_dxf = read_frame(proc.stdout)
+            assert invalid_dxf is not None
+            self.assertEqual(invalid_dxf["id"], 8)
+            self.assertEqual(invalid_dxf["error"]["code"], -32602)
+
+            # 3. Demo job completes with progress notifications
             write_frame(
                 proc.stdin,
                 {"jsonrpc": "2.0", "id": 2, "method": "job.demo", "params": {"steps": 3, "step_delay_ms": 5}},

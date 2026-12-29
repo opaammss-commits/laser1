@@ -9,7 +9,7 @@
       "engine_version": "0.1.0",
       "protocol_version": "1.0",
       "python_version": "3.11.2",
-      "capabilities": ["rpc.ping", "job.demo", "job.cancel"],
+      "capabilities": ["engine.ping", "job.demo", "job.cancel", "dxf.analyze", "raster.estimate"],
       "financial_math_enabled": false
     }
   ],

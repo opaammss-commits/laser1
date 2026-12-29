@@ -11,6 +11,17 @@ use thiserror::Error;
 
 pub use sqlite::{SqliteLocalRepository, CURRENT_SCHEMA_VERSION};
 
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PersistentProfile {
+    pub id: String,
+    pub category: String,
+    pub name: String,
+    pub payload: serde_json::Value,
+    pub is_default: bool,
+}
+
+
 #[derive(Debug, Error)]
 pub enum RepoError {
     #[error("Storage error: {0}")]
@@ -32,6 +43,9 @@ pub enum RepoError {
 pub trait AppRepository: Send + Sync {
     fn load_bootstrap_config(&self) -> Result<BootstrapConfig, RepoError>;
     fn save_bootstrap_config(&self, config: &BootstrapConfig) -> Result<(), RepoError>;
+    fn list_profiles(&self, category: &str) -> Result<Vec<PersistentProfile>, RepoError>;
+    fn save_profile(&self, profile: &PersistentProfile) -> Result<(), RepoError>;
+    fn delete_profile(&self, category: &str, id: &str) -> Result<(), RepoError>;
     fn close(&self) -> Result<(), RepoError> {
         Ok(())
     }

@@ -3,7 +3,7 @@ import { formatDisplayDate, formatUiNumber, type CalendarMode, type CurrencyMode
 interface OverviewViewProps {
   calendarMode: CalendarMode;
   currencyMode: CurrencyMode;
-  onNavigate: (tab: 'overview' | 'benchmark' | 'money' | 'settings') => void;
+  onNavigate: (tab: 'overview' | 'dxf' | 'benchmark' | 'money' | 'settings') => void;
 }
 
 interface GateRow {
@@ -105,6 +105,13 @@ export function OverviewView({ calendarMode, currencyMode, onNavigate }: Overvie
             className="whitespace-nowrap rounded-lg bg-orange-600 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-orange-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-500"
           >
             اجرای آزمون ۲۰٬۰۰۰ المان
+          </button>
+          <button
+            type="button"
+            onClick={() => onNavigate('dxf')}
+            className="whitespace-nowrap rounded-lg border border-orange-300 bg-orange-50 px-4 py-2 text-sm font-medium text-orange-800 transition-colors hover:bg-orange-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-orange-500 dark:border-orange-900 dark:bg-orange-950/30 dark:text-orange-300 dark:hover:bg-orange-950/50"
+          >
+            تحلیل فایل DXF
           </button>
           <button
             type="button"

@@ -33,6 +33,62 @@ fn repo_engine_dir() -> PathBuf {
         .expect("engine/ directory must exist relative to src-tauri")
 }
 
+fn write_simple_dxf_fixture(label: &str) -> (PathBuf, PathBuf) {
+    let unique = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("system clock must be after UNIX epoch")
+        .as_nanos();
+    let temp_dir = std::env::temp_dir().join(format!(
+        "lasercalc-dxf-{label}-{}-{unique}",
+        std::process::id()
+    ));
+    std::fs::create_dir_all(&temp_dir).expect("create DXF test directory");
+    let dxf_path = temp_dir.join("simple-line.dxf");
+    let dxf_fixture = r#"0
+SECTION
+2
+HEADER
+9
+$ACADVER
+1
+AC1027
+9
+$INSUNITS
+70
+4
+0
+ENDSEC
+0
+SECTION
+2
+ENTITIES
+0
+LINE
+5
+10
+100
+0
+10
+0
+20
+0
+30
+0
+11
+3
+21
+4
+31
+0
+0
+ENDSEC
+0
+EOF
+"#;
+    std::fs::write(&dxf_path, dxf_fixture).expect("write DXF test fixture");
+    (temp_dir, dxf_path)
+}
+
 fn find_python() -> PathBuf {
     let spec = SidecarLaunchSpec::dev_python(&repo_engine_dir());
     spec.program
@@ -91,6 +147,77 @@ fn real_python_sidecar_ping_stderr_separation_and_clean_shutdown() {
     assert_eq!(ping1.engine_version, "0.1.0");
     assert!(!ping1.financial_math_enabled);
     assert!(ping1.capabilities.iter().any(|c| c == "engine.ping"));
+    assert!(ping1.capabilities.iter().any(|c| c == "dxf.analyze"));
+
+    assert!(ping1.capabilities.iter().any(|c| c == "dxf.analyze"));
+
+    let (temp_dir, dxf_path) = write_simple_dxf_fixture("dev");
+    let analysis = sup
+        .analyze_dxf(dxf_path.to_string_lossy().into_owned(), None, None, None)
+        .expect("dxf.analyze should return a valid compact analysis summary");
+    assert_eq!(analysis["analysis_version"], "dxf-analysis-v1");
+    assert_eq!(analysis["dxf_version"], "AC1027");
+    assert_eq!(analysis["measured_path_count"], 1);
+    assert_eq!(analysis["total_length_mm"].as_f64(), Some(5.0));
+    assert!(analysis.get("measurements").is_none());
+
+    let mapped_analysis = sup
+        .analyze_dxf(
+            dxf_path.to_string_lossy().into_owned(),
+            None,
+            Some(std::collections::HashMap::from([(
+                "0".to_string(),
+                "cut".to_string(),
+            )])),
+            Some(serde_json::json!({
+                "operation_speeds_mm_per_min": { "cut": 6000 },
+                "acceleration_mm_per_s2": 1000,
+                "pierce_delay_seconds": { "cut": 0.5 },
+                "pass_counts": { "cut": 2 },
+                "path_start_overhead_seconds": 0.1,
+                "calibration_factor": 1.0
+            })),
+        )
+        .expect("dxf.analyze should apply explicit layer mapping");
+    assert_eq!(
+        mapped_analysis["operation_summary"]["by_operation"][0]["operation"],
+        "cut"
+    );
+    assert_eq!(
+        mapped_analysis["operation_summary"]["by_operation"][0]["total_length_mm"].as_f64(),
+        Some(5.0)
+    );
+    assert!(
+        mapped_analysis["vector_time_estimate"]["total_estimated_seconds"]
+            .as_f64()
+            .expect("vector estimate should be numeric")
+            > 1.48
+    );
+    let raster_estimate = sup
+        .estimate_raster_time(
+            serde_json::json!({
+                "width_pixels": 1000,
+                "height_pixels": 10,
+                "dpi_x": 254,
+                "dpi_y": 254
+            }),
+            serde_json::json!({
+                "scan_speed_mm_per_min": 6000,
+                "rapid_speed_mm_per_min": 12000,
+                "acceleration_mm_per_s2": 1000,
+                "overscan_mm": 10,
+                "bidirectional": true,
+                "pass_count": 1,
+                "line_start_overhead_seconds": 0.05,
+                "calibration_factor": 1.0
+            }),
+        )
+        .expect("raster.estimate should return a valid time summary");
+    assert_eq!(
+        raster_estimate["total_estimated_seconds"].as_f64(),
+        Some(13.68)
+    );
+    std::fs::remove_dir_all(&temp_dir).expect("remove DXF test directory");
 
     let status1 = sup.status();
     assert!(status1.running);
@@ -134,6 +261,16 @@ fn packaged_windows_sidecar_ping_and_shutdown() {
     assert_eq!(ping.protocol_version, EXPECTED_PROTOCOL_VERSION);
     assert!(!ping.financial_math_enabled);
     assert!(ping.capabilities.iter().any(|c| c == "engine.ping"));
+    assert!(ping.capabilities.iter().any(|c| c == "dxf.analyze"));
+
+    let (temp_dir, dxf_path) = write_simple_dxf_fixture("packaged");
+    let analysis = sup
+        .analyze_dxf(dxf_path.to_string_lossy().into_owned(), None, None, None)
+        .expect("packaged sidecar must analyze a DXF file");
+    assert_eq!(analysis["analysis_version"], "dxf-analysis-v1");
+    assert_eq!(analysis["measured_path_count"], 1);
+    assert_eq!(analysis["total_length_mm"].as_f64(), Some(5.0));
+    std::fs::remove_dir_all(&temp_dir).expect("remove packaged DXF test directory");
 
     let pid = sup.status().pid.expect("packaged sidecar PID missing");
     sup.shutdown();

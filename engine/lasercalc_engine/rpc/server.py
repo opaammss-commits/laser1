@@ -3,12 +3,25 @@ from __future__ import annotations
 
 import logging
 import platform
+from dataclasses import asdict
 import threading
 import time
 import uuid
 from typing import Any, BinaryIO
 
 from lasercalc_engine import PROTOCOL_VERSION, __version__
+from lasercalc_engine.dxf.measure import measure_modelspace_paths
+from lasercalc_engine.dxf.operations import classify_layer_operations
+from lasercalc_engine.dxf.time_estimation import (
+    VectorMachineProfile,
+    estimate_vector_job_time,
+)
+from lasercalc_engine.dxf.raster_estimation import (
+    RasterJobInput,
+    RasterMachineProfile,
+    estimate_raster_job_time,
+)
+from lasercalc_engine.dxf.metadata import DxfImportError
 from lasercalc_engine.rpc.framing import FrameError, read_frame, write_frame
 from lasercalc_engine.rpc.jobs import JobRegistry
 
@@ -25,6 +38,8 @@ CAPABILITIES = [
     "engine.ping",
     "job.demo",
     "job.cancel",
+    "dxf.analyze",
+    "raster.estimate",
 ]
 
 
@@ -83,6 +98,10 @@ class RpcServer:
                 self._send_result(req_id, result)
             elif method == "job.demo":
                 self._start_demo_job(req_id, params)
+            elif method == "dxf.analyze":
+                self._analyze_dxf(req_id, params)
+            elif method == "raster.estimate":
+                self._estimate_raster(req_id, params)
             elif method == "job.cancel":
                 job_id = params.get("job_id")
                 if not isinstance(job_id, str) or not job_id:
@@ -98,6 +117,267 @@ class RpcServer:
         except Exception as exc:  # pragma: no cover - defensive boundary
             logger.exception("Unhandled RPC error for method %s", method)
             self._send_error(req_id, ERR_INTERNAL, str(exc))
+
+    def _estimate_raster(self, req_id: Any, params: dict[str, Any]) -> None:
+        job_data = params.get("job")
+        profile_data = params.get("profile")
+        if not isinstance(job_data, dict) or not isinstance(profile_data, dict):
+            self._send_error(
+                req_id,
+                ERR_INVALID_PARAMS,
+                "job and profile objects are required",
+            )
+            return
+
+        job_fields = {"width_pixels", "height_pixels", "dpi_x", "dpi_y"}
+        profile_fields = {
+            "scan_speed_mm_per_min",
+            "rapid_speed_mm_per_min",
+            "acceleration_mm_per_s2",
+            "overscan_mm",
+            "bidirectional",
+            "pass_count",
+            "line_start_overhead_seconds",
+            "calibration_factor",
+        }
+        required_profile_fields = {
+            "scan_speed_mm_per_min",
+            "rapid_speed_mm_per_min",
+            "acceleration_mm_per_s2",
+        }
+        if (
+            set(job_data) - job_fields
+            or set(profile_data) - profile_fields
+            or not required_profile_fields.issubset(profile_data)
+        ):
+            self._send_error(
+                req_id,
+                ERR_INVALID_PARAMS,
+                "job or profile contains unsupported fields",
+            )
+            return
+
+        numeric_job_fields = {"dpi_x", "dpi_y"}
+        numeric_profile_fields = {
+            "scan_speed_mm_per_min",
+            "rapid_speed_mm_per_min",
+            "acceleration_mm_per_s2",
+            "overscan_mm",
+            "line_start_overhead_seconds",
+            "calibration_factor",
+        }
+        if (
+            any(
+                isinstance(job_data.get(key), bool)
+                or not isinstance(job_data.get(key), (int, float))
+                for key in numeric_job_fields
+            )
+            or any(
+                key in profile_data
+                and (
+                    isinstance(profile_data[key], bool)
+                    or not isinstance(profile_data[key], (int, float))
+                )
+                for key in numeric_profile_fields
+            )
+            or not isinstance(profile_data.get("bidirectional", True), bool)
+            or isinstance(profile_data.get("pass_count", 1), bool)
+            or not isinstance(profile_data.get("pass_count", 1), int)
+        ):
+            self._send_error(
+                req_id,
+                ERR_INVALID_PARAMS,
+                "raster job/profile contains invalid numeric or boolean fields",
+            )
+            return
+
+        try:
+            report = estimate_raster_job_time(
+                RasterJobInput(**job_data),
+                RasterMachineProfile(**profile_data),
+            )
+        except (TypeError, ValueError) as exc:
+            self._send_error(req_id, ERR_INVALID_PARAMS, str(exc))
+            return
+
+        self._send_result(req_id, report.to_dict())
+
+    def _analyze_dxf(self, req_id: Any, params: dict[str, Any]) -> None:
+        file_path = params.get("file_path")
+        if not isinstance(file_path, str) or not file_path.strip():
+            self._send_error(req_id, ERR_INVALID_PARAMS, "file_path string is required")
+            return
+
+        unit_override_code = params.get("unit_override_code")
+        if unit_override_code is not None and (
+            isinstance(unit_override_code, bool) or not isinstance(unit_override_code, int)
+        ):
+            self._send_error(
+                req_id,
+                ERR_INVALID_PARAMS,
+                "unit_override_code must be an integer when provided",
+            )
+            return
+
+        layer_mapping = params.get("layer_mapping")
+        vector_profile = params.get("vector_machine_profile")
+        if layer_mapping is not None and (
+            not isinstance(layer_mapping, dict)
+            or any(
+                not isinstance(layer, str) or not isinstance(operation, str)
+                for layer, operation in layer_mapping.items()
+            )
+        ):
+            self._send_error(
+                req_id,
+                ERR_INVALID_PARAMS,
+                "layer_mapping must be an object of layer-name to operation strings",
+            )
+            return
+
+        if vector_profile is not None and layer_mapping is None:
+            self._send_error(
+                req_id,
+                ERR_INVALID_PARAMS,
+                "vector_machine_profile requires an explicit layer_mapping",
+            )
+            return
+        if vector_profile is not None:
+            if not isinstance(vector_profile, dict):
+                self._send_error(
+                    req_id,
+                    ERR_INVALID_PARAMS,
+                    "vector_machine_profile must be an object",
+                )
+                return
+            allowed_profile_keys = {
+                "operation_speeds_mm_per_min",
+                "acceleration_mm_per_s2",
+                "pierce_delay_seconds",
+                "pass_counts",
+                "path_start_overhead_seconds",
+                "calibration_factor",
+                "operation_calibration_factors",
+            }
+            if set(vector_profile) - allowed_profile_keys:
+                self._send_error(
+                    req_id,
+                    ERR_INVALID_PARAMS,
+                    "vector_machine_profile contains unsupported fields",
+                )
+                return
+            speeds = vector_profile.get("operation_speeds_mm_per_min")
+            acceleration = vector_profile.get("acceleration_mm_per_s2")
+            delays = vector_profile.get("pierce_delay_seconds", {})
+            passes = vector_profile.get("pass_counts", {})
+            path_overhead = vector_profile.get("path_start_overhead_seconds", 0.0)
+            calibration = vector_profile.get("calibration_factor", 1.0)
+            operation_calibration = vector_profile.get("operation_calibration_factors", {})
+            if (
+                not isinstance(speeds, dict)
+                or any(
+                    not isinstance(key, str)
+                    or isinstance(value, bool)
+                    or not isinstance(value, (int, float))
+                    for key, value in speeds.items()
+                )
+                or isinstance(acceleration, bool)
+                or not isinstance(acceleration, (int, float))
+                or not isinstance(delays, dict)
+                or any(
+                    not isinstance(key, str)
+                    or isinstance(value, bool)
+                    or not isinstance(value, (int, float))
+                    for key, value in delays.items()
+                )
+                or not isinstance(passes, dict)
+                or any(
+                    not isinstance(key, str)
+                    or isinstance(value, bool)
+                    or not isinstance(value, int)
+                    for key, value in passes.items()
+                )
+                or isinstance(path_overhead, bool)
+                or not isinstance(path_overhead, (int, float))
+                or isinstance(calibration, bool)
+                or not isinstance(calibration, (int, float))
+                or not isinstance(operation_calibration, dict)
+                or any(
+                    not isinstance(key, str)
+                    or isinstance(value, bool)
+                    or not isinstance(value, (int, float))
+                    for key, value in operation_calibration.items()
+                )
+            ):
+                self._send_error(
+                    req_id,
+                    ERR_INVALID_PARAMS,
+                    "vector_machine_profile requires numeric operation speeds and acceleration",
+                )
+                return
+
+        try:
+            report = measure_modelspace_paths(
+                file_path,
+                unit_override_code=unit_override_code,
+                include_measurements=layer_mapping is not None,
+            )
+            operation_report = (
+                classify_layer_operations(report, layer_mapping)
+                if layer_mapping is not None
+                else None
+            )
+            time_report = (
+                estimate_vector_job_time(
+                    operation_report,
+                    VectorMachineProfile(**vector_profile),
+                )
+                if vector_profile is not None and operation_report is not None
+                else None
+            )
+        except (DxfImportError, TypeError, ValueError) as exc:
+            self._send_error(req_id, ERR_INVALID_PARAMS, str(exc))
+            return
+
+        # Keep the RPC payload compact. Per-entity records are intentionally not
+        # materialized for this summary endpoint, avoiding large JSON frames.
+        result = {
+            "analysis_version": "dxf-analysis-v1",
+            "file_name": report.file_name,
+            "dxf_version": report.dxf_version,
+            "unit": asdict(report.unit),
+            "layers": [asdict(layer) for layer in report.layers],
+            "entity_count": report.entity_count,
+            "source_entity_type_counts": dict(report.source_entity_type_counts),
+            "expanded_entity_count": report.expanded_entity_count,
+            "expanded_entity_type_counts": dict(report.expanded_entity_type_counts),
+            "measured_path_count": report.measured_path_count,
+            "total_length_drawing_units": report.total_length_drawing_units,
+            "total_length_mm": report.total_length_mm,
+            "by_layer": [asdict(item) for item in report.by_layer],
+            "warnings": list(
+                operation_report.warnings if operation_report is not None else report.warnings
+            ),
+        }
+        if operation_report is not None:
+            result["operation_summary"] = {
+                "layer_mapping": dict(operation_report.layer_mapping),
+                "assigned_layers": list(operation_report.assigned_layers),
+                "unassigned_layers": list(operation_report.unassigned_layers),
+                "by_operation": [asdict(item) for item in operation_report.by_operation],
+            }
+        if time_report is not None:
+            result["vector_time_estimate"] = {
+                "model": time_report.model,
+                "total_classified_paths": time_report.total_classified_paths,
+                "estimated_paths": time_report.estimated_paths,
+                "total_motion_seconds": time_report.total_motion_seconds,
+                "total_overhead_seconds": time_report.total_overhead_seconds,
+                "total_estimated_seconds": time_report.total_estimated_seconds,
+                "by_operation": [asdict(item) for item in time_report.by_operation],
+                "warnings": list(time_report.warnings),
+            }
+        self._send_result(req_id, result)
 
     def _start_demo_job(self, req_id: Any, params: dict[str, Any]) -> None:
         steps = params.get("steps", 5)

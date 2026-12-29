@@ -911,6 +911,41 @@ impl SidecarSupervisor {
         Ok(ping)
     }
 
+    /// Analyze a user-selected DXF path through the Python geometry sidecar.
+    /// Parsing can be substantially slower than ping, so it uses a dedicated timeout.
+    /// Estimate raster scan time from explicit image dimensions and machine settings.
+    pub fn estimate_raster_time(
+        &self,
+        job: Value,
+        profile: Value,
+    ) -> Result<Value, SidecarError> {
+        self.call(
+            "raster.estimate",
+            json!({ "job": job, "profile": profile }),
+            Duration::from_secs(120),
+        )
+    }
+
+    pub fn analyze_dxf(
+        &self,
+        file_path: String,
+        unit_override_code: Option<i32>,
+        layer_mapping: Option<std::collections::HashMap<String, String>>,
+        vector_machine_profile: Option<Value>,
+    ) -> Result<Value, SidecarError> {
+        let mut params = json!({ "file_path": file_path });
+        if let Some(code) = unit_override_code {
+            params["unit_override_code"] = json!(code);
+        }
+        if let Some(mapping) = layer_mapping {
+            params["layer_mapping"] = json!(mapping);
+        }
+        if let Some(profile) = vector_machine_profile {
+            params["vector_machine_profile"] = profile;
+        }
+        self.call("dxf.analyze", params, Duration::from_secs(120))
+    }
+
     pub fn status(&self) -> SidecarStatus {
         let guard = self.active.lock().unwrap();
         if let Some(active) = guard.as_ref() {

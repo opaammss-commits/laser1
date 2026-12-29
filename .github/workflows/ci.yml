@@ -1,12 +1,115 @@
 name: CI (Phase 0 Verification)
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 on:
   push:
-    branches: [main]
+    branches: [main, feature/dxf-import-foundation]
   pull_request:
-    branches: [main]
+    branches: [main, feature/dxf-import-foundation]
 
 jobs:
+  windows-webview2-e2e:
+    # windows-latest currently resolves to a Windows Server 2025 WebView2
+    # environment affected by DevToolsActivePort session startup failures.
+    # Keep E2E on the known-working Windows Server 2022 runner image.
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: dtolnay/rust-toolchain@stable
+      - run: npm ci
+      - name: Install WebView2 end-to-end test runner and Tauri bridge
+        shell: pwsh
+        run: |
+          npm install --no-save --package-lock=false @tauri-apps/cli@2 @wdio/cli@^9 @wdio/local-runner@^9 @wdio/mocha-framework@^9 @wdio/spec-reporter@^9 @wdio/globals@^9 @wdio/tauri-service@^2 @wdio/tauri-plugin@1.5.0
+      - name: Build frontend assets for the embedded Tauri WebView
+        run: npm run build
+      - name: Install Python engine dependencies and build the sidecar
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e "./engine[dev,geometry]"
+          python engine/build_sidecar.py
+      # Debug Tauri builds load build.devUrl (localhost:3000), not frontendDist.
+      # Keep Vite running while WebDriver launches the app.
+      - name: Start Vite dev server for the Tauri debug build
+        shell: pwsh
+        run: |
+          $server = Start-Process -FilePath "cmd.exe" -ArgumentList @("/c", "npm run dev -- --host 127.0.0.1 > vite-e2e.log 2>&1") -PassThru -WindowStyle Hidden
+          $ready = $false
+          for ($attempt = 0; $attempt -lt 30; $attempt++) {
+            if ($server.HasExited) {
+              Get-Content vite-e2e.log -ErrorAction SilentlyContinue
+              throw "Vite dev server exited before becoming ready."
+            }
+            try {
+              $response = Invoke-WebRequest -Uri "http://127.0.0.1:3000" -UseBasicParsing -TimeoutSec 2
+              if ($response.StatusCode -eq 200) { $ready = $true; break }
+            } catch {}
+            Start-Sleep -Seconds 1
+          }
+          if (-not $ready) {
+            Get-Content vite-e2e.log -ErrorAction SilentlyContinue
+            throw "Vite dev server did not become ready on port 3000."
+          }
+          Write-Host "Vite dev server is ready (PID $($server.Id))."
+      - name: Build LaserCalc desktop app for WebView2 automation
+        run: cargo build --manifest-path apps/desktop/src-tauri/Cargo.toml
+      - name: Generate DXF fixture for WebView2 file-import flow
+        run: python tests/e2e/create_fixture.py
+      - name: Run interactive Windows WebView2 end-to-end tests
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path test-results | Out-Null
+          Remove-Item test-results/stop-runtime-sampler -Force -ErrorAction SilentlyContinue
+          $sampler = Start-Process -FilePath "pwsh" -ArgumentList @(
+            "-NoProfile", "-ExecutionPolicy", "Bypass",
+            "-File", "scripts/e2e/collect_windows_runtime_metadata.ps1",
+            "-OutputPath", "test-results/windows-runtime-metadata.json",
+            "-StopFile", "test-results/stop-runtime-sampler",
+            "-DurationSeconds", "180"
+          ) -PassThru -WindowStyle Hidden
+          npx wdio run wdio.conf.mjs 2>&1 | Tee-Object -FilePath test-results/webview2-e2e.log
+          $testExit = $LASTEXITCODE
+          New-Item -ItemType File -Force -Path test-results/stop-runtime-sampler | Out-Null
+          try { Wait-Process -Id $sampler.Id -Timeout 20 -ErrorAction Stop } catch {
+            Stop-Process -Id $sampler.Id -Force -ErrorAction SilentlyContinue
+          }
+          if ($testExit -ne 0) { exit $testExit }
+      - name: Validate Windows WebView2 runtime memory capture
+        if: always()
+        shell: pwsh
+        run: |
+          $reportPath = "test-results/windows-runtime-metadata.json"
+          if (-not (Test-Path $reportPath)) { throw "Windows runtime metadata report was not created." }
+          $report = Get-Content $reportPath -Raw | ConvertFrom-Json
+          if ($report.sampleCount -lt 1) { throw "No runtime samples were captured." }
+          if ($report.rendererProcessPeakCount -lt 1) { throw "No WebView2 renderer process was found under LaserCalc." }
+          if ($null -eq $report.rendererRssPeakMb) { throw "Renderer working-set measurement is missing." }
+          Write-Host "CPU: $($report.cpu)"
+          Write-Host "RAM: $($report.ramGb) GB"
+          Write-Host "GPU: $($report.gpu)"
+          Write-Host "Windows: $($report.windowsCaption) $($report.windowsVersion) (build $($report.windowsBuild))"
+          Write-Host "WebView2: $($report.webView2Version)"
+          Write-Host "Renderer peak working set: $($report.rendererRssPeakMb) MB across $($report.rendererProcessPeakCount) process(es)"
+      - name: Upload WebView2 end-to-end logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lasercalc-webview2-e2e-logs
+          path: |
+            test-results/webview2-e2e.log
+            test-results/windows-runtime-metadata.json
+          if-no-files-found: error
+          retention-days: 14
   contracts-frontend-python:
     runs-on: ubuntu-latest
     steps:
@@ -19,14 +122,27 @@ jobs:
         with:
           python-version: "3.11"
       - run: npm ci
+      - name: Install WebDriver frontend bridge for production build validation
+        run: npm install --no-save --package-lock=false @wdio/tauri-plugin@1.5.0
+      - name: Install Python DXF engine test dependencies
+        run: python -m pip install -e "./engine[dev,geometry]"
       - name: Verify contracts & round-trip fixtures
         run: npm run test:contracts
       - name: Run frontend formatter & BigInt money tests
         run: npm run test:frontend
       - name: Run ADR-004 benchmark stats & determinism tests
         run: npm run test:benchmark
-      - name: Run Python sidecar RPC subprocess tests
-        run: python -m unittest tests/engine/test_rpc.py -v
+      - name: Run Python sidecar RPC and DXF metadata tests
+        run: python -m unittest tests/engine/test_rpc.py tests/engine/test_dxf_metadata.py tests/engine/test_dxf_entities.py tests/engine/test_dxf_measure.py tests/engine/test_dxf_operations.py tests/engine/test_dxf_time_estimation.py tests/engine/test_dxf_raster_estimation.py -v
+      - name: Run 20,000-entity DXF import benchmark (Linux)
+        run: python engine/benchmarks/benchmark_dxf_import.py --entities 20000 --seed 2026 --output artifacts/dxf-import-benchmark-linux.json
+      - name: Upload Linux DXF benchmark report
+        uses: actions/upload-artifact@v4
+        with:
+          name: dxf-import-benchmark-linux
+          path: artifacts/dxf-import-benchmark-linux.json
+          if-no-files-found: error
+          retention-days: 30
       - name: Typecheck & build frontend
         run: npm run lint && npm run build
 
@@ -43,11 +159,24 @@ jobs:
           python-version: "3.11"
       - uses: dtolnay/rust-toolchain@stable
       - run: npm ci
+      - name: Install WebDriver frontend bridge for production build validation
+        run: npm install --no-save --package-lock=false @wdio/tauri-plugin@1.5.0
       - run: npm run build
       - name: Install Python engine build dependencies from engine/pyproject.toml
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -e "./engine[dev]"
+          python -m pip install -e "./engine[dev,geometry]"
+      - name: Run DXF metadata tests on Windows
+        run: python -m unittest tests/engine/test_dxf_metadata.py tests/engine/test_dxf_entities.py tests/engine/test_dxf_measure.py tests/engine/test_dxf_operations.py tests/engine/test_dxf_time_estimation.py tests/engine/test_dxf_raster_estimation.py -v
+      - name: Run 20,000-entity DXF import benchmark (Windows)
+        run: python engine/benchmarks/benchmark_dxf_import.py --entities 20000 --seed 2026 --output artifacts/dxf-import-benchmark-windows.json
+      - name: Upload Windows DXF benchmark report
+        uses: actions/upload-artifact@v4
+        with:
+          name: dxf-import-benchmark-windows
+          path: artifacts/dxf-import-benchmark-windows.json
+          if-no-files-found: error
+          retention-days: 30
       - name: Build Python sidecar (--onedir) for Tauri resources
         run: python engine/build_sidecar.py
       - name: Verify bundled Windows sidecar executable and directory

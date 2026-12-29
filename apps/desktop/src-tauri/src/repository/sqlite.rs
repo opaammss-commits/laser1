@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Duration;
 
-pub const CURRENT_SCHEMA_VERSION: i64 = 1;
+pub const CURRENT_SCHEMA_VERSION: i64 = 2;
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 
 struct Migration {
@@ -45,6 +45,23 @@ const MIGRATIONS: &[Migration] = &[Migration {
             preferred_theme     TEXT    NOT NULL CHECK (preferred_theme IN ('dark', 'light')),
             updated_at          TEXT    NOT NULL
         );
+    ",
+}, Migration {
+    version: 2,
+    name: "persistent_machine_material_profiles",
+    sql: "
+        CREATE TABLE IF NOT EXISTS profiles (
+            id TEXT PRIMARY KEY NOT NULL CHECK (length(trim(id)) BETWEEN 1 AND 80),
+            category TEXT NOT NULL CHECK (category IN ('machine', 'material')),
+            name TEXT NOT NULL CHECK (length(trim(name)) BETWEEN 1 AND 120),
+            payload_json TEXT NOT NULL CHECK (json_valid(payload_json) AND json_type(payload_json) = 'object'),
+            is_default INTEGER NOT NULL DEFAULT 0 CHECK (is_default IN (0, 1)),
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_profiles_category_name ON profiles(category, name COLLATE NOCASE);
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_profiles_one_default_per_category
+            ON profiles(category) WHERE is_default = 1;
     ",
 }];
 
@@ -201,6 +218,56 @@ impl AppRepository for SqliteLocalRepository {
 
         tx.commit()
             .map_err(|e| map_sqlite_error(&self.db_path, e))?;
+        Ok(())
+    }
+
+    fn list_profiles(&self, category: &str) -> Result<Vec<super::PersistentProfile>, RepoError> {
+        validate_profile_category(category)?;
+        let guard = self.conn.lock().map_err(|_| RepoError::Storage("Repository lock poisoned".into()))?;
+        let conn = guard.as_ref().ok_or(RepoError::Closed)?;
+        let mut stmt = conn.prepare("SELECT id, category, name, payload_json, is_default FROM profiles WHERE category = ?1 ORDER BY is_default DESC, name COLLATE NOCASE, id")
+            .map_err(|e| map_sqlite_error(&self.db_path, e))?;
+        let rows = stmt.query_map([category], |row| {
+            let raw: String = row.get(3)?;
+            let payload = serde_json::from_str(&raw).map_err(|e| rusqlite::Error::FromSqlConversionFailure(3, rusqlite::types::Type::Text, Box::new(e)))?;
+            Ok(super::PersistentProfile { id: row.get(0)?, category: row.get(1)?, name: row.get(2)?, payload, is_default: row.get::<_, i64>(4)? == 1 })
+        }).map_err(|e| map_sqlite_error(&self.db_path, e))?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(|e| map_sqlite_error(&self.db_path, e))
+    }
+
+    fn save_profile(&self, profile: &super::PersistentProfile) -> Result<(), RepoError> {
+        validate_profile(profile)?;
+        let payload = serde_json::to_string(&profile.payload).map_err(|e| RepoError::InvalidConfig(format!("Invalid profile payload: {e}")))?;
+        let mut guard = self.conn.lock().map_err(|_| RepoError::Storage("Repository lock poisoned".into()))?;
+        let conn = guard.as_mut().ok_or(RepoError::Closed)?;
+        let tx = conn.transaction().map_err(|e| map_sqlite_error(&self.db_path, e))?;
+        if profile.is_default {
+            tx.execute("UPDATE profiles SET is_default = 0, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE category = ?1 AND is_default = 1", [profile.category.as_str()])
+                .map_err(|e| map_sqlite_error(&self.db_path, e))?;
+        }
+        let affected = tx.execute(
+            "INSERT INTO profiles (id, category, name, payload_json, is_default, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+             ON CONFLICT(id) DO UPDATE SET name=excluded.name, payload_json=excluded.payload_json, is_default=excluded.is_default, updated_at=excluded.updated_at
+             WHERE profiles.category = excluded.category",
+            params![profile.id, profile.category, profile.name.trim(), payload, if profile.is_default { 1i64 } else { 0i64 }],
+        ).map_err(|e| map_sqlite_error(&self.db_path, e))?;
+        if affected != 1 {
+            return Err(RepoError::InvalidConfig(
+                "Profile id already belongs to a different category".into(),
+            ));
+        }
+        tx.commit().map_err(|e| map_sqlite_error(&self.db_path, e))
+    }
+
+    fn delete_profile(&self, category: &str, id: &str) -> Result<(), RepoError> {
+        validate_profile_category(category)?;
+        if id.trim().is_empty() || id.len() > 80 { return Err(RepoError::InvalidConfig("Profile id must contain 1 to 80 characters".into())); }
+        let guard = self.conn.lock().map_err(|_| RepoError::Storage("Repository lock poisoned".into()))?;
+        let conn = guard.as_ref().ok_or(RepoError::Closed)?;
+        let affected = conn.execute("DELETE FROM profiles WHERE category = ?1 AND id = ?2", params![category, id])
+            .map_err(|e| map_sqlite_error(&self.db_path, e))?;
+        if affected == 0 { return Err(RepoError::InvalidConfig("Profile not found".into())); }
         Ok(())
     }
 
@@ -394,4 +461,30 @@ fn map_sqlite_error(db_path: &Path, err: rusqlite::Error) -> RepoError {
         return RepoError::CorruptDatabase(format!("'{}': {err}", db_path.display()));
     }
     RepoError::Storage(format!("SQLite error on '{}': {err}", db_path.display()))
+}
+
+
+fn validate_profile_category(category: &str) -> Result<(), RepoError> {
+    if category != "machine" && category != "material" {
+        return Err(RepoError::InvalidConfig("Profile category must be 'machine' or 'material'".into()));
+    }
+    Ok(())
+}
+
+fn validate_profile(profile: &super::PersistentProfile) -> Result<(), RepoError> {
+    validate_profile_category(&profile.category)?;
+    if profile.id.trim().is_empty() || profile.id.len() > 80 {
+        return Err(RepoError::InvalidConfig("Profile id must contain 1 to 80 characters".into()));
+    }
+    if profile.name.trim().is_empty() || profile.name.len() > 120 {
+        return Err(RepoError::InvalidConfig("Profile name must contain 1 to 120 characters".into()));
+    }
+    if !profile.payload.is_object() {
+        return Err(RepoError::InvalidConfig("Profile payload must be a JSON object".into()));
+    }
+    let encoded = serde_json::to_vec(&profile.payload).map_err(|e| RepoError::InvalidConfig(format!("Invalid profile payload: {e}")))?;
+    if encoded.len() > 256 * 1024 {
+        return Err(RepoError::InvalidConfig("Profile payload exceeds 256 KiB".into()));
+    }
+    Ok(())
 }

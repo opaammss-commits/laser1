@@ -42,7 +42,17 @@ fn log_shutdown_error(message: &str) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let app = tauri::Builder::default()
+    let mut builder = tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init());
+
+    // WebDriver's arbitrary-JavaScript bridge is available only in debug/test builds.
+    // Release builds do not register this plugin.
+    #[cfg(debug_assertions)]
+    {
+        builder = builder.plugin(tauri_plugin_wdio::init());
+    }
+
+    let app = builder
         .setup(|app| {
             // Fail startup explicitly on corrupt/inaccessible storage rather than silently
             // replacing user data with defaults.
@@ -62,7 +72,13 @@ pub fn run() {
             commands::save_bootstrap_info,
             commands::convert_rial_to_toman,
             commands::ping_sidecar,
+            commands::analyze_dxf,
+            commands::estimate_raster_time,
+            commands::pick_dxf_file,
             commands::get_sidecar_status,
+            commands::list_profiles,
+            commands::save_profile,
+            commands::delete_profile,
         ])
         .build(tauri::generate_context!())
         .expect("error while building LaserCalc desktop application");
