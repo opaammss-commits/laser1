@@ -149,12 +149,33 @@ class DxfMetadataInspectionTests(unittest.TestCase):
                 with self.assertRaises(MemoryError):
                     inspect_dxf(path)
 
-    def test_rejects_malformed_dxf(self) -> None:
+    def test_malformed_and_truncated_dxf_fail_consistently_across_analysis_apis(self) -> None:
+        from lasercalc_engine.dxf.measure import measure_modelspace_paths
+        from lasercalc_engine.dxf.preview import build_dxf_preview
+
+        malformed = b"this is not a DXF document"
+        # A valid-looking HEADER followed by an incomplete LINE record and no
+        # terminating section/EOF markers exercises parser truncation handling.
+        truncated = (
+            b"0\\nSECTION\\n2\\nHEADER\\n9\\n$ACADVER\\n1\\nAC1027\\n"
+            b"0\\nENDSEC\\n0\\nSECTION\\n2\\nENTITIES\\n"
+            b"0\\nLINE\\n10\\n0\\n20\\n0\\n"
+        )
         with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "broken.dxf"
-            path.write_text("this is not a DXF document", encoding="utf-8")
-            with self.assertRaises(DxfImportError):
-                inspect_dxf(path)
+            for name, payload in (("malformed", malformed), ("truncated", truncated)):
+                with self.subTest(kind=name):
+                    path = Path(tmp) / f"{name}.dxf"
+                    path.write_bytes(payload)
+                    original = path.read_bytes()
+                    for analyze in (
+                        inspect_dxf,
+                        measure_modelspace_paths,
+                        build_dxf_preview,
+                    ):
+                        with self.subTest(api=analyze.__name__):
+                            with self.assertRaises(DxfImportError):
+                                analyze(path)
+                    self.assertEqual(path.read_bytes(), original)
 
 
 if __name__ == "__main__":
