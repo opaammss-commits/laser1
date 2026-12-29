@@ -178,7 +178,7 @@ const MIGRATIONS: &[Migration] = &[Migration {
     "
 }, Migration {
     version: 5,
-    name: "cash_outflow_category_index",
+    name: "ensure_cash_outflow_category_index",
     sql: "
         CREATE INDEX IF NOT EXISTS payments_category_date_idx
             ON payments(category, paid_at DESC) WHERE direction = 'out';
