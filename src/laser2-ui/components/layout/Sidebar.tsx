@@ -1,7 +1,6 @@
 import {
   ClipboardList,
   FileCode2,
-  FileCode2,
   Layers,
   Moon,
   Sun,
@@ -24,7 +23,7 @@ interface SidebarProps {
 const MANAGEMENT_ITEMS: {
   id: NavSection;
   label: string;
-  icon: typeof Home;
+  icon: typeof FileCode2;
 }[] = [
   { id: 'orders', label: 'مدیریت سفارش‌ها', icon: ClipboardList },
   { id: 'inventory', label: 'مدیریت مواد و انبار', icon: Layers },
@@ -94,7 +93,7 @@ export function Sidebar({
       <nav className="flex-1 overflow-y-auto px-3 py-4 flex flex-col gap-1" aria-label="منوی اصلی">
         <button
           type="button"
-          onClick={() => handleSelect('dashboard')}
+          onClick={() => handleSelect('dxf')}
           className={`w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors cursor-pointer whitespace-nowrap ${
             activeSection === 'dxf'
               ? 'bg-amber-600/12 text-amber-700 dark:text-amber-400'
