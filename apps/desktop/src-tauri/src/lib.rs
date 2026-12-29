@@ -100,6 +100,7 @@ pub fn run() {
             commands::inventory_finance::list_order_costs,
             commands::inventory_finance::customer_balances,
             commands::inventory_finance::profit_loss_report,
+            commands::inventory_finance::calculate_manual_price,
         ])
         .build(tauri::generate_context!())
         .expect("error while building LaserCalc desktop application");
