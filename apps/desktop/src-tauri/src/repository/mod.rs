@@ -145,6 +145,16 @@ pub struct OrderItem {
     pub unit_price_rial: i64,
     pub line_total_rial: i64,
     pub material_cost_rial: i64,
+    pub materials: Vec<OrderItemMaterialSnapshot>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct OrderItemMaterialSnapshot {
+    pub material_id: String,
+    pub material_name: String,
+    pub stock_unit: String,
+    pub quantity_milli: i64,
+    pub unit_cost_rial: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
