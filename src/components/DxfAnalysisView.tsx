@@ -77,7 +77,7 @@ interface RasterTimeEstimateSummary {
   warnings: string[];
 }
 
-type DxfAnalysisSummary = DxfAnalysisResponse & {
+type DxfAnalysisSummary = Omit<DxfAnalysisResponse, 'unit' | 'layers' | 'by_layer'> & {
   unit: DxfUnitSummary;
   layers: DxfLayerSummary[];
   by_layer: DxfLayerLengthSummary[];
