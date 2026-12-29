@@ -306,6 +306,8 @@ def _expand_insert(
     max_block_depth: int,
     warnings: set[str],
     parent_matrix: Any = None,
+    block_instance_count: list[int],
+    max_entities: int,
 ) -> Iterator[tuple[Any, int, str | None, str, tuple[str, ...]]]:
     """Expand blocks while composing transforms before touching leaf geometry.
 
@@ -329,6 +331,13 @@ def _expand_insert(
     try:
         instances = insert.multi_insert()
         for instance_index, instance in enumerate(instances):
+            if int(insert.mcount) > 1:
+                block_instance_count[0] += 1
+                if block_instance_count[0] > max_entities:
+                    raise DxfImportError(
+                        "Expanded DXF exceeds the configured entity limit "
+                        f"({max_entities}) while enumerating block instances"
+                    )
             current_path = instance_path + (f"{block_name}[{instance_index}]",)
             try:
                 instance_matrix = instance.matrix44()
@@ -362,6 +371,8 @@ def _expand_insert(
                             max_block_depth=max_block_depth,
                             warnings=warnings,
                             parent_matrix=matrix,
+                            block_instance_count=block_instance_count,
+                            max_entities=max_entities,
                         )
                         continue
 
@@ -416,6 +427,7 @@ def _iter_modelspace_leaves(
 ) -> Iterator[tuple[Any, int, str | None, str, tuple[str, ...]]]:
     source_count = 0
     expanded_count = 0
+    block_instance_count = [0]
     for source_index, entity in enumerate(document.modelspace()):
         source_count += 1
         if source_count > max_entities:
@@ -436,6 +448,8 @@ def _iter_modelspace_leaves(
                 depth=0,
                 max_block_depth=max_block_depth,
                 warnings=warnings,
+                block_instance_count=block_instance_count,
+                max_entities=max_entities,
             )
         else:
             leaves = iter(((entity, source_index, source_handle, layer, ()),))
