@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Duration;
 
-pub const CURRENT_SCHEMA_VERSION: i64 = 6;
+pub const CURRENT_SCHEMA_VERSION: i64 = 7;
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 
 struct Migration {
@@ -203,6 +203,20 @@ const MIGRATIONS: &[Migration] = &[Migration {
         );
         CREATE INDEX products_active_name_idx ON products(name COLLATE NOCASE) WHERE archived_at IS NULL;
         CREATE INDEX products_material_idx ON products(material_id);
+    "
+}, Migration {
+    version: 7,
+    name: "order_cost_ledger",
+    sql: "
+        CREATE TABLE order_cost_items (
+            id TEXT PRIMARY KEY NOT NULL,
+            order_id TEXT NOT NULL REFERENCES orders(id) ON DELETE RESTRICT,
+            cost_type TEXT NOT NULL CHECK (cost_type IN ('cutting', 'engraving', 'labor', 'overhead', 'other')),
+            description TEXT NOT NULL CHECK (length(trim(description)) BETWEEN 1 AND 300),
+            amount_rial INTEGER NOT NULL CHECK (amount_rial >= 0),
+            created_at TEXT NOT NULL
+        );
+        CREATE INDEX order_cost_order_idx ON order_cost_items(order_id, created_at DESC);
     "
 }];
 
