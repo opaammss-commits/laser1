@@ -9,7 +9,7 @@
 //! - Clean connection closure via `close()` and `Drop`.
 //! - Zero floating-point columns anywhere in the schema.
 
-use super::{AppRepository, Customer, CustomerUpdate, Material, MaterialUpdate, NewCustomer, NewInventoryMovement, NewMaterial, NewOrder, UpdateOrder, Order, OrderItem, NewPayment, NewRefund, NewCashOutflow, Payment, FinancialSummary, Product, NewProduct, ProductUpdate, RepoError};
+use super::{AppRepository, Customer, CustomerUpdate, Material, MaterialUpdate, NewCustomer, NewInventoryMovement, NewMaterial, NewOrder, UpdateOrder, Order, OrderItem, NewPayment, NewRefund, NewCashOutflow, NewCashInflow, NewOrderCost, OrderCost, Payment, FinancialSummary, Product, NewProduct, ProductUpdate, RepoError};
 use crate::config::{resolve_data_root, BootstrapConfig, DataDirectories};
 use rusqlite::{params, Connection, ErrorCode, OptionalExtension};
 use std::path::{Path, PathBuf};
@@ -978,7 +978,7 @@ impl AppRepository for SqliteLocalRepository {
             .map_err(|_| RepoError::Storage("Repository lock poisoned".to_string()))?;
         let conn = guard.as_ref().ok_or(RepoError::Closed)?;
         let (completed_orders_count, completed_revenue_rial, material_cost_rial, order_cost_rial,
-            customer_receipts_rial, cash_outflows_rial, refunds_rial,
+            standalone_income_rial, customer_receipts_rial, cash_outflows_rial, refunds_rial,
             operating_expenses_rial, outstanding_order_balance_rial) =
             conn.query_row(
                 "SELECT
@@ -990,6 +990,8 @@ impl AppRepository for SqliteLocalRepository {
                     (SELECT COALESCE(SUM(oc.amount_rial), 0)
                      FROM order_cost_items oc JOIN orders o ON o.id = oc.order_id
                      WHERE o.status = 'completed'),
+                    (SELECT COALESCE(SUM(amount_rial), 0) FROM payments
+                     WHERE direction = 'in' AND order_id IS NULL),
                     (SELECT COALESCE(SUM(amount_rial), 0) FROM payments WHERE direction = 'in'),
                     (SELECT COALESCE(SUM(amount_rial), 0) FROM payments WHERE direction = 'out'),
                     (SELECT COALESCE(SUM(amount_rial), 0) FROM payments
@@ -1007,17 +1009,19 @@ impl AppRepository for SqliteLocalRepository {
                     row.get::<_, i64>(0)?, row.get::<_, i64>(1)?, row.get::<_, i64>(2)?,
                     row.get::<_, i64>(3)?, row.get::<_, i64>(4)?, row.get::<_, i64>(5)?,
                     row.get::<_, i64>(6)?, row.get::<_, i64>(7)?, row.get::<_, i64>(8)?,
+                    row.get::<_, i64>(9)?,
                 )),
             ).map_err(|e| map_sqlite_error(&self.db_path, e))?;
         let gross_profit_rial = completed_revenue_rial.checked_sub(material_cost_rial)
             .and_then(|value| value.checked_sub(order_cost_rial))
             .ok_or_else(|| RepoError::Storage("Gross profit calculation overflow".to_string()))?;
-        let net_profit_rial = gross_profit_rial.checked_sub(operating_expenses_rial)
+        let net_profit_rial = gross_profit_rial.checked_add(standalone_income_rial)
+            .and_then(|value| value.checked_sub(operating_expenses_rial))
             .and_then(|value| value.checked_sub(refunds_rial))
             .ok_or_else(|| RepoError::Storage("Net profit calculation overflow".to_string()))?;
         Ok(FinancialSummary {
             completed_orders_count, completed_revenue_rial, material_cost_rial, order_cost_rial,
-            gross_profit_rial, customer_receipts_rial, cash_outflows_rial,
+            standalone_income_rial, gross_profit_rial, customer_receipts_rial, cash_outflows_rial,
             operating_expenses_rial, refunds_rial, net_profit_rial, outstanding_order_balance_rial,
         })
     }
@@ -1237,6 +1241,7 @@ impl AppRepository for SqliteLocalRepository {
             ).map_err(|e| map_sqlite_error(&self.db_path, e))?;
         }
         tx.commit().map_err(|e| map_sqlite_error(&self.db_path, e))?;
+        drop(guard);
         self.list_order_costs(order_id)
     }
 
