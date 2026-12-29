@@ -2,7 +2,7 @@
 
 use crate::config::BootstrapConfig;
 use crate::money::{MoneyAmount, WholeTomanRoundingResult};
-use crate::repository::{AppRepository, Customer, CustomerUpdate, Material, MaterialUpdate, NewCustomer, NewInventoryMovement, NewMaterial, NewOrder, NewPayment, Order, Payment};
+use crate::repository::{AppRepository, Customer, CustomerUpdate, Material, MaterialUpdate, NewCustomer, NewInventoryMovement, NewMaterial, NewOrder, NewPayment, Order, Payment, FinancialSummary};
 use crate::sidecar::{SidecarPingResult, SidecarStatus, SidecarSupervisor};
 use std::sync::Arc;
 use tauri::State;
@@ -195,6 +195,16 @@ pub async fn record_order_payment(
     let repo = Arc::clone(repo.inner());
     tauri::async_runtime::spawn_blocking(move || repo.record_order_payment(&payment))
         .await.map_err(|e| format!("Record order payment task failed: {e}"))?
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn get_financial_summary(
+    repo: State<'_, Arc<dyn AppRepository>>,
+) -> Result<FinancialSummary, String> {
+    let repo = Arc::clone(repo.inner());
+    tauri::async_runtime::spawn_blocking(move || repo.get_financial_summary())
+        .await.map_err(|e| format!("Load financial summary task failed: {e}"))?
         .map_err(|e| e.to_string())
 }
 

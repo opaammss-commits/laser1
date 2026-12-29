@@ -717,6 +717,15 @@ fn orders_status_and_partial_payments_are_transactional_and_persistent() {
     assert_eq!(partial.balance_rial, 1600);
     assert_eq!(repo.list_order_payments(&order.id).unwrap().len(), 1);
 
+    let summary = repo.get_financial_summary().expect("load financial summary");
+    assert_eq!(summary.completed_orders_count, 1);
+    assert_eq!(summary.completed_revenue_rial, 2600);
+    assert_eq!(summary.material_cost_rial, 960_000);
+    assert_eq!(summary.gross_profit_rial, -957_400);
+    assert_eq!(summary.customer_receipts_rial, 1000);
+    assert_eq!(summary.cash_outflows_rial, 0);
+    assert_eq!(summary.outstanding_order_balance_rial, 2600);
+
     assert!(repo.record_order_payment(&NewPayment {
         order_id: order.id.clone(),
         amount_rial: 1601,
