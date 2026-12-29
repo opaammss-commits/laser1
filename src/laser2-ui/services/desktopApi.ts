@@ -521,3 +521,44 @@ export async function archiveProduct(id: string): Promise<void> {
   if (!id.trim()) throw new Error('شناسه محصول نامعتبر است.');
   return invokeCommand<void>('archive_product', { id });
 }
+
+
+export interface DxfPreviewPath {
+  source_index: number;
+  handle: string | null;
+  entity_type: string;
+  layer: string;
+  instance_path: string[];
+  closed: boolean;
+  points: number[][];
+}
+
+export interface DxfPreviewReport {
+  preview_version: string;
+  file_name: string;
+  unit: {
+    code: number;
+    name: string | null;
+    millimeters_per_unit: number | null;
+    is_resolved: boolean;
+  };
+  coordinate_space: string;
+  tolerance_drawing_units: number;
+  path_count: number;
+  point_count: number;
+  truncated: boolean;
+  bounds: { min_x: number; min_y: number; max_x: number; max_y: number } | null;
+  paths: DxfPreviewPath[];
+  warnings: string[];
+}
+
+export async function previewDxf(
+  filePath: string,
+  unitOverrideCode?: number,
+): Promise<DxfPreviewReport> {
+  if (!filePath.trim()) throw new Error('مسیر فایل DXF خالی است.');
+  return invokeCommand<DxfPreviewReport>('preview_dxf', {
+    filePath,
+    ...(unitOverrideCode === undefined ? {} : { unitOverrideCode }),
+  });
+}
