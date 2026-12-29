@@ -9,7 +9,7 @@ import { Sidebar } from './components/layout/Sidebar';
 import { MachinesView } from './components/machines/MachinesView';
 import { OrdersView } from './components/orders/OrdersView';
 import { Toast, type ToastMessage } from './components/ui/Toast';
-import { archiveCustomer, archiveMaterial, createCustomer, createMaterial, createOrder, getFinancialSummary, listCashOutflows, listCustomers, listMaterials, listOrderPayments, listOrders, recordCashOutflow, recordInventoryMovement, recordOrderPayment, toTomanFromRial, updateCustomer, updateMaterial, updateOrder, updateOrderStatus, type DesktopFinancialSummary, type DesktopMaterial, type DesktopOrder, type DesktopPayment } from './services/desktopApi';
+import { archiveCustomer, archiveMaterial, createCustomer, createMaterial, createOrder, getFinancialSummary, listCashOutflows, listCustomers, listMaterials, listOrderPayments, listOrders, recordCashOutflow, recordInventoryMovement, recordOrderPayment, toTomanFromRial, updateCustomer, updateMaterial, updateOrder, updateOrderStatus, type DesktopFinancialSummary, type DesktopMaterial, type DesktopOrder } from './services/desktopApi';
 import {
   INITIAL_ACTIVITIES,
   INITIAL_CONSUMPTION_LOGS,
