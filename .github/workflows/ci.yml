@@ -133,7 +133,7 @@ jobs:
       - name: Run ADR-004 benchmark stats & determinism tests
         run: npm run test:benchmark
       - name: Run Python sidecar RPC and DXF metadata tests
-        run: python -m unittest tests/engine/test_rpc.py tests/engine/test_dxf_metadata.py tests/engine/test_dxf_entities.py tests/engine/test_dxf_measure.py tests/engine/test_dxf_operations.py tests/engine/test_dxf_time_estimation.py tests/engine/test_dxf_raster_estimation.py -v
+        run: python -m unittest tests/engine/test_rpc.py tests/engine/test_dxf_metadata.py tests/engine/test_dxf_entities.py tests/engine/test_dxf_measure.py tests/engine/test_dxf_operations.py tests/engine/test_dxf_time_estimation.py tests/engine/test_dxf_raster_estimation.py tests/engine/test_dxf_preview.py tests/engine/test_dxf_polyline_regression.py -v
       - name: Run 20,000-entity DXF import benchmark (Linux)
         run: python engine/benchmarks/benchmark_dxf_import.py --entities 20000 --seed 2026 --output artifacts/dxf-import-benchmark-linux.json
       - name: Upload Linux DXF benchmark report
