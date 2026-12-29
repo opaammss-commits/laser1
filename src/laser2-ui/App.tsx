@@ -299,6 +299,13 @@ export default function App() {
   const persistMachineProfiles = async (next: Machine[]) => {
     const current = await listProfiles('machine');
     const currentById = new Map(current.map((profile) => [profile.id, profile]));
+    // Clear old defaults first to satisfy SQLite's one-default-per-category index.
+    for (const profile of current) {
+      const replacement = next.find((machine) => machine.id === profile.id);
+      if (profile.isDefault && (!replacement || !replacement.isDefault)) {
+        await saveProfile({ ...profile, isDefault: false });
+      }
+    }
     for (const machine of next) {
       const profile: PersistentProfile = {
         id: machine.id,
