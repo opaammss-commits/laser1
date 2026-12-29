@@ -87,7 +87,7 @@ class RpcServer:
 
         req_id = msg.get("id")
         method = msg.get("method")
-        params = msg.get("params") or {}
+        params = msg.get("params", {})
 
         if not isinstance(method, str) or not method:
             self._send_error(req_id, ERR_INVALID_REQUEST, "Missing or invalid method name")
@@ -420,10 +420,10 @@ class RpcServer:
     def _start_demo_job(self, req_id: Any, params: dict[str, Any]) -> None:
         steps = params.get("steps", 5)
         step_delay_ms = params.get("step_delay_ms", 20)
-        if not isinstance(steps, int) or steps < 1 or steps > 100:
+        if isinstance(steps, bool) or not isinstance(steps, int) or steps < 1 or steps > 100:
             self._send_error(req_id, ERR_INVALID_PARAMS, "steps must be integer in [1, 100]")
             return
-        if not isinstance(step_delay_ms, int) or step_delay_ms < 0 or step_delay_ms > 2000:
+        if isinstance(step_delay_ms, bool) or not isinstance(step_delay_ms, int) or step_delay_ms < 0 or step_delay_ms > 2000:
             self._send_error(req_id, ERR_INVALID_PARAMS, "step_delay_ms must be integer in [0, 2000]")
             return
 
