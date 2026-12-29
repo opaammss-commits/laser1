@@ -13,6 +13,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "engine"))
 
 from lasercalc_engine.dxf.metadata import DxfImportError  # noqa: E402
+from lasercalc_engine.dxf.entities import inspect_modelspace_entities  # noqa: E402
 from lasercalc_engine.dxf.measure import (  # noqa: E402
     _flatten_spline_points,
     _expand_insert,
@@ -1253,6 +1254,60 @@ class DxfPathMeasurementTests(unittest.TestCase):
                     max(0.08, reference_item.length_drawing_units * 0.002),
                 )
                 self.assertTrue(math.isfinite(reference_item.length_drawing_units))
+
+
+    def test_entity_inventory_and_path_measurements_share_source_identity(self) -> None:
+        import ezdxf
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "inventory-measurement-contract.dxf"
+            doc = ezdxf.new("R2013")
+            doc.header["$INSUNITS"] = 4
+            doc.layers.new("CUT")
+            block = doc.blocks.new("CONTRACT_BLOCK")
+            block.add_line((0, 0), (3, 4), dxfattribs={"layer": "0"})
+            msp = doc.modelspace()
+            msp.add_line((0, 0), (3, 4), dxfattribs={"layer": "CUT"})
+            msp.add_circle((10, 10), 2, dxfattribs={"layer": "CUT"})
+            msp.add_arc((20, 20), 3, 0, 90, dxfattribs={"layer": "CUT"})
+            msp.add_lwpolyline(
+                [(0, 0), (3, 0), (3, 4)], dxfattribs={"layer": "CUT"}
+            )
+            msp.add_ellipse(
+                center=(30, 30), major_axis=(4, 0), ratio=0.5,
+                start_param=0, end_param=math.pi / 2,
+                dxfattribs={"layer": "CUT"},
+            )
+            msp.add_text("LABEL", dxfattribs={"height": 2, "layer": "NOT_PATH"})
+            insert = msp.add_blockref("CONTRACT_BLOCK", (40, 40), dxfattribs={"layer": "CUT"})
+            doc.saveas(path)
+
+            inventory = inspect_modelspace_entities(path)
+            report = measure_modelspace_paths(path)
+
+            self.assertEqual(inventory.modelspace_entity_count, 7)
+            self.assertEqual(report.entity_count, inventory.modelspace_entity_count)
+            self.assertEqual(report.expanded_entity_count, 7)
+            self.assertEqual(report.measured_path_count, 6)
+            source_by_index = {record.source_index: record for record in inventory.records}
+            self.assertEqual(len(source_by_index), inventory.modelspace_entity_count)
+
+            # Every measured path must point back to the exact source entity.
+            # For an expanded block leaf, the source identity is its INSERT.
+            for measurement in report.measurements:
+                source = source_by_index[measurement.source_index]
+                self.assertEqual(measurement.handle, source.handle)
+                self.assertEqual(measurement.layer, "CUT")
+                if source.entity_type == "INSERT":
+                    self.assertEqual(measurement.entity_type, "LINE")
+                    self.assertEqual(source.handle, insert.dxf.handle)
+                else:
+                    self.assertEqual(measurement.entity_type, source.entity_type)
+                    self.assertIsNotNone(source.geometry)
+
+            text_record = next(record for record in inventory.records if record.entity_type == "TEXT")
+            self.assertIsNone(text_record.geometry)
+            self.assertEqual(text_record.layer, "NOT_PATH")
 
 
 if __name__ == "__main__":
