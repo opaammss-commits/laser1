@@ -87,6 +87,10 @@ export function FinanceView({
     ? Math.round(financialSummary.net_profit_rial / 10)
     : totalRevenue - totalExpenses - totalRefunds;
 
+  const completedOrderDirectCosts = financialSummary
+    ? Math.round((financialSummary.material_cost_rial + financialSummary.order_cost_rial) / 10)
+    : 0;
+
   const calculatedReceivables = useMemo(
     () => orders
       .filter((o) => o.status !== 'cancelled')
@@ -214,7 +218,7 @@ export function FinanceView({
       {loading && <div role="status" className="rounded-lg border border-slate-200 dark:border-[#252c38] px-4 py-3 text-sm text-slate-500 dark:text-[#a5b0c2]">در حال بارگذاری دفتر مالی از SQLite…</div>}
       {error && <div role="alert" className="flex items-center justify-between gap-3 rounded-lg border border-rose-300/70 bg-rose-50 px-4 py-3 text-sm text-rose-800 dark:border-rose-900/60 dark:bg-rose-950/30 dark:text-rose-200"><span>{error}</span><button type="button" onClick={onRetry} className="rounded-md border border-current/30 px-3 py-1.5 text-xs font-medium">تلاش دوباره</button></div>}
       {/* KPI Summary Strip */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-6 gap-4">
         <div className="p-5 rounded-xl border border-slate-200 dark:border-[#252c38] bg-white dark:bg-[#141820]">
           <div className="flex items-center justify-between text-xs text-slate-500 dark:text-[#8b96aa]">
             <span>کل درآمد</span>
@@ -228,13 +232,19 @@ export function FinanceView({
 
         <div className="p-5 rounded-xl border border-slate-200 dark:border-[#252c38] bg-white dark:bg-[#141820]">
           <div className="flex items-center justify-between text-xs text-slate-500 dark:text-[#8b96aa]">
-            <span>کل هزینه‌ها</span>
+            <span>هزینه‌های پرداخت‌شده</span>
             <ArrowUpRight className="w-4 h-4 text-rose-500" />
           </div>
           <div className="mt-2 text-xl font-bold tabular-nums text-rose-600 dark:text-rose-400">
             {formatToman(totalExpenses)}
           </div>
-          <div className="mt-1 text-xs text-slate-400 dark:text-[#6e7a90]">مواد، برق، نگهداری و کارگاه</div>
+          <div className="mt-1 text-xs text-slate-400 dark:text-[#6e7a90]">پرداخت‌های خروجی ثبت‌شده در دفتر مالی</div>
+        </div>
+
+        <div className="p-5 rounded-xl border border-slate-200 dark:border-[#252c38] bg-white dark:bg-[#141820]">
+          <div className="text-xs text-slate-500 dark:text-[#8b96aa]">بهای تمام‌شده سفارش‌ها</div>
+          <div className="mt-2 text-xl font-bold tabular-nums text-slate-900 dark:text-[#edf0f5]">{formatToman(completedOrderDirectCosts)}</div>
+          <div className="mt-1 text-xs text-slate-400 dark:text-[#6e7a90]">مواد و هزینه‌های مستقیم سفارش‌های تکمیل‌شده</div>
         </div>
 
         <div className="p-5 rounded-xl border border-slate-200 dark:border-[#252c38] bg-white dark:bg-[#141820]">
