@@ -11,7 +11,9 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "engine"))
 
 from lasercalc_engine.dxf.measure import (  # noqa: E402
+    _flatten_spline_points,
     _require_finite,
+    MAX_SPLINE_FLATTENED_POINTS,
     measure_modelspace_paths,
 )
 
@@ -61,6 +63,28 @@ class DxfPathMeasurementTests(unittest.TestCase):
                 with self.subTest(options=options):
                     with self.assertRaises(ValueError):
                         measure_modelspace_paths(path, **options)
+
+    def test_spline_flattening_stops_at_hard_point_limit(self) -> None:
+        class OversizedSpline:
+            def flattening(self, *, distance):
+                for index in range(MAX_SPLINE_FLATTENED_POINTS + 1):
+                    yield index
+
+        with self.assertRaisesRegex(ValueError, "SPLINE flattening exceeds"):
+            _flatten_spline_points(OversizedSpline(), 0.01)
+
+    def test_spline_tolerance_must_be_finite(self) -> None:
+        import ezdxf
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "tolerance.dxf"
+            doc = ezdxf.new()
+            doc.modelspace().add_line((0, 0), (1, 0))
+            doc.saveas(path)
+            for value in (float("nan"), float("inf"), float("-inf")):
+                with self.subTest(tolerance=value):
+                    with self.assertRaises(ValueError):
+                        measure_modelspace_paths(path, spline_tolerance=value)
 
     def test_non_finite_geometry_values_are_rejected(self) -> None:
         for values in ((float("nan"),), (float("inf"),), (1.0, float("-inf"))):
