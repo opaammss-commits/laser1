@@ -43,16 +43,18 @@ const loadAndMapFixture = async (fixtureName) => {
   }
 
   // Loading a drawing must render the real geometry returned by the Python sidecar.
-  const previewSvg = $('svg[aria-label="پیش‌نمایش هندسه دوبعدی فایل DXF"]');
+  const previewSvg = $(byTestId('dxf-preview-svg'));
   await previewSvg.waitForDisplayed({ timeout: 30000 });
-  await browser.waitUntil(async () => (
-    await previewSvg.$('polyline, polygon').length >= 4
-  ), {
+  await browser.waitUntil(async () => {
+    const paths = await previewSvg.$('polyline, polygon');
+    return paths.length >= 4;
+  }, {
     timeout: 15000,
     interval: 250,
     timeoutMsg: `DXF preview did not render the four rectangle paths for ${fixtureName}`,
   });
-  const previewPathCount = await previewSvg.$('polyline, polygon').length;
+  const previewPaths = await previewSvg.$('polyline, polygon');
+  const previewPathCount = previewPaths.length;
   assert.equal(previewPathCount, 4, 'preview should render all four fixture edges');
 
   const layerOperation = await $('select[aria-label="نوع عملیات لایه CUT_RED"]');
