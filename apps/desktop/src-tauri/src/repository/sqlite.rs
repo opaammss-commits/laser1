@@ -97,6 +97,18 @@ impl SqliteLocalRepository {
         &self.db_path
     }
 
+    /// Runs one repository operation while holding the connection lock.
+    /// Callers must use a SQLite transaction for multi-row writes.
+    pub(crate) fn with_connection<T>(
+        &self,
+        operation: impl FnOnce(&mut Connection) -> Result<T, RepoError>,
+    ) -> Result<T, RepoError> {
+        let mut guard = self.conn.lock()
+            .map_err(|_| RepoError::Storage("Repository lock poisoned".to_string()))?;
+        let conn = guard.as_mut().ok_or(RepoError::Closed)?;
+        operation(conn)
+    }
+
     /// Explicitly closes the underlying SQLite connection and surfaces any close error.
     pub fn close_connection(&self) -> Result<(), RepoError> {
         let maybe_conn = self
