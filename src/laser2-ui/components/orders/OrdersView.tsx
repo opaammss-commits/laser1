@@ -45,7 +45,6 @@ const STATUS_FILTER_OPTIONS: { value: OrderStatus | 'all'; label: string }[] = [
   { value: 'new', label: 'جدید' },
   { value: 'in_progress', label: 'در حال انجام' },
   { value: 'completed', label: 'تکمیل شده' },
-  { value: 'delivered', label: 'تحویل شده' },
   { value: 'cancelled', label: 'لغو شده' },
 ];
 
@@ -639,7 +638,6 @@ export function OrdersView({
                 <option value="new">جدید</option>
                 <option value="in_progress">در حال انجام</option>
                 <option value="completed">تکمیل شده</option>
-                <option value="delivered" disabled>تحویل شده (به‌زودی)</option>
                 <option value="cancelled">لغو شده</option>
               </select>
             </div>
