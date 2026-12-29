@@ -496,7 +496,6 @@ fn validate_order(mut input:OrderInput)->Result<OrderInput,RepoError>{
             return Err(RepoError::Validation("Order quantities, prices, lengths, times, and costs must be non-negative (quantity must be positive)".into()));
         }
         item.product_id=item.product_id.as_ref().map(|v|validate_id(v)).transpose()?;
-        item.product_id=item.product_id.take();
         let _=item.unit_price_rial.checked_mul(item.quantity_milli).ok_or_else(||RepoError::Validation("Order line total overflows supported integer range".into()))?;
     }
     Ok(input)
