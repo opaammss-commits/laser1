@@ -4,14 +4,12 @@ import { DashboardView } from './components/dashboard/DashboardView';
 import { DxfCalculatorView } from './components/dxf/DxfCalculatorView';
 import { FinanceView } from './components/finance/FinanceView';
 import { InventoryView } from './components/inventory/InventoryView';
-import { ProfilesView } from '../components/ProfilesView';
-import { BenchmarkCanvasView } from '../components/BenchmarkCanvasView';
 import { Header } from './components/layout/Header';
 import { Sidebar } from './components/layout/Sidebar';
 import { MachinesView } from './components/machines/MachinesView';
 import { OrdersView } from './components/orders/OrdersView';
 import { Toast, type ToastMessage } from './components/ui/Toast';
-import { archiveMaterial, createMaterial, createOrder, listCustomers, listMaterials, listOrders, recordInventoryMovement, recordOrderPayment, toTomanFromRial, updateMaterial, updateOrder, updateOrderStatus, type DesktopMaterial, type DesktopOrder } from './services/desktopApi';
+import { archiveCustomer, archiveMaterial, createCustomer, createMaterial, createOrder, getFinancialSummary, listCashOutflows, listCustomers, listMaterials, listOrderPayments, listOrders, recordCashOutflow, recordInventoryMovement, recordOrderPayment, toTomanFromRial, updateCustomer, updateMaterial, updateOrder, updateOrderStatus, type DesktopFinancialSummary, type DesktopMaterial, type DesktopOrder } from './services/desktopApi';
 import {
   INITIAL_ACTIVITIES,
   INITIAL_CONSUMPTION_LOGS,
@@ -19,7 +17,6 @@ import {
   INITIAL_MACHINES,
   INITIAL_MATERIALS,
   INITIAL_ORDERS,
-  INITIAL_TRANSACTIONS,
 } from './data/mockData';
 import type {
   ActivityItem,
@@ -32,7 +29,7 @@ import type {
   OrderStatus,
   Transaction,
 } from './types/lasercalc';
-import { createId, getTodayIso, toPersianDigits } from './utils/formatters';
+import { createId, toPersianDigits } from './utils/formatters';
 
 const THEME_STORAGE_KEY = 'lasercalc_theme';
 
@@ -71,7 +68,7 @@ export default function App() {
     return saved === 'light' ? 'light' : 'dark';
   });
 
-  const [activeSection, setActiveSection] = useState<NavSection>('dxf');
+  const [activeSection, setActiveSection] = useState<NavSection>('dashboard');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   // Separated mock domain state (ready to connect to Tauri backend commands later)
@@ -80,7 +77,7 @@ export default function App() {
   const [consumptionLogs, setConsumptionLogs] = useState<ConsumptionLog[]>(
     INITIAL_CONSUMPTION_LOGS,
   );
-  const [customers, setCustomers] = useState<Customer[]>(INITIAL_CUSTOMERS);
+  const [customers] = useState<Customer[]>(INITIAL_CUSTOMERS);
   const [orders, setOrders] = useState<Order[]>(INITIAL_ORDERS);
   const [persistentOrders, setPersistentOrders] = useState<Order[]>([]);
   const [persistentOrderRecords, setPersistentOrderRecords] = useState<DesktopOrder[]>([]);
@@ -90,7 +87,10 @@ export default function App() {
   const [inventoryError, setInventoryError] = useState<string | null>(null);
   const [ordersLoading, setOrdersLoading] = useState(false);
   const [ordersError, setOrdersError] = useState<string | null>(null);
-  const [transactions, setTransactions] = useState<Transaction[]>(INITIAL_TRANSACTIONS);
+  const [transactions, setTransactions] = useState<Transaction[]>([]);
+  const [financialSummary, setFinancialSummary] = useState<DesktopFinancialSummary | null>(null);
+  const [financeLoading, setFinanceLoading] = useState(false);
+  const [financeError, setFinanceError] = useState<string | null>(null);
   const [activities, setActivities] = useState<ActivityItem[]>(INITIAL_ACTIVITIES);
 
   const [orderPrefill, setOrderPrefill] = useState<{
@@ -148,7 +148,7 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (activeSection === 'orders') void loadPersistentOrders();
+    if (activeSection === 'orders' || activeSection === 'customers') void loadPersistentOrders();
   }, [activeSection, loadPersistentOrders]);
 
   const loadPersistentInventory = useCallback(async () => {
@@ -166,6 +166,67 @@ export default function App() {
   useEffect(() => {
     if (activeSection === 'inventory') void loadPersistentInventory();
   }, [activeSection, loadPersistentInventory]);
+
+  const loadPersistentFinance = useCallback(async () => {
+    setFinanceLoading(true);
+    setFinanceError(null);
+    try {
+      const [apiOrders, apiCustomers, outflows, summary] = await Promise.all([
+        listOrders(), listCustomers(), listCashOutflows(), getFinancialSummary(),
+      ]);
+      const paymentGroups = await Promise.all(apiOrders.map((order) => listOrderPayments(order.id)));
+      const orderById = new Map(apiOrders.map((order) => [order.id, order]));
+      const incoming = paymentGroups.flat().map((payment): Transaction => {
+        const order = payment.order_id ? orderById.get(payment.order_id) : undefined;
+        return {
+          id: payment.id,
+          date: payment.paid_at.slice(0, 10),
+          type: 'income',
+          amount: toTomanFromRial(payment.amount_rial),
+          title: payment.note?.trim() || `دریافت سفارش ${order?.order_number ?? ''}`.trim(),
+          description: payment.note ?? undefined,
+          paymentType: 'partial',
+          customerId: order?.customer_id ?? undefined,
+          orderId: payment.order_id ?? undefined,
+        };
+      });
+      const outgoing = outflows.map((payment): Transaction => {
+        const category = payment.category === 'material_purchase'
+          ? 'materials'
+          : ['maintenance', 'electricity', 'workshop', 'tools', 'other'].includes(payment.category ?? '')
+            ? payment.category as NonNullable<Transaction['expenseCategory']>
+            : 'other';
+        return {
+          id: payment.id,
+          date: payment.paid_at.slice(0, 10),
+          type: 'expense',
+          amount: toTomanFromRial(payment.amount_rial),
+          title: payment.note?.trim() || 'هزینه ثبت‌شده',
+          description: payment.note ?? undefined,
+          expenseCategory: category,
+        };
+      });
+      setPersistentOrderRecords(apiOrders);
+      setPersistentOrders(apiOrders.map(mapDesktopOrder));
+      setPersistentCustomers(apiCustomers.map((customer) => ({
+        id: customer.id,
+        name: customer.full_name,
+        phone: customer.phone ?? '',
+        notes: customer.notes ?? undefined,
+        createdAt: customer.created_at.slice(0, 10),
+      })));
+      setTransactions([...incoming, ...outgoing].sort((a, b) => b.date.localeCompare(a.date)));
+      setFinancialSummary(summary);
+    } catch (error) {
+      setFinanceError(error instanceof Error ? error.message : 'بارگذاری اطلاعات مالی ناموفق بود.');
+    } finally {
+      setFinanceLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (activeSection === 'finance') void loadPersistentFinance();
+  }, [activeSection, loadPersistentFinance]);
 
   const notify = useCallback((text: string, tone: 'success' | 'info' = 'success') => {
     if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
@@ -277,27 +338,36 @@ export default function App() {
     notify('متریال بایگانی شد؛ سوابق قبلی حفظ شده‌اند.', 'info');
   };
 
-  // Handlers: Customers
-  const handleSaveCustomer = (
+  // Customer records are stored in SQLite; the UI never mutates a local customer copy.
+  const handleSaveCustomer = async (
     payload: Omit<Customer, 'id' | 'createdAt'> & { id?: string },
   ) => {
-    if (payload.id) {
-      setCustomers((prev) =>
-        prev.map((c) => (c.id === payload.id ? { ...c, ...payload } : c)),
-      );
-      notify('اطلاعات مشتری ذخیره شد.');
-    } else {
-      setCustomers((prev) => [
-        { ...payload, id: createId('c'), createdAt: getTodayIso() },
-        ...prev,
-      ]);
-      notify('مشتری جدید با موفقیت ثبت شد.');
+    try {
+      const input = {
+        fullName: payload.name,
+        phone: payload.phone,
+        notes: payload.notes,
+      };
+      if (payload.id) {
+        await updateCustomer({ ...input, id: payload.id });
+      } else {
+        await createCustomer(input);
+      }
+      await loadPersistentOrders();
+      notify(payload.id ? 'اطلاعات مشتری در پایگاه داده به‌روزرسانی شد.' : 'مشتری در پایگاه داده ثبت شد.');
+    } catch (error) {
+      notify(error instanceof Error ? error.message : 'ذخیره مشتری ناموفق بود.', 'info');
     }
   };
 
-  const handleDeleteCustomer = (customerId: string) => {
-    setCustomers((prev) => prev.filter((c) => c.id !== customerId));
-    notify('مشتری حذف شد.', 'info');
+  const handleDeleteCustomer = async (customerId: string) => {
+    try {
+      await archiveCustomer(customerId);
+      await loadPersistentOrders();
+      notify('مشتری بایگانی شد؛ سوابق سفارش‌ها حفظ شده‌اند.', 'info');
+    } catch (error) {
+      notify(error instanceof Error ? error.message : 'بایگانی مشتری ناموفق بود.', 'info');
+    }
   };
 
   // Handlers: Orders — all reads and writes go through the persistent SQLite repository.
@@ -412,31 +482,39 @@ export default function App() {
     notify('حذف سفارش تا زمان اضافه‌شدن API امن حذف، غیرفعال است.', 'info');
   };
 
-  // Handlers: Finance
-  const handleAddTransaction = (tx: Omit<Transaction, 'id'>) => {
-    setTransactions((prev) => [{ ...tx, id: createId('tr') }, ...prev]);
-
-    if (tx.type === 'income' && tx.orderId) {
-      setOrders((prev) =>
-        prev.map((o) =>
-          o.id === tx.orderId
-            ? { ...o, paidAmount: Math.min(o.totalAmount, o.paidAmount + tx.amount) }
-            : o,
-        ),
-      );
+  // Finance entries are immutable ledger records stored in SQLite.
+  const handleAddTransaction = async (tx: Omit<Transaction, 'id'>) => {
+    try {
+      const paidAt = `${tx.date}T12:00:00Z`;
+      const note = [tx.title, tx.description].filter(Boolean).join(' — ');
+      if (tx.type === 'income') {
+        if (!tx.orderId) throw new Error('برای ثبت دریافتی، ابتدا سفارش مرتبط را انتخاب کنید.');
+        await recordOrderPayment({
+          orderId: tx.orderId,
+          amountToman: tx.amount,
+          note,
+          paidAt,
+          paymentMethod: 'cash',
+        });
+      } else {
+        await recordCashOutflow({
+          amountToman: tx.amount,
+          category: tx.expenseCategory === 'materials' ? 'material_purchase' : tx.expenseCategory ?? 'other',
+          note,
+          paidAt,
+          paymentMethod: 'cash',
+        });
+      }
+      await loadPersistentFinance();
+      notify(tx.type === 'income' ? 'دریافتی در دفتر مالی SQLite ثبت شد.' : 'هزینه در دفتر مالی SQLite ثبت شد.');
+      pushActivity(tx.type === 'income' ? 'ثبت دریافتی' : 'ثبت هزینه', tx.title, 'finance');
+    } catch (error) {
+      notify(error instanceof Error ? error.message : 'ثبت تراکنش ناموفق بود.', 'info');
     }
-
-    notify(tx.type === 'income' ? 'درآمد جدید ثبت شد.' : 'هزینه جدید ثبت شد.');
-    pushActivity(
-      tx.type === 'income' ? 'ثبت درآمد جدید' : 'ثبت هزینه جدید',
-      tx.title,
-      'finance',
-    );
   };
 
-  const handleDeleteTransaction = (txId: string) => {
-    setTransactions((prev) => prev.filter((t) => t.id !== txId));
-    notify('تراکنش حذف شد.', 'info');
+  const handleDeleteTransaction = (_txId: string) => {
+    notify('سوابق مالی دفتر کل مستقیماً حذف نمی‌شوند؛ اصلاح آن‌ها باید با ثبت سند معکوس انجام شود.', 'info');
   };
 
   return (
@@ -511,15 +589,12 @@ export default function App() {
 
           {activeSection === 'customers' && (
             <CustomersView
-              customers={customers}
-              orders={orders}
+              customers={persistentCustomers}
+              orders={persistentOrders}
               onSaveCustomer={handleSaveCustomer}
               onDeleteCustomer={handleDeleteCustomer}
             />
           )}
-
-          {activeSection === 'profiles' && <ProfilesView />}
-          {activeSection === 'benchmark' && <BenchmarkCanvasView theme={theme} />}
 
           {activeSection === 'inventory' && (
             <InventoryView
@@ -536,8 +611,12 @@ export default function App() {
           {activeSection === 'finance' && (
             <FinanceView
               transactions={transactions}
-              orders={orders}
-              customers={customers}
+              orders={persistentOrders}
+              customers={persistentCustomers}
+              financialSummary={financialSummary}
+              loading={financeLoading}
+              error={financeError}
+              onRetry={() => void loadPersistentFinance()}
               onAddTransaction={handleAddTransaction}
               onDeleteTransaction={handleDeleteTransaction}
             />

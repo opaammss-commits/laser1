@@ -1,11 +1,13 @@
 import {
   ClipboardList,
-  Database,
+  Cpu,
   FileCode2,
-  Gauge,
+  Home,
   Layers,
   Moon,
   Sun,
+  Users,
+  Wallet,
   X,
 } from 'lucide-react';
 import type { NavSection } from '../../types/lasercalc';
@@ -25,12 +27,14 @@ interface SidebarProps {
 const MANAGEMENT_ITEMS: {
   id: NavSection;
   label: string;
-  icon: typeof FileCode2;
+  icon: typeof Home;
 }[] = [
+  { id: 'dxf', label: 'محاسبه و نمایش DXF', icon: FileCode2 },
   { id: 'orders', label: 'مدیریت سفارش‌ها', icon: ClipboardList },
+  { id: 'machines', label: 'مدیریت دستگاه‌ها', icon: Cpu },
+  { id: 'customers', label: 'مدیریت مشتریان', icon: Users },
   { id: 'inventory', label: 'مدیریت مواد و انبار', icon: Layers },
-  { id: 'profiles', label: 'پروفایل دستگاه و مواد', icon: Database },
-  { id: 'benchmark', label: 'آزمون کارایی فنی', icon: Gauge },
+  { id: 'finance', label: 'مدیریت مالی', icon: Wallet },
 ];
 
 export function Sidebar({
@@ -53,9 +57,8 @@ export function Sidebar({
       {/* Brand Header */}
       <div className="h-16 px-5 flex items-center justify-between border-b border-slate-200 dark:border-[#222834] shrink-0">
         <button
-          data-testid="nav-dxf-tab"
           type="button"
-          onClick={() => handleSelect('dxf')}
+          onClick={() => handleSelect('dashboard')}
           className="flex items-center gap-2.5 text-start cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 rounded-lg"
         >
           <span className="w-8 h-8 rounded-lg bg-amber-600/15 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
@@ -98,16 +101,16 @@ export function Sidebar({
       <nav className="flex-1 overflow-y-auto px-3 py-4 flex flex-col gap-1" aria-label="منوی اصلی">
         <button
           type="button"
-          onClick={() => handleSelect('dxf')}
+          onClick={() => handleSelect('dashboard')}
           className={`w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors cursor-pointer whitespace-nowrap ${
-            activeSection === 'dxf'
+            activeSection === 'dashboard'
               ? 'bg-amber-600/12 text-amber-700 dark:text-amber-400'
               : 'text-slate-600 dark:text-[#a5b0c2] hover:bg-slate-100 dark:hover:bg-[#1a202b] hover:text-slate-900 dark:hover:text-[#edf0f5]'
           }`}
         >
           <span className="flex items-center gap-2.5 min-w-0">
-            <FileCode2 className="w-4 h-4 shrink-0" />
-            <span className="truncate">محاسبه و نمایش DXF</span>
+            <Home className="w-4 h-4 shrink-0" />
+            <span className="truncate">داشبورد کارگاه</span>
           </span>
         </button>
 
@@ -130,9 +133,8 @@ export function Sidebar({
           return (
             <button
               key={item.id}
-              data-testid={item.id === 'profiles' ? 'nav-profiles-tab' : item.id === 'benchmark' ? 'nav-benchmark-tab' : undefined}
-              type="button"
               onClick={() => handleSelect(item.id)}
+              data-testid={`nav-${item.id}-tab`}
               className={`w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors cursor-pointer whitespace-nowrap ${
                 isActive
                   ? 'bg-amber-600/12 text-amber-700 dark:text-amber-400'

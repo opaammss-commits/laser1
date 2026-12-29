@@ -201,6 +201,7 @@ export function OrdersView({
           <button
             type="button"
             onClick={openNewForm}
+            data-testid="order-add"
             className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium bg-amber-600 hover:bg-amber-700 text-white transition-colors cursor-pointer whitespace-nowrap shrink-0"
           >
             <Plus className="w-4 h-4" />
@@ -447,6 +448,7 @@ export function OrdersView({
               <select
                 required
                 value={customerId}
+                data-testid="order-customer"
                 onChange={(e) => setCustomerId(e.target.value)}
                 className="w-full h-10 px-3 rounded-lg border border-slate-200 dark:border-[#2b3342] bg-slate-50 dark:bg-[#0f131a] text-sm text-slate-900 dark:text-[#edf0f5]"
               >
@@ -481,6 +483,7 @@ export function OrdersView({
               required
               rows={2}
               value={description}
+              data-testid="order-description"
               onChange={(e) => setDescription(e.target.value)}
               placeholder="مثلاً: برش ۱۰ عدد جعبه هدیه MDF ۳ میل"
               className="w-full p-3 rounded-lg border border-slate-200 dark:border-[#2b3342] bg-slate-50 dark:bg-[#0f131a] text-sm text-slate-900 dark:text-[#edf0f5]"
@@ -584,6 +587,7 @@ export function OrdersView({
                 min={0}
                 step={10000}
                 value={totalAmount}
+                data-testid="order-total"
                 onChange={(e) => setTotalAmount(Number(e.target.value) || 0)}
                 dir="ltr"
                 className="w-full h-10 px-3 rounded-lg border border-slate-200 dark:border-[#2b3342] bg-slate-50 dark:bg-[#0f131a] text-sm font-mono tabular-nums text-slate-900 dark:text-[#edf0f5]"
@@ -699,6 +703,7 @@ export function OrdersView({
               type="number"
               min={1000}
               value={paymentAmount}
+              data-testid="order-payment-amount"
               onChange={(e) => setPaymentAmount(Number(e.target.value) || 0)}
               dir="ltr"
               className="w-full h-10 px-3 rounded-lg border border-slate-200 dark:border-[#2b3342] bg-slate-50 dark:bg-[#0f131a] text-sm font-mono tabular-nums text-slate-900 dark:text-[#edf0f5]"
