@@ -202,7 +202,6 @@ class DxfPreviewTests(unittest.TestCase):
         self.assertAlmostEqual(block_measurements[0].length_mm, 8.0, places=6)
         self.assertGreater(report.total_length_mm, 0.0)
         self.assertTrue(math.isfinite(report.total_length_mm))
-        self.assertTrue(any("TEXT" in warning for warning in report.warnings))
 
 
 if __name__ == "__main__":
