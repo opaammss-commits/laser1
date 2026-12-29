@@ -18,6 +18,24 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "engine"))
 
 from lasercalc_engine.rpc.framing import MAX_FRAME_BYTES, FrameError, read_frame, write_frame  # noqa: E402
+from lasercalc_engine.rpc.jobs import JobRegistry  # noqa: E402
+
+
+
+class JobRegistryTests(unittest.TestCase):
+    def test_cancel_all_signals_every_active_job(self) -> None:
+        registry = JobRegistry()
+        first = registry.register("first")
+        second = registry.register("second")
+
+        registry.cancel_all()
+
+        self.assertTrue(first.is_cancelled())
+        self.assertTrue(second.is_cancelled())
+        self.assertTrue(registry.cancel("first"))
+        registry.finish("first")
+        self.assertFalse(registry.cancel("first"))
+
 
 
 class FramingUnitTests(unittest.TestCase):
