@@ -1204,3 +1204,75 @@ fn material_stock_unit_cannot_change_after_order_material_snapshot() {
     assert_eq!(unchanged[0].stock_unit, "sheet");
     repo.close().expect("close repository");
 }
+
+
+#[test]
+fn create_material_with_opening_stock_commits_material_and_ledger_together() {
+    let root = TempDataRoot::new("atomic-opening-stock-success");
+    let repo = SqliteLocalRepository::open_in_data_root(root.path()).expect("open repository");
+    let created = repo.create_material_with_opening_stock(
+        &NewMaterial {
+            name: "MDF 3mm".to_string(),
+            material_type: "mdf".to_string(),
+            thickness_microns: Some(3000),
+            stock_unit: "sheet".to_string(),
+            reorder_level_milli: 1000,
+            default_unit_cost_rial: 850_000,
+        },
+        2500,
+        Some("Opening stock"),
+    ).expect("atomic material creation should succeed");
+
+    assert_eq!(created.stock_quantity_milli, 2500);
+    let conn = Connection::open(repo.db_path()).expect("open verification connection");
+    let movement_count: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM inventory_movements WHERE material_id = ?1",
+        [&created.id],
+        |row| row.get(0),
+    ).expect("count opening movement");
+    assert_eq!(movement_count, 1);
+    let movement: (i64, i64, String) = conn.query_row(
+        "SELECT quantity_delta_milli, unit_cost_rial, movement_type
+         FROM inventory_movements WHERE material_id = ?1",
+        [&created.id],
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+    ).expect("read opening movement");
+    assert_eq!(movement, (2500, 850_000, "purchase".to_string()));
+    conn.close().expect("close verification connection");
+    repo.close().expect("close repository");
+}
+
+#[test]
+fn failed_opening_stock_insert_rolls_back_material_creation() {
+    let root = TempDataRoot::new("atomic-opening-stock-rollback");
+    let repo = SqliteLocalRepository::open_in_data_root(root.path()).expect("open repository");
+    let db_path = repo.db_path().to_path_buf();
+    let conn = Connection::open(&db_path).expect("open trigger connection");
+    conn.execute_batch(
+        "CREATE TRIGGER reject_opening_stock
+         BEFORE INSERT ON inventory_movements
+         BEGIN
+             SELECT RAISE(ABORT, 'forced opening stock failure');
+         END;"
+    ).expect("install failure trigger");
+    conn.close().expect("close trigger connection");
+
+    let result = repo.create_material_with_opening_stock(
+        &NewMaterial {
+            name: "Plywood 3mm".to_string(),
+            material_type: "plywood".to_string(),
+            thickness_microns: Some(3000),
+            stock_unit: "sheet".to_string(),
+            reorder_level_milli: 0,
+            default_unit_cost_rial: 700_000,
+        },
+        1000,
+        Some("Must roll back"),
+    );
+    assert!(result.is_err(), "trigger should reject the opening movement");
+    assert!(
+        repo.list_materials(None).expect("list materials").is_empty(),
+        "material row must roll back when its opening movement fails"
+    );
+    repo.close().expect("close repository");
+}
