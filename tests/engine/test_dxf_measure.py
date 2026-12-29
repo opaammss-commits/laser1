@@ -691,5 +691,119 @@ class DxfPathMeasurementTests(unittest.TestCase):
             )
 
 
+
+    def test_self_referencing_block_is_skipped_without_losing_other_paths(self) -> None:
+        import ezdxf
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "self-cycle.dxf"
+            doc = ezdxf.new("R2013")
+            block = doc.blocks.new("SELF")
+            block.add_line((0, 0), (3, 4))
+            block.add_blockref("SELF", (10, 0))
+            msp = doc.modelspace()
+            msp.add_line((0, 10), (0, 15))
+            msp.add_blockref("SELF", (0, 0))
+            doc.saveas(path)
+
+            report = measure_modelspace_paths(path)
+            self.assertEqual(report.measured_path_count, 2)
+            self.assertAlmostEqual(report.total_length_drawing_units, 10.0)
+            self.assertTrue(any("Recursive block reference" in item for item in report.warnings))
+
+    def test_indirect_block_cycle_is_skipped_and_valid_sibling_is_measured(self) -> None:
+        import ezdxf
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "indirect-cycle.dxf"
+            doc = ezdxf.new("R2013")
+            block_a = doc.blocks.new("CYCLE_A")
+            block_b = doc.blocks.new("CYCLE_B")
+            block_a.add_line((0, 0), (6, 0))
+            block_a.add_blockref("CYCLE_B", (0, 0))
+            block_b.add_line((0, 0), (0, 8))
+            block_b.add_blockref("CYCLE_A", (0, 0))
+            doc.modelspace().add_blockref("CYCLE_A", (0, 0))
+            doc.saveas(path)
+
+            report = measure_modelspace_paths(path)
+            self.assertEqual(report.measured_path_count, 2)
+            self.assertAlmostEqual(report.total_length_drawing_units, 14.0)
+            self.assertTrue(any("Recursive block reference" in item for item in report.warnings))
+
+    def test_block_depth_limit_reports_truncation_and_preserves_shallow_paths(self) -> None:
+        import ezdxf
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "deep-blocks.dxf"
+            doc = ezdxf.new("R2013")
+            leaf = doc.blocks.new("DEPTH_3")
+            leaf.add_line((0, 0), (3, 4))
+            middle = doc.blocks.new("DEPTH_2")
+            middle.add_blockref("DEPTH_3", (0, 0))
+            outer = doc.blocks.new("DEPTH_1")
+            outer.add_blockref("DEPTH_2", (0, 0))
+            msp = doc.modelspace()
+            msp.add_line((0, 0), (0, 2))
+            msp.add_blockref("DEPTH_1", (0, 0))
+            doc.saveas(path)
+
+            allowed = measure_modelspace_paths(path, max_block_depth=3)
+            self.assertEqual(allowed.measured_path_count, 2)
+            self.assertAlmostEqual(allowed.total_length_drawing_units, 7.0)
+
+            limited = measure_modelspace_paths(path, max_block_depth=2)
+            self.assertEqual(limited.measured_path_count, 1)
+            self.assertAlmostEqual(limited.total_length_drawing_units, 2.0)
+            self.assertTrue(any("Maximum block nesting depth (2)" in item for item in limited.warnings))
+
+    def test_non_path_annotations_are_not_counted_as_cut_paths(self) -> None:
+        import ezdxf
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "annotations.dxf"
+            doc = ezdxf.new("R2013")
+            msp = doc.modelspace()
+            msp.add_line((0, 0), (3, 4))
+            msp.add_text("LABEL", dxfattribs={"height": 2})
+            msp.add_point((10, 10))
+            doc.saveas(path)
+
+            report = measure_modelspace_paths(path)
+            self.assertEqual(report.entity_count, 3)
+            self.assertEqual(report.measured_path_count, 1)
+            self.assertAlmostEqual(report.total_length_drawing_units, 5.0)
+            self.assertEqual(dict(report.expanded_entity_type_counts)["TEXT"], 1)
+            self.assertEqual(dict(report.expanded_entity_type_counts)["POINT"], 1)
+
+    def test_transform_logger_skips_are_visible_and_do_not_drop_sibling_geometry(self) -> None:
+        import ezdxf
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "transform-warning.dxf"
+            doc = ezdxf.new("R2013")
+            block = doc.blocks.new("PART_WITH_BAD_ENTITY")
+            block.add_line((0, 0), (3, 4))
+            doc.modelspace().add_blockref("PART_WITH_BAD_ENTITY", (0, 0))
+            doc.saveas(path)
+
+            class FakeLogger:
+                def __iter__(self):
+                    return iter((SimpleNamespace(msg="entity cannot be transformed"),))
+
+            real_copies = __import__("ezdxf.transform", fromlist=["copies"]).copies
+
+            def copies_with_one_skipped(entities, *, m):
+                if entities[0].dxftype() == "LINE":
+                    return FakeLogger(), []
+                return real_copies(entities, m=m)
+
+            with patch("ezdxf.transform.copies", side_effect=copies_with_one_skipped):
+                report = measure_modelspace_paths(path)
+
+            self.assertEqual(report.measured_path_count, 0)
+            self.assertTrue(any("entity cannot be transformed" in item for item in report.warnings))
+
+
 if __name__ == "__main__":
     unittest.main()
