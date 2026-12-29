@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import path from 'node:path';
 
 const byTestId = (id) => $(`[data-testid="${id}"]`);
 
@@ -15,7 +16,17 @@ describe('LaserCalc laser2 DXF workspace', () => {
     await picker.waitForDisplayed();
     await picker.waitForEnabled();
 
+    const fixtureName = 'profile-smoke.dxf';
+    const fixturePath = path.resolve('tests/e2e/fixtures', fixtureName);
+    await browser.execute((selectedPath) => {
+      window.__LASERCALC_E2E__ = { consumeDxfPath: () => selectedPath };
+    }, fixturePath);
+    await picker.click();
+
+    const canvas = byTestId('dxf-preview-canvas');
+    await canvas.waitForDisplayed({ timeout: 30000 });
     const bodyText = await $('body').getText();
+    assert.ok(bodyText.includes(fixtureName));
     assert.ok(bodyText.includes('تحلیل واقعی فایل DXF'));
     assert.ok(bodyText.includes('بدون تغییر یا چیدمان مجدد فایل'));
   });
