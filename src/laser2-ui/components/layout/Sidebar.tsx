@@ -5,6 +5,7 @@ import {
   Home,
   Layers,
   Moon,
+  Package,
   Sun,
   Users,
   Wallet,
@@ -31,6 +32,7 @@ const MANAGEMENT_ITEMS: {
 }[] = [
   { id: 'dashboard', label: 'داشبورد کارگاه', icon: Home },
   { id: 'orders', label: 'مدیریت سفارش‌ها', icon: ClipboardList },
+  { id: 'products', label: 'مدیریت محصولات', icon: Package },
   { id: 'machines', label: 'مدیریت دستگاه‌ها', icon: Cpu },
   { id: 'customers', label: 'مدیریت مشتریان', icon: Users },
   { id: 'inventory', label: 'مدیریت مواد و انبار', icon: Layers },
