@@ -114,6 +114,14 @@ export interface DesktopCustomer {
   updated_at: string;
 }
 
+export interface DesktopOrderItemMaterial {
+  material_id: string;
+  material_name: string;
+  stock_unit: string;
+  quantity_milli: number;
+  unit_cost_rial: number;
+}
+
 export interface DesktopOrderItem {
   id: string;
   description: string;
@@ -121,6 +129,20 @@ export interface DesktopOrderItem {
   unit_price_rial: number;
   line_total_rial: number;
   material_cost_rial: number;
+  materials: DesktopOrderItemMaterial[];
+}
+
+export interface DesktopMaterial {
+  id: string;
+  name: string;
+  material_type: string;
+  thickness_microns: number | null;
+  stock_unit: string;
+  reorder_level_milli: number;
+  default_unit_cost_rial: number;
+  stock_quantity_milli: number;
+  created_at: string;
+  updated_at: string;
 }
 
 export interface DesktopOrder {
@@ -147,6 +169,7 @@ export interface CreateDesktopOrderInput {
   description: string;
   totalToman: number;
   notes?: string;
+  materials?: Array<{ materialId: string; quantityMilli: number }>;
 }
 
 export interface RecordDesktopPaymentInput {
@@ -158,6 +181,10 @@ export interface RecordDesktopPaymentInput {
 
 export async function listCustomers(): Promise<DesktopCustomer[]> {
   return invokeCommand<DesktopCustomer[]>('list_customers', { search: null });
+}
+
+export async function listMaterials(search?: string): Promise<DesktopMaterial[]> {
+  return invokeCommand<DesktopMaterial[]>('list_materials', { search: search?.trim() || null });
 }
 
 export async function listOrders(search?: string): Promise<DesktopOrder[]> {
@@ -179,7 +206,10 @@ export async function createOrder(input: CreateDesktopOrderInput): Promise<Deskt
         description,
         quantity_milli: 1000,
         unit_price_rial: unitPriceRial,
-        materials: [],
+        materials: (input.materials ?? []).map((material) => ({
+          material_id: material.materialId,
+          quantity_milli: material.quantityMilli,
+        })),
       }],
       discount_rial: 0,
       tax_rial: 0,
