@@ -13,6 +13,7 @@ const SECTION_TITLES: Record<NavSection, string> = {
   dashboard: 'داشبورد کارگاه',
   dxf: 'محاسبه و نمایش DXF',
   orders: 'مدیریت سفارش‌ها',
+  products: 'مدیریت محصولات',
   machines: 'مدیریت دستگاه‌ها',
   customers: 'مدیریت مشتریان',
   inventory: 'مدیریت مواد و انبار',
