@@ -6,7 +6,7 @@
 
 ## Decision
 
-Extend the existing SQLite schema additively with migrations v2 and v3. Do not create a second database, a second repository implementation, or a parallel financial arithmetic layer.
+Extend the existing SQLite schema additively with migrations v2, v3 and v4. Do not create a second database, a second repository implementation, or a parallel financial arithmetic layer.
 
 All persisted monetary values use signed 64-bit integer Rial, matching the existing Rust `MoneyAmount` core and ADR-001. Quantities use integer milli-units to avoid floating-point storage. Dates are stored as ISO-8601 text.
 
@@ -18,7 +18,7 @@ All persisted monetary values use signed 64-bit integer Rial, matching the exist
 | `materials` | Material catalogue, stock unit, thickness and reorder threshold |
 | `orders` / `order_items` | Order lifecycle, immutable line descriptions and price/cost snapshots |\n| `order_item_materials` | Per-line material requirements with material name, stock unit, quantity and unit-cost snapshots; links order lines to inventory consumption |
 | `inventory_movements` | Append-only stock deltas; current stock is derived from their sum |
-| `payments` | Unified cash movement ledger; `direction='in'` is receipt and `direction='out'` is expense/outflow |
+| `payments` | Unified cash movement ledger; `direction='in'` is receipt and categorized `direction='out'` rows are cash outflows |
 
 ## Order material snapshots (migration v3)
 
@@ -34,6 +34,7 @@ All persisted monetary values use signed 64-bit integer Rial, matching the exist
 - Order receipts are the sum of incoming payments linked to that order; the remaining balance is derived from order total minus receipts.
 - Cash flow is derived from payments by direction and date.
 - Profit/loss reports must be derived from completed order revenue, captured cost snapshots, and categorized outgoing payments. Do not count incoming customer payments as revenue a second time.
+- Operating expenses exclude the explicit `material_purchase` category because material consumption cost is already included in order cost snapshots; this prevents counting material cost twice. Unclassified legacy outflows remain visible in total cash outflows but are excluded from operating-expense/net-profit calculations until categorized.
 - Any future accounting-grade accrual, tax, refund, or reconciliation requirements should extend this model through a reviewed migration rather than adding duplicate expense/payment stores.
 
 ## Safety and migration
@@ -55,3 +56,11 @@ Migrations v2 and v3 run inside the existing migration transaction and does not 
 ## Follow-up implementation
 
 Operational order and payment APIs now exist in the repository and Tauri command boundary. The UI should be connected in a separate focused change using typed adapters; it must not reintroduce mock data. Reports should use read-only aggregate queries and must not maintain duplicate totals.
+
+
+## Cash outflow categories (migration v4)
+
+- The existing `payments.category` field is used; no parallel expense ledger is introduced.
+- `record_cash_outflow` appends a direction=`out` payment with no order link and a required category. `list_cash_outflows` returns the same ledger rows.
+- Categories are free-form labels up to 60 characters so the workshop can use its own vocabulary. The reserved category `material_purchase` identifies stock purchases and is excluded from operating expenses to avoid double-counting against consumed-material cost snapshots.
+- Financial summary exposes total cash outflows, categorized operating expenses, and derived net profit. No calculated totals are persisted.
