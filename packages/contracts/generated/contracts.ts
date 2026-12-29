@@ -11,6 +11,26 @@ export interface BootstrapConfig {
   preferred_theme: "dark" | "light";
 }
 
+/** Versioned summary returned by the dxf.analyze JSON-RPC method. Geometry is read-only; this payload contains analysis summaries, not editable drawing data. */
+export interface DxfAnalysisResponse {
+  analysis_version: "dxf-analysis-v1";
+  file_name: string;
+  dxf_version: string;
+  unit: Record<string, unknown>;
+  layers: Array<Record<string, unknown>>;
+  entity_count: number;
+  source_entity_type_counts: Record<string, unknown>;
+  expanded_entity_count: number;
+  expanded_entity_type_counts: Record<string, unknown>;
+  measured_path_count: number;
+  total_length_drawing_units: number;
+  total_length_mm: number | null;
+  by_layer: Array<Record<string, unknown>>;
+  warnings: Array<string>;
+  operation_summary?: Record<string, unknown> | null;
+  vector_time_estimate?: Record<string, unknown> | null;
+}
+
 /** Streaming progress event emitted by Python sidecar jobs. */
 export interface JobProgressNotification {
   job_id: string;
