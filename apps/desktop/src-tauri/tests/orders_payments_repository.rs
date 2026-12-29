@@ -62,3 +62,45 @@ fn cancelled_order_rejects_new_receipts_and_refunds() {
  assert!(repo.list_payments(&order.id).unwrap().is_empty());
  repo.close().unwrap();
 }
+
+
+#[test]
+fn customer_with_open_balance_cannot_be_archived_or_disappear_from_balance_report() {
+ let root=Root::new();let repo=SqliteLocalRepository::open_in_data_root(&root.0).unwrap();
+ let customer=repo.create_customer(CustomerInput{name:"Open balance".into(),phone:None,email:None,address:None,notes:None}).unwrap();
+ let order=repo.create_order(OrderInput{
+  order_number:"ARCHIVE-CUSTOMER-OPEN".into(),customer_id:Some(customer.id.clone()),status:"confirmed".into(),notes:None,
+  items:vec![OrderItemInput{product_id:None,description:"Unpaid order".into(),quantity_milli:1000,unit_price_rial:9000,material_cost_rial:None,cutting_length_mm:None,engraving_time_ms:None,cutting_rate_rial_per_meter:None,engraving_rate_rial_per_minute:None,additional_cost_rial:0}]
+ }).unwrap();
+ assert!(matches!(repo.archive_customer(&customer.id),Err(RepoError::Validation(_))));
+ assert!(repo.get_customer(&customer.id).unwrap().unwrap().archived_at.is_none());
+ let balances=repo.customer_balances().unwrap();
+ assert_eq!(balances.iter().find(|b|b.customer_id==customer.id).unwrap().balance_rial,9000);
+ assert_eq!(repo.get_order(&order.id).unwrap().unwrap().total_rial,9000);
+ repo.close().unwrap();
+}
+
+#[test]
+fn active_unpaid_order_cannot_be_archived_out_of_sales_and_profit_reports() {
+ let root=Root::new();let repo=SqliteLocalRepository::open_in_data_root(&root.0).unwrap();
+ let order=repo.create_order(OrderInput{
+  order_number:"ARCHIVE-ACTIVE-UNPAID".into(),customer_id:None,status:"confirmed".into(),notes:None,
+  items:vec![OrderItemInput{product_id:None,description:"Confirmed sale".into(),quantity_milli:1000,unit_price_rial:12000,material_cost_rial:None,cutting_length_mm:None,engraving_time_ms:None,cutting_rate_rial_per_meter:None,engraving_rate_rial_per_minute:None,additional_cost_rial:0}]
+ }).unwrap();
+ assert!(matches!(repo.archive_order(&order.id),Err(RepoError::Validation(_))));
+ assert!(repo.get_order(&order.id).unwrap().unwrap().archived_at.is_none());
+ assert_eq!(repo.profit_loss_report().unwrap().sales_rial,12000);
+ repo.archive_order("missing-order").unwrap_err();
+ repo.close().unwrap();
+}
+
+#[test]
+fn draft_and_cancelled_unpaid_orders_can_be_archived() {
+ let root=Root::new();let repo=SqliteLocalRepository::open_in_data_root(&root.0).unwrap();
+ for (number,status) in [("ARCHIVE-DRAFT","draft"),("ARCHIVE-CANCELLED","cancelled")] {
+  let order=repo.create_order(OrderInput{order_number:number.into(),customer_id:None,status:status.into(),notes:None,
+   items:vec![OrderItemInput{product_id:None,description:"Non-sale".into(),quantity_milli:1000,unit_price_rial:1000,material_cost_rial:None,cutting_length_mm:None,engraving_time_ms:None,cutting_rate_rial_per_meter:None,engraving_rate_rial_per_minute:None,additional_cost_rial:0}]}).unwrap();
+  repo.archive_order(&order.id).unwrap();
+ }
+ repo.close().unwrap();
+}
