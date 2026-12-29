@@ -723,8 +723,13 @@ impl ActiveSidecar {
 
                 // A timed-out request may still be executing in the synchronous Python RPC
                 // loop. Retire the whole process so abandoned work cannot block later calls.
-                self.faulted.store(true, Ordering::SeqCst);
-                self.shutdown_blocking(self.shutdown_timeout);
+                // Mark the worker as faulted before retirement. If this timeout occurs
+                // inside shutdown_blocking's graceful-shutdown RPC, the outer shutdown
+                // already owns shutdown_done and must perform cleanup itself.
+                let already_faulted = self.faulted.swap(true, Ordering::SeqCst);
+                if !already_faulted {
+                    self.shutdown_blocking(self.shutdown_timeout);
+                }
 
                 Err(SidecarError::Timeout {
                     method: method.to_string(),
@@ -754,6 +759,9 @@ impl ActiveSidecar {
         // 1. Attempt graceful JSON-RPC engine.shutdown if stdin is still open and alive.
         if self.alive.load(Ordering::SeqCst) && !self.faulted.load(Ordering::SeqCst) {
             let ack_budget = (timeout / 2).clamp(Duration::from_millis(50), Duration::from_secs(1));
+            // Prevent a timed-out shutdown RPC from recursively entering this method
+            // while shutdown_done is held. This invocation remains responsible for kill/reap.
+            self.faulted.store(true, Ordering::SeqCst);
             let _ = self.send_and_wait("engine.shutdown", json!({}), ack_budget);
         }
 
