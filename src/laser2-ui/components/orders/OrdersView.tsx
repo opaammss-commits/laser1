@@ -443,12 +443,13 @@ export function OrdersView({
               </label>
               <input
                 type="date"
-                required
+                disabled
                 value={date}
                 onChange={(e) => setDate(e.target.value)}
                 dir="ltr"
-                className="w-full h-10 px-3 rounded-lg border border-slate-200 dark:border-[#2b3342] bg-slate-50 dark:bg-[#0f131a] text-sm font-mono text-slate-900 dark:text-[#edf0f5]"
+                className="w-full h-10 px-3 rounded-lg border border-slate-200 dark:border-[#2b3342] bg-slate-100 dark:bg-[#171d27] text-sm font-mono text-slate-500 dark:text-[#8994a8] cursor-not-allowed"
               />
+              <p className="mt-1 text-[10px] text-slate-400">تاریخ ثبت را پایگاه داده به‌صورت خودکار تعیین می‌کند.</p>
             </div>
           </div>
 
@@ -520,56 +521,9 @@ export function OrdersView({
             </span>
           </div>
 
-          {/* Optional direct costs for order profitability */}
-          <div className="pt-2 border-t border-slate-200 dark:border-[#252c38]">
-            <div className="text-xs font-medium text-slate-500 dark:text-[#8b96aa] mb-2.5">
-              برآورد هزینه‌های سفارش (برای محاسبه سود واقعی در بخش مالی)
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <div>
-                <label className="block text-[11px] text-slate-500 dark:text-[#8b96aa] mb-1">
-                  هزینه مواد (تومان)
-                </label>
-                <input
-                  type="number"
-                  min={0}
-                  step={10000}
-                  value={materialCost}
-                  onChange={(e) => setMaterialCost(Number(e.target.value) || 0)}
-                  dir="ltr"
-                  className="w-full h-9 px-3 rounded-lg border border-slate-200 dark:border-[#2b3342] bg-slate-50 dark:bg-[#0f131a] text-xs font-mono tabular-nums text-slate-900 dark:text-[#edf0f5]"
-                />
-              </div>
-              <div>
-                <label className="block text-[11px] text-slate-500 dark:text-[#8b96aa] mb-1">
-                  هزینه خدمات لیزر
-                </label>
-                <input
-                  type="number"
-                  min={0}
-                  step={10000}
-                  value={laserServiceCost}
-                  onChange={(e) => setLaserServiceCost(Number(e.target.value) || 0)}
-                  dir="ltr"
-                  className="w-full h-9 px-3 rounded-lg border border-slate-200 dark:border-[#2b3342] bg-slate-50 dark:bg-[#0f131a] text-xs font-mono tabular-nums text-slate-900 dark:text-[#edf0f5]"
-                />
-              </div>
-              <div>
-                <label className="block text-[11px] text-slate-500 dark:text-[#8b96aa] mb-1">
-                  سایر هزینه‌ها
-                </label>
-                <input
-                  type="number"
-                  min={0}
-                  step={10000}
-                  value={otherCost}
-                  onChange={(e) => setOtherCost(Number(e.target.value) || 0)}
-                  dir="ltr"
-                  className="w-full h-9 px-3 rounded-lg border border-slate-200 dark:border-[#2b3342] bg-slate-50 dark:bg-[#0f131a] text-xs font-mono tabular-nums text-slate-900 dark:text-[#edf0f5]"
-                />
-              </div>
-            </div>
-          </div>
+          <p className="rounded-lg border border-slate-200 dark:border-[#252c38] px-3.5 py-2.5 text-xs leading-6 text-slate-500 dark:text-[#909cb2]">
+            فعلاً مبلغ سفارش و پرداخت‌ها در پایگاه داده ذخیره می‌شوند. تفکیک هزینه مواد و خدمات پس از تکمیل اتصال مواد اولیه به آیتم‌های سفارش فعال خواهد شد.
+          </p>
 
           <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-slate-200 dark:border-[#252c38]">
             <button
