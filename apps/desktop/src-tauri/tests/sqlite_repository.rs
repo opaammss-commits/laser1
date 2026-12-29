@@ -111,6 +111,7 @@ fn v1_database_migrates_without_reseeding_legacy_bootstrap_config() {
     let raw = Connection::open(&db_path).expect("open database for legacy setup");
     raw.execute_batch(
         "DROP TABLE order_cost_items;
+         DROP TABLE products;
          DROP TABLE order_item_materials;
          DROP TABLE payments;
          DROP TABLE inventory_movements;
