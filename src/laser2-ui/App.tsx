@@ -577,8 +577,8 @@ export default function App() {
       await Promise.all([loadPersistentOrders(), loadPersistentFinance()]);
       notify('بازپرداخت در دفتر مالی SQLite ثبت شد.');
     } catch (error) {
-      notify(error instanceof Error ? error.message : 'ثبت بازپرداخت ناموفق بود.', 'info');
       await Promise.all([loadPersistentOrders(), loadPersistentFinance()]);
+      throw error;
     }
   };
 
