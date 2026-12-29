@@ -86,6 +86,21 @@ class DxfPreviewTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 build_dxf_preview(path, max_points=50_001)
 
+    def test_constant_z_plane_is_projected_but_tilted_geometry_is_skipped(self) -> None:
+        import ezdxf
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "planes.dxf"
+            doc = ezdxf.new()
+            msp = doc.modelspace()
+            msp.add_line((0, 0, 5), (10, 0, 5), dxfattribs={"layer": "FLAT"})
+            msp.add_line((0, 1, 0), (10, 1, 2), dxfattribs={"layer": "TILTED"})
+            doc.saveas(path)
+            result = build_dxf_preview(path)
+        self.assertEqual(result["path_count"], 1)
+        self.assertEqual(result["paths"][0]["layer"], "FLAT")
+        self.assertTrue(any("non-planar" in warning for warning in result["warnings"]))
+
     def test_unresolved_units_remain_explicit(self) -> None:
         import ezdxf
 
