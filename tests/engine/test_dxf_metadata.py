@@ -4,6 +4,7 @@ from __future__ import annotations
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -11,6 +12,7 @@ sys.path.insert(0, str(ROOT / "engine"))
 
 from lasercalc_engine.dxf.metadata import (  # noqa: E402
     DxfImportError,
+    MAX_FILE_BYTES_LIMIT,
     inspect_dxf,
     resolve_insunits,
 )
@@ -104,12 +106,76 @@ class DxfMetadataInspectionTests(unittest.TestCase):
             with self.assertRaises(DxfImportError):
                 inspect_dxf(large, max_file_bytes=4)
 
-    def test_rejects_malformed_dxf(self) -> None:
+    def test_metadata_entity_scan_obeys_hard_limit(self) -> None:
+        import ezdxf
+
         with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "broken.dxf"
-            path.write_text("this is not a DXF document", encoding="utf-8")
-            with self.assertRaises(DxfImportError):
-                inspect_dxf(path)
+            path = Path(tmp) / "many-entities.dxf"
+            doc = ezdxf.new()
+            msp = doc.modelspace()
+            msp.add_line((0, 0), (1, 0))
+            msp.add_line((0, 1), (1, 1))
+            doc.saveas(path)
+            with self.assertRaisesRegex(DxfImportError, "Modelspace entity limit"):
+                inspect_dxf(path, max_entities=1)
+
+    def test_metadata_entity_limit_rejects_invalid_configuration(self) -> None:
+        for value in (0, True, 1.5, 1_000_001):
+            with self.subTest(max_entities=value):
+                with self.assertRaises(ValueError):
+                    inspect_dxf("not-read.dxf", max_entities=value)
+
+    def test_file_size_configuration_has_hard_typed_limit(self) -> None:
+        from lasercalc_engine.dxf.metadata import _validated_path
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "small.dxf"
+            path.write_text("x", encoding="utf-8")
+            for value in (0, True, 1.5, MAX_FILE_BYTES_LIMIT + 1):
+                with self.subTest(max_file_bytes=value):
+                    with self.assertRaises(ValueError):
+                        _validated_path(path, value)
+
+    def test_wraps_unexpected_parser_errors_as_import_errors(self) -> None:
+        import ezdxf
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "parser-error.dxf"
+            path.write_text("valid-sized-placeholder", encoding="utf-8")
+            with patch.object(ezdxf, "readfile", side_effect=RuntimeError("parser failure")):
+                with self.assertRaisesRegex(DxfImportError, "Unable to read DXF document"):
+                    inspect_dxf(path)
+            with patch.object(ezdxf, "readfile", side_effect=MemoryError("out of memory")):
+                with self.assertRaises(MemoryError):
+                    inspect_dxf(path)
+
+    def test_malformed_and_truncated_dxf_fail_consistently_across_analysis_apis(self) -> None:
+        from lasercalc_engine.dxf.measure import measure_modelspace_paths
+        from lasercalc_engine.dxf.preview import build_dxf_preview
+
+        malformed = b"this is not a DXF document"
+        # A valid-looking HEADER followed by an incomplete LINE record and no
+        # terminating section/EOF markers exercises parser truncation handling.
+        truncated = (
+            b"0\\nSECTION\\n2\\nHEADER\\n9\\n$ACADVER\\n1\\nAC1027\\n"
+            b"0\\nENDSEC\\n0\\nSECTION\\n2\\nENTITIES\\n"
+            b"0\\nLINE\\n10\\n0\\n20\\n0\\n"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            for name, payload in (("malformed", malformed), ("truncated", truncated)):
+                with self.subTest(kind=name):
+                    path = Path(tmp) / f"{name}.dxf"
+                    path.write_bytes(payload)
+                    original = path.read_bytes()
+                    for analyze in (
+                        inspect_dxf,
+                        measure_modelspace_paths,
+                        build_dxf_preview,
+                    ):
+                        with self.subTest(api=analyze.__name__):
+                            with self.assertRaises(DxfImportError):
+                                analyze(path)
+                    self.assertEqual(path.read_bytes(), original)
 
 
 if __name__ == "__main__":
