@@ -920,3 +920,102 @@ fn draft_order_updates_are_atomic_validated_and_persistent() {
     assert_eq!(persisted.items[0].materials[0].material_id, material.id);
     reopened.close().expect("close reopened repository");
 }
+
+
+#[test]
+fn accepted_orders_keep_customer_and_material_snapshots_after_archiving() {
+    let root = TempDataRoot::new("archived-order-snapshots");
+    let repo = SqliteLocalRepository::open_in_data_root(root.path()).expect("open repository");
+    let customer = repo.create_customer(&NewCustomer {
+        full_name: "Snapshot Customer".to_string(),
+        phone: None,
+        email: None,
+        notes: None,
+    }).expect("create customer");
+    let material = repo.create_material(&NewMaterial {
+        name: "MDF Snapshot 3mm".to_string(),
+        material_type: "mdf".to_string(),
+        thickness_microns: Some(3000),
+        stock_unit: "sheet".to_string(),
+        reorder_level_milli: 0,
+        default_unit_cost_rial: 10_000,
+    }).expect("create material");
+    repo.record_inventory_movement(&NewInventoryMovement {
+        material_id: material.id.clone(),
+        quantity_delta_milli: 5_000,
+        unit_cost_rial: 10_000,
+        movement_type: "purchase".to_string(),
+        reference_type: None,
+        reference_id: None,
+        note: None,
+    }).expect("stock material");
+
+    let order = repo.create_order(&NewOrder {
+        customer_id: Some(customer.id.clone()),
+        items: vec![
+            NewOrderItem {
+                description: "First line".to_string(),
+                quantity_milli: 1_000,
+                unit_price_rial: 50_000,
+                materials: vec![NewOrderItemMaterial {
+                    material_id: material.id.clone(),
+                    quantity_milli: 1_000,
+                }],
+            },
+            NewOrderItem {
+                description: "Second line".to_string(),
+                quantity_milli: 1_000,
+                unit_price_rial: 75_000,
+                materials: vec![NewOrderItemMaterial {
+                    material_id: material.id.clone(),
+                    quantity_milli: 1_500,
+                }],
+            },
+        ],
+        discount_rial: 0,
+        tax_rial: 0,
+        notes: None,
+    }).expect("create accepted order");
+
+    repo.archive_customer(&customer.id).expect("archive customer");
+    repo.archive_material(&material.id).expect("archive material");
+    assert!(repo.list_customers(None).unwrap().is_empty());
+    assert!(repo.list_materials(None).unwrap().is_empty());
+
+    let archived_order = repo.list_orders(Some(&order.order_number)).unwrap().remove(0);
+    assert_eq!(archived_order.customer_name.as_deref(), Some("Snapshot Customer"));
+    assert_eq!(archived_order.items[0].materials[0].material_name, "MDF Snapshot 3mm");
+    assert_eq!(archived_order.items[1].materials[0].material_name, "MDF Snapshot 3mm");
+
+    repo.update_order_status(&order.id, "confirmed").expect("confirm order");
+    repo.update_order_status(&order.id, "in_progress").expect("start order");
+    let completed = repo.update_order_status(&order.id, "completed")
+        .expect("an accepted order must remain completable after material archival");
+    assert_eq!(completed.status, "completed");
+
+    let db = Connection::open(repo.db_path()).expect("open database for ledger assertion");
+    let remaining: i64 = db.query_row(
+        "SELECT COALESCE(SUM(quantity_delta_milli), 0)
+         FROM inventory_movements WHERE material_id = ?1",
+        [&material.id],
+        |row| row.get(0),
+    ).expect("read remaining stock");
+    assert_eq!(remaining, 2_500,
+        "multiple order lines using the same material must aggregate into one 2,500 milli-unit consumption");
+    let consumption_count: i64 = db.query_row(
+        "SELECT COUNT(*) FROM inventory_movements
+         WHERE material_id = ?1 AND reference_type = 'order' AND reference_id = ?2",
+        rusqlite::params![material.id, order.id],
+        |row| row.get(0),
+    ).expect("count order consumption movements");
+    assert_eq!(consumption_count, 1, "shared material requirements must be aggregated");
+
+    db.close().expect("close assertion connection");
+    repo.close().expect("close repository");
+    let reopened = SqliteLocalRepository::open_in_data_root(root.path()).expect("reopen repository");
+    let persisted = reopened.list_orders(Some(&order.order_number)).unwrap().remove(0);
+    assert_eq!(persisted.status, "completed");
+    assert_eq!(persisted.customer_name.as_deref(), Some("Snapshot Customer"));
+    assert_eq!(persisted.items[1].materials[0].quantity_milli, 1_500);
+    reopened.close().expect("close reopened repository");
+}
