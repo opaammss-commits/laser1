@@ -1,0 +1,50 @@
+# DXF Engine Workstream Checklist
+
+Baseline reviewed on 2026-12-29.
+
+## Existing implementation — present on `feature/dxf-engine-planarity-guard`
+
+- [x] Read-only DXF loading through the `ezdxf` adapter.
+- [x] Input checks for extension, existence, regular-file status, empty files, and file size.
+- [x] Modelspace and layer-count safety limits.
+- [x] DXF version, layer metadata, extents, and `$INSUNITS` inspection.
+- [x] Explicit unit override; unitless/unknown drawings are not silently treated as millimeters.
+- [x] Geometry extraction and measurement for LINE, ARC, CIRCLE, LWPOLYLINE, 2D POLYLINE, ELLIPSE, and SPLINE.
+- [x] Exact line/arc/circle/polyline path calculations; bounded numerical ellipse and spline calculations.
+- [x] Virtual INSERT/MINSERT expansion with transforms, layer-0 inheritance, and recursion/depth safeguards.
+- [x] Non-planar and unsupported geometry diagnostics rather than silent XY projection.
+- [x] Explicit layer-to-operation mapping for cut, vector engraving, score, and ignore.
+- [x] Vector-time estimate with feed speed, acceleration, passes, pierce delay, path-start overhead, and calibration factors.
+- [x] Separate parameter-based raster-time estimate; it does not decode raster image files.
+- [x] Read-only preview API with bounded output.
+- [x] Tauri/Rust-to-Python sidecar integration and versioned analysis response contract.
+- [x] Automated DXF engine and desktop integration workflows passed on the parent branch.
+- [x] Automatic nesting is absent from the DXF feature branch; no placement, rearrangement, or geometry repair is in scope.
+
+## Work completed on `feature/dxf-engine-completion`
+
+- [x] Stop accepting further RPC requests after a malformed, invalid-JSON, or oversized frame.
+- [x] Cancel cooperative background jobs during sidecar shutdown.
+- [x] Bound worker joining with one shared shutdown deadline.
+- [x] Add subprocess regression tests for malformed JSON and oversized frames followed by a valid request.
+- [ ] Run the new branch's CI and resolve any regression.
+
+## Remaining acceptance work
+
+- [ ] Validate at least one representative DXF exported from the workshop's actual CorelDRAW/design workflow.
+- [ ] Compare entity inventory, preview, units, and path totals against a trusted CAD/reference measurement.
+- [ ] Add that real-world file as a sanitized deterministic regression fixture if permitted.
+- [ ] Verify a representative Windows desktop import/preview workflow manually after automated CI.
+- [ ] Review any newly exposed unsupported entities or transform cases and either add tested support or document explicit diagnostics.
+
+## Known limitations — do not misrepresent as complete
+
+- SPLINE and ELLIPSE lengths are approximations with bounded numerical tolerances, not exact analytic values.
+- The vector-time model is a simplified estimate. It does not reproduce controller look-ahead, cornering, inter-path rapid travel, or job setup; real machine timing calibration is still required.
+- Raster estimation is parameter-based and separate from DXF vector geometry; raster file decoding and pixel-intensity/dithering analysis are not implemented.
+- 3D/non-planar geometry and unsupported entity families are excluded from 2D laser path totals and must remain visible as warnings.
+- Financial calculations and cost management are outside this workstream.
+
+## Scope guard
+
+No automatic nesting, sheet optimization, geometry rearrangement, snapping, joining, or repair. No UI redesign or unrelated business features. Do not merge to `main` or any other branch without explicit user authorization.
