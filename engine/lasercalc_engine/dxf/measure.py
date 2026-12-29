@@ -366,7 +366,7 @@ def _expand_insert(
                 matrix = (
                     instance_matrix
                     if parent_matrix is None
-                    else Matrix44.chain(parent_matrix, instance_matrix)
+                    else Matrix44.chain(instance_matrix, parent_matrix)
                 )
                 block_layout = instance.block()
                 if block_layout is None:
