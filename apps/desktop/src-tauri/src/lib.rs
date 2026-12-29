@@ -74,6 +74,8 @@ pub fn run() {
             commands::update_order_status,
             commands::list_order_payments,
             commands::record_order_payment,
+            commands::record_cash_outflow,
+            commands::list_cash_outflows,
             commands::get_financial_summary,
             commands::convert_rial_to_toman,
             commands::ping_sidecar,
