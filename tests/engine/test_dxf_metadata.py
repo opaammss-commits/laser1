@@ -4,6 +4,7 @@ from __future__ import annotations
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -134,6 +135,16 @@ class DxfMetadataInspectionTests(unittest.TestCase):
                 with self.subTest(max_file_bytes=value):
                     with self.assertRaises(ValueError):
                         _validated_path(path, value)
+
+    def test_wraps_unexpected_parser_errors_as_import_errors(self) -> None:
+        import ezdxf
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "parser-error.dxf"
+            path.write_text("valid-sized-placeholder", encoding="utf-8")
+            with patch.object(ezdxf, "readfile", side_effect=RuntimeError("parser failure")):
+                with self.assertRaisesRegex(DxfImportError, "Unable to read DXF document"):
+                    inspect_dxf(path)
 
     def test_rejects_malformed_dxf(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
