@@ -168,12 +168,23 @@ pub struct NewPayment {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct NewCashOutflow {
+    pub amount_rial: i64,
+    pub payment_method: String,
+    pub category: String,
+    pub reference: Option<String>,
+    pub note: Option<String>,
+    pub paid_at: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Payment {
     pub id: String,
     pub order_id: Option<String>,
     pub direction: String,
     pub amount_rial: i64,
     pub payment_method: String,
+    pub category: Option<String>,
     pub reference: Option<String>,
     pub note: Option<String>,
     pub paid_at: String,
@@ -188,6 +199,8 @@ pub struct FinancialSummary {
     pub gross_profit_rial: i64,
     pub customer_receipts_rial: i64,
     pub cash_outflows_rial: i64,
+    pub operating_expenses_rial: i64,
+    pub net_profit_rial: i64,
     pub outstanding_order_balance_rial: i64,
 }
 
@@ -208,6 +221,8 @@ pub trait AppRepository: Send + Sync {
     fn update_order_status(&self, id: &str, status: &str) -> Result<Order, RepoError>;
     fn list_order_payments(&self, order_id: &str) -> Result<Vec<Payment>, RepoError>;
     fn record_order_payment(&self, payment: &NewPayment) -> Result<Order, RepoError>;
+    fn record_cash_outflow(&self, outflow: &NewCashOutflow) -> Result<Payment, RepoError>;
+    fn list_cash_outflows(&self) -> Result<Vec<Payment>, RepoError>;
     fn get_financial_summary(&self) -> Result<FinancialSummary, RepoError>;
     fn close(&self) -> Result<(), RepoError> {
         Ok(())
