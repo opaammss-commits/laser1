@@ -46,6 +46,30 @@ interface DxfOperationSummary {
   }>;
 }
 
+interface DxfPreviewPath {
+  source_index: number;
+  handle: string | null;
+  entity_type: string;
+  layer: string;
+  instance_path: string[];
+  closed: boolean;
+  points: [number, number][];
+}
+
+interface DxfPreviewResponse {
+  preview_version: string;
+  file_name: string;
+  unit: { code: number; name: string | null; millimeters_per_unit: number | null; is_resolved: boolean };
+  coordinate_space: 'WCS_XY';
+  tolerance_drawing_units: number;
+  path_count: number;
+  point_count: number;
+  truncated: boolean;
+  bounds: { min_x: number; min_y: number; max_x: number; max_y: number } | null;
+  paths: DxfPreviewPath[];
+  warnings: string[];
+}
+
 interface DxfVectorTimeEstimate {
   model: string;
   total_classified_paths: number;
@@ -108,6 +132,33 @@ function getInvoke(): TauriInvoke {
   return core.invoke.bind(core) as TauriInvoke;
 }
 
+function DxfGeometryPreview({ preview }: { preview: DxfPreviewResponse }) {
+  const bounds = preview.bounds;
+  if (!bounds || preview.paths.length === 0) {
+    return <div className="rounded-lg border border-dashed border-slate-300 p-8 text-center text-sm text-slate-500 dark:border-slate-700 dark:text-slate-400">هندسه دوبعدی قابل نمایش در این فایل پیدا نشد.</div>;
+  }
+  const width = Math.max(bounds.max_x - bounds.min_x, 1e-6);
+  const height = Math.max(bounds.max_y - bounds.min_y, 1e-6);
+  const padding = Math.max(width, height) * 0.04 || 1;
+  const viewBox = (bounds.min_x - padding) + " " + (bounds.min_y - padding) + " " + (width + padding * 2) + " " + (height + padding * 2);
+  const flipY = bounds.min_y + bounds.max_y;
+  return (
+    <div className="overflow-hidden rounded-lg border border-slate-200 bg-slate-950 p-3 dark:border-slate-700">
+      <svg role="img" aria-label="پیش‌نمایش هندسه دوبعدی فایل DXF" viewBox={viewBox} className="h-72 w-full" preserveAspectRatio="xMidYMid meet">
+        <g transform={"translate(0 " + flipY + ") scale(1 -1)"}>
+          {preview.paths.map((item, index) => {
+            const points = item.points.map(([x, y]) => x + "," + y).join(" ");
+            const key = (item.handle ?? item.source_index) + "-" + index;
+            return item.closed
+              ? <polygon key={key} points={points} fill="none" stroke="#fb923c" strokeWidth={Math.max(width, height) * 0.0015} vectorEffect="non-scaling-stroke" />
+              : <polyline key={key} points={points} fill="none" stroke="#fb923c" strokeWidth={Math.max(width, height) * 0.0015} vectorEffect="non-scaling-stroke" />;
+          })}
+        </g>
+      </svg>
+    </div>
+  );
+}
+
 export function DxfAnalysisView() {
   const [filePath, setFilePath] = useState<string | null>(null);
   const [machineProfiles, setMachineProfiles] = useState<PersistentProfile[]>([]);
@@ -117,6 +168,8 @@ export function DxfAnalysisView() {
   const [profilesLoading, setProfilesLoading] = useState(true);
   const [profilesError, setProfilesError] = useState<string | null>(null);
   const [report, setReport] = useState<DxfAnalysisSummary | null>(null);
+  const [preview, setPreview] = useState<DxfPreviewResponse | null>(null);
+  const [previewError, setPreviewError] = useState<string | null>(null);
   const [unitOverrideCode, setUnitOverrideCode] = useState('4');
   const [layerMapping, setLayerMapping] = useState<Record<string, string>>({});
   const [vectorSpeeds, setVectorSpeeds] = useState<Record<string, string>>({});
@@ -160,6 +213,17 @@ export function DxfAnalysisView() {
       if (vectorProfile !== undefined) args.vectorMachineProfile = vectorProfile;
       const result = await invoke<DxfAnalysisSummary>('analyze_dxf', args);
       setReport(result);
+      setPreview(null);
+      setPreviewError(null);
+      try {
+        const geometry = await invoke<DxfPreviewResponse>('preview_dxf', {
+          filePath: path,
+          ...(overrideCode !== undefined ? { unitOverrideCode: overrideCode } : {}),
+        });
+        setPreview(geometry);
+      } catch (previewCause) {
+        setPreviewError(previewCause instanceof Error ? previewCause.message : String(previewCause));
+      }
       if (result.operation_summary) {
         setLayerMapping(result.operation_summary.layer_mapping);
         setPassCounts((current) => Object.fromEntries(
@@ -460,6 +524,32 @@ export function DxfAnalysisView() {
                 </p>
               </div>
             ))}
+          </section>
+
+          <section className="space-y-4 rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
+            <div>
+              <h2 className="font-semibold text-slate-900 dark:text-slate-100">پیش‌نمایش واقعی هندسه DXF</h2>
+              <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                نمایش فقط‌خواندنی از مسیرهای دوبعدی؛ هیچ تغییری در فایل یا چیدمان ایجاد نمی‌شود.
+              </p>
+            </div>
+            {previewError ? (
+              <div role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-800 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-300">پیش‌نمایش آماده نشد: {previewError}</div>
+            ) : preview ? (
+              <>
+                <DxfGeometryPreview preview={preview} />
+                <div className="flex flex-wrap gap-x-5 gap-y-2 text-xs text-slate-500 dark:text-slate-400">
+                  <span>{formatUiNumber(preview.path_count)} مسیر</span>
+                  <span>{formatUiNumber(preview.point_count)} نقطه</span>
+                  <span>تلورانس {formatUiNumber(preview.tolerance_drawing_units)} واحد نقشه</span>
+                  <span>{preview.unit.is_resolved ? preview.unit.name : 'واحد نامشخص'}</span>
+                </div>
+                {preview.truncated && <p className="text-xs text-amber-700 dark:text-amber-400">به دلیل محدودیت ایمنی، بخشی از هندسه نمایش داده نشده است.</p>}
+                {preview.warnings.length > 0 && <ul className="list-disc space-y-1 ps-5 text-xs text-amber-700 dark:text-amber-400">{preview.warnings.map((warning, index) => <li key={index}>{warning}</li>)}</ul>}
+              </>
+            ) : (
+              <p className="text-sm text-slate-500 dark:text-slate-400">در انتظار دریافت هندسه…</p>
+            )}
           </section>
 
           <section className="overflow-hidden rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
