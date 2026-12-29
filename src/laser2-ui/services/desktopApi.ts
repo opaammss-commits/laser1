@@ -234,7 +234,10 @@ export async function updateOrder(input: CreateDesktopOrderInput & { id: string 
         description,
         quantity_milli: 1000,
         unit_price_rial: unitPriceRial,
-        materials: [],
+        materials: (input.materials ?? []).map((material) => ({
+          material_id: material.materialId,
+          quantity_milli: material.quantityMilli,
+        })),
       }],
       discount_rial: 0,
       tax_rial: 0,
