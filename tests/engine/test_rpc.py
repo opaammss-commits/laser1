@@ -17,7 +17,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "engine"))
 
-from lasercalc_engine.rpc.framing import FrameError, read_frame, write_frame  # noqa: E402
+from lasercalc_engine.rpc.framing import (  # noqa: E402
+    MAX_FRAME_BYTES,
+    FrameError,
+    read_frame,
+    write_frame,
+)
 
 
 class FramingUnitTests(unittest.TestCase):
@@ -34,6 +39,16 @@ class FramingUnitTests(unittest.TestCase):
     def test_zero_length_frame_rejected(self) -> None:
         with self.assertRaises(FrameError):
             read_frame(io.BytesIO(b"\x00\x00\x00\x00"))
+
+    def test_oversized_and_truncated_frames_are_rejected(self) -> None:
+        oversized_header = (MAX_FRAME_BYTES + 1).to_bytes(4, "big")
+        with self.assertRaises(FrameError):
+            read_frame(io.BytesIO(oversized_header))
+
+        truncated_payload = (4).to_bytes(4, "big") + b"{}"
+        with self.assertRaises(FrameError):
+            read_frame(io.BytesIO(truncated_payload))
+
 
 
 class SidecarSubprocessTests(unittest.TestCase):
