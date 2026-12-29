@@ -98,11 +98,6 @@ export const ORDER_STATUS_META: Record<
     colorClass: 'text-emerald-700 dark:text-emerald-300',
     dotColor: 'bg-emerald-500',
   },
-  delivered: {
-    label: 'تحویل شده',
-    colorClass: 'text-slate-600 dark:text-slate-300',
-    dotColor: 'bg-slate-400',
-  },
   cancelled: {
     label: 'لغو شده',
     colorClass: 'text-rose-700 dark:text-rose-300',
