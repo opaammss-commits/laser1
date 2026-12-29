@@ -60,16 +60,24 @@ class RpcServer:
             try:
                 msg = read_frame(self._reader)
             except FrameError as exc:
-                logger.warning("Malformed incoming frame: %s", exc)
+                logger.warning("Malformed incoming frame; closing RPC input: %s", exc)
                 self._send_error(None, ERR_PARSE, str(exc))
-                continue
+                # A framing violation may leave the stream position ambiguous.
+                # Never interpret subsequent bytes as a new request.
+                break
             if msg is None:
                 logger.info("EOF received on stdin; shutting down cleanly")
                 break
             self._dispatch(msg)
 
+        # Stop cooperative workers before exiting, with one shared deadline.
+        self._jobs.cancel_all()
+        deadline = time.monotonic() + 2.0
         for thread in self._workers:
-            thread.join(timeout=2.0)
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            thread.join(timeout=remaining)
         return 0
 
     def _dispatch(self, msg: dict[str, Any]) -> None:
