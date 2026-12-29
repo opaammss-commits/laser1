@@ -79,8 +79,18 @@ describe('LaserCalc business workflow persistence', () => {
       timeoutMsg: 'Partial refund was not reflected in the order net paid balance',
     });
 
-    // Record independent income without linking it to an order.
+    // Verify persisted direct costs are reflected in order profitability.
     await byTestId('nav-finance-tab').click();
+    await $('//button[normalize-space(.)="سودآوری سفارش‌ها"]').click();
+    const profitRow = $(`//tr[contains(., "${orderDescription}")]`);
+    await profitRow.waitForDisplayed({ timeout: 15000 });
+    const profitText = await profitRow.getText();
+    assert.ok(
+      profitText.includes('۴۶٬۰۰۰') || profitText.includes('46,000') || profitText.includes('46000'),
+      `expected order profit of 46,000 Toman after direct costs, got: ${profitText}`,
+    );
+
+    // Record independent income without linking it to an order.
     const standaloneIncomeTitle = 'E2E Independent Income';
     await byTestId('finance-add-income').click();
     await byTestId('finance-amount').setValue('2500');
