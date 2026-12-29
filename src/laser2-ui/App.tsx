@@ -9,7 +9,7 @@ import { Sidebar } from './components/layout/Sidebar';
 import { MachinesView } from './components/machines/MachinesView';
 import { OrdersView } from './components/orders/OrdersView';
 import { Toast, type ToastMessage } from './components/ui/Toast';
-import { archiveCustomer, archiveMaterial, createCustomer, createMaterial, createOrder, listCustomers, listMaterials, listOrders, recordInventoryMovement, recordOrderPayment, toTomanFromRial, updateCustomer, updateMaterial, updateOrder, updateOrderStatus, type DesktopMaterial, type DesktopOrder } from './services/desktopApi';
+import { archiveCustomer, archiveMaterial, createCustomer, createMaterial, createOrder, getFinancialSummary, listCashOutflows, listCustomers, listMaterials, listOrderPayments, listOrders, recordCashOutflow, recordInventoryMovement, recordOrderPayment, toTomanFromRial, updateCustomer, updateMaterial, updateOrder, updateOrderStatus, type DesktopFinancialSummary, type DesktopMaterial, type DesktopOrder, type DesktopPayment } from './services/desktopApi';
 import {
   INITIAL_ACTIVITIES,
   INITIAL_CONSUMPTION_LOGS,
@@ -17,7 +17,6 @@ import {
   INITIAL_MACHINES,
   INITIAL_MATERIALS,
   INITIAL_ORDERS,
-  INITIAL_TRANSACTIONS,
 } from './data/mockData';
 import type {
   ActivityItem,
@@ -88,7 +87,10 @@ export default function App() {
   const [inventoryError, setInventoryError] = useState<string | null>(null);
   const [ordersLoading, setOrdersLoading] = useState(false);
   const [ordersError, setOrdersError] = useState<string | null>(null);
-  const [transactions, setTransactions] = useState<Transaction[]>(INITIAL_TRANSACTIONS);
+  const [transactions, setTransactions] = useState<Transaction[]>([]);
+  const [financialSummary, setFinancialSummary] = useState<DesktopFinancialSummary | null>(null);
+  const [financeLoading, setFinanceLoading] = useState(false);
+  const [financeError, setFinanceError] = useState<string | null>(null);
   const [activities, setActivities] = useState<ActivityItem[]>(INITIAL_ACTIVITIES);
 
   const [orderPrefill, setOrderPrefill] = useState<{
@@ -164,6 +166,67 @@ export default function App() {
   useEffect(() => {
     if (activeSection === 'inventory') void loadPersistentInventory();
   }, [activeSection, loadPersistentInventory]);
+
+  const loadPersistentFinance = useCallback(async () => {
+    setFinanceLoading(true);
+    setFinanceError(null);
+    try {
+      const [apiOrders, apiCustomers, outflows, summary] = await Promise.all([
+        listOrders(), listCustomers(), listCashOutflows(), getFinancialSummary(),
+      ]);
+      const paymentGroups = await Promise.all(apiOrders.map((order) => listOrderPayments(order.id)));
+      const orderById = new Map(apiOrders.map((order) => [order.id, order]));
+      const incoming = paymentGroups.flat().map((payment): Transaction => {
+        const order = payment.order_id ? orderById.get(payment.order_id) : undefined;
+        return {
+          id: payment.id,
+          date: payment.paid_at.slice(0, 10),
+          type: 'income',
+          amount: toTomanFromRial(payment.amount_rial),
+          title: payment.note?.trim() || `دریافت سفارش ${order?.order_number ?? ''}`.trim(),
+          description: payment.note ?? undefined,
+          paymentType: 'partial',
+          customerId: order?.customer_id ?? undefined,
+          orderId: payment.order_id ?? undefined,
+        };
+      });
+      const outgoing = outflows.map((payment): Transaction => {
+        const category = payment.category === 'material_purchase'
+          ? 'materials'
+          : ['maintenance', 'electricity', 'workshop', 'tools', 'other'].includes(payment.category ?? '')
+            ? payment.category as NonNullable<Transaction['expenseCategory']>
+            : 'other';
+        return {
+          id: payment.id,
+          date: payment.paid_at.slice(0, 10),
+          type: 'expense',
+          amount: toTomanFromRial(payment.amount_rial),
+          title: payment.note?.trim() || 'هزینه ثبت‌شده',
+          description: payment.note ?? undefined,
+          expenseCategory: category,
+        };
+      });
+      setPersistentOrderRecords(apiOrders);
+      setPersistentOrders(apiOrders.map(mapDesktopOrder));
+      setPersistentCustomers(apiCustomers.map((customer) => ({
+        id: customer.id,
+        name: customer.full_name,
+        phone: customer.phone ?? '',
+        notes: customer.notes ?? undefined,
+        createdAt: customer.created_at.slice(0, 10),
+      })));
+      setTransactions([...incoming, ...outgoing].sort((a, b) => b.date.localeCompare(a.date)));
+      setFinancialSummary(summary);
+    } catch (error) {
+      setFinanceError(error instanceof Error ? error.message : 'بارگذاری اطلاعات مالی ناموفق بود.');
+    } finally {
+      setFinanceLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (activeSection === 'finance') void loadPersistentFinance();
+  }, [activeSection, loadPersistentFinance]);
 
   const notify = useCallback((text: string, tone: 'success' | 'info' = 'success') => {
     if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
@@ -419,8 +482,43 @@ export default function App() {
     notify('حذف سفارش تا زمان اضافه‌شدن API امن حذف، غیرفعال است.', 'info');
   };
 
-  // Handlers: Finance
-  const handleAddTransaction = (tx: Omit<Transaction, 'id'>) => {
+  // Finance entries are immutable ledger records stored in SQLite.
+  const handleAddTransaction = async (tx: Omit<Transaction, 'id'>) => {
+    try {
+      const paidAt = `${tx.date}T12:00:00Z`;
+      const note = [tx.title, tx.description].filter(Boolean).join(' — ');
+      if (tx.type === 'income') {
+        if (!tx.orderId) throw new Error('برای ثبت دریافتی، ابتدا سفارش مرتبط را انتخاب کنید.');
+        await recordOrderPayment({
+          orderId: tx.orderId,
+          amountToman: tx.amount,
+          note,
+          paidAt,
+          paymentMethod: 'cash',
+        });
+      } else {
+        await recordCashOutflow({
+          amountToman: tx.amount,
+          category: tx.expenseCategory === 'materials' ? 'material_purchase' : tx.expenseCategory ?? 'other',
+          note,
+          paidAt,
+          paymentMethod: 'cash',
+        });
+      }
+      await loadPersistentFinance();
+      notify(tx.type === 'income' ? 'دریافتی در دفتر مالی SQLite ثبت شد.' : 'هزینه در دفتر مالی SQLite ثبت شد.');
+      pushActivity(tx.type === 'income' ? 'ثبت دریافتی' : 'ثبت هزینه', tx.title, 'finance');
+    } catch (error) {
+      notify(error instanceof Error ? error.message : 'ثبت تراکنش ناموفق بود.', 'info');
+    }
+  };
+
+  const handleDeleteTransaction = (_txId: string) => {
+    notify('سوابق مالی دفتر کل مستقیماً حذف نمی‌شوند؛ اصلاح آن‌ها باید با ثبت سند معکوس انجام شود.', 'info');
+  };
+
+  return (
+    <div className="min-h-screen flex
     setTransactions((prev) => [{ ...tx, id: createId('tr') }, ...prev]);
 
     if (tx.type === 'income' && tx.orderId) {
@@ -540,8 +638,12 @@ export default function App() {
           {activeSection === 'finance' && (
             <FinanceView
               transactions={transactions}
-              orders={orders}
-              customers={customers}
+              orders={persistentOrders}
+              customers={persistentCustomers}
+              financialSummary={financialSummary}
+              loading={financeLoading}
+              error={financeError}
+              onRetry={() => void loadPersistentFinance()}
               onAddTransaction={handleAddTransaction}
               onDeleteTransaction={handleDeleteTransaction}
             />
