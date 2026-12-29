@@ -327,7 +327,4 @@ export async function recordInventoryMovement(input: InventoryMovementInput): Pr
     reference_type: null, reference_id: null, note: input.note?.trim() || null,
   }});
 }
-export function toTomanFromRial(amountRial: number): number {
-  if (!Number.isSafeInteger(amountRial)) throw new Error('مبلغ ریالی نامعتبر است.');
-  return Math.round(amountRial / 10);
-}
+
