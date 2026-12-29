@@ -17,7 +17,7 @@ use lasercalc_desktop::config::{
     resolve_data_root, BootstrapConfig, DataDirectories, BOOTSTRAP_SCHEMA_VERSION, DB_FILENAME,
 };
 use lasercalc_desktop::repository::{
-    AppRepository, RepoError, SqliteLocalRepository, CURRENT_SCHEMA_VERSION,
+    AppRepository, CustomerUpdate, NewCustomer, RepoError, SqliteLocalRepository, CURRENT_SCHEMA_VERSION,
 };
 use rusqlite::Connection;
 use std::fs;
@@ -465,4 +465,57 @@ fn business_schema_migrates_existing_database_and_enforces_financial_constraints
     ).is_err());
 
     conn.close().expect("raw close failed");
+}
+
+#[test]
+fn customer_crud_is_persistent_searchable_and_soft_deleted() {
+    let root = TempDataRoot::new("customer-crud");
+    let repo = SqliteLocalRepository::open_in_data_root(root.path()).expect("open failed");
+
+    let created = repo.create_customer(&NewCustomer {
+        full_name: "  Ali Rezaei  ".to_string(),
+        phone: Some("09120000001".to_string()),
+        email: Some("ali@example.com".to_string()),
+        notes: Some("  Workshop customer  ".to_string()),
+    }).expect("create customer failed");
+    assert_eq!(created.full_name, "Ali Rezaei");
+    assert_eq!(created.notes.as_deref(), Some("Workshop customer"));
+
+    assert_eq!(repo.list_customers(None).unwrap().len(), 1);
+    assert_eq!(repo.list_customers(Some("0912")).unwrap().len(), 1);
+    assert_eq!(repo.list_customers(Some("not-found")).unwrap().len(), 0);
+
+    let duplicate = repo.create_customer(&NewCustomer {
+        full_name: "Duplicate".to_string(),
+        phone: Some("09120000001".to_string()),
+        email: None,
+        notes: None,
+    });
+    assert!(duplicate.is_err(), "active customer phone must be unique");
+
+    let updated = repo.update_customer(&CustomerUpdate {
+        id: created.id.clone(),
+        full_name: "Ali Rezaei Updated".to_string(),
+        phone: None,
+        email: Some("new@example.com".to_string()),
+        notes: None,
+    }).expect("update customer failed");
+    assert_eq!(updated.full_name, "Ali Rezaei Updated");
+    assert_eq!(updated.phone, None);
+    assert_eq!(updated.email.as_deref(), Some("new@example.com"));
+
+    repo.archive_customer(&created.id).expect("archive customer failed");
+    assert!(repo.list_customers(None).unwrap().is_empty());
+    assert!(repo.update_customer(&CustomerUpdate {
+        id: created.id.clone(),
+        full_name: "Should not update".to_string(),
+        phone: None,
+        email: None,
+        notes: None,
+    }).is_err());
+
+    repo.close().expect("close failed");
+    let reopened = SqliteLocalRepository::open_in_data_root(root.path()).expect("reopen failed");
+    assert!(reopened.list_customers(None).unwrap().is_empty());
+    reopened.close().expect("reopened close failed");
 }
