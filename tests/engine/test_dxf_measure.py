@@ -11,6 +11,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "engine"))
 
+from lasercalc_engine.dxf.metadata import DxfImportError  # noqa: E402
 from lasercalc_engine.dxf.measure import (  # noqa: E402
     _flatten_spline_points,
     _expand_insert,
@@ -89,7 +90,7 @@ class DxfPathMeasurementTests(unittest.TestCase):
             def virtual_entities(self, *, skipped_entity_callback):
                 raise self.error
 
-        for error in (MemoryError("out of memory"), RuntimeError("fatal expansion")):
+        for error in (MemoryError("out of memory"), DxfImportError("resource cap")):
             insert = SimpleNamespace(
                 dxf=SimpleNamespace(name="BROKEN"),
                 multi_insert=lambda error=error: [BrokenInstance(error)],
