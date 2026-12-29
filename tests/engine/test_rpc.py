@@ -50,6 +50,35 @@ class FramingUnitTests(unittest.TestCase):
             read_frame(io.BytesIO(truncated_payload))
 
 
+    def test_oversized_frame_closes_server_without_parsing_following_bytes(self) -> None:
+        proc = SidecarSubprocessTests()._spawn()
+        try:
+            assert proc.stdin and proc.stdout
+            valid_ping = io.BytesIO()
+            write_frame(
+                valid_ping,
+                {"jsonrpc": "2.0", "id": 77, "method": "engine.ping", "params": {}},
+            )
+            proc.stdin.write((MAX_FRAME_BYTES + 1).to_bytes(4, "big"))
+            proc.stdin.write(valid_ping.getvalue())
+            proc.stdin.flush()
+
+            error = read_frame(proc.stdout)
+            self.assertIsNotNone(error)
+            assert error is not None
+            self.assertIsNone(error.get("id"))
+            self.assertEqual(error["error"]["code"], -32700)
+            self.assertEqual(proc.wait(timeout=5), 0)
+            self.assertIsNone(read_frame(proc.stdout))
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait(timeout=5)
+            for stream in (proc.stdin, proc.stdout, proc.stderr):
+                if stream is not None and not stream.closed:
+                    stream.close()
+
+
 
 class SidecarSubprocessTests(unittest.TestCase):
     def _spawn(self) -> subprocess.Popen[bytes]:
