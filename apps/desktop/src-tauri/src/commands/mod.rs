@@ -2,7 +2,7 @@
 
 use crate::config::BootstrapConfig;
 use crate::money::{MoneyAmount, WholeTomanRoundingResult};
-use crate::repository::AppRepository;
+use crate::repository::{AppRepository, CustomerInput, ManagementRepository, ProductInput};
 use crate::sidecar::{SidecarPingResult, SidecarStatus, SidecarSupervisor};
 use std::sync::Arc;
 use tauri::State;
@@ -62,4 +62,75 @@ pub async fn get_sidecar_status(
     tauri::async_runtime::spawn_blocking(move || sup.status())
         .await
         .map_err(|e| format!("Sidecar status task failed: {e}"))
+}
+
+
+#[tauri::command]
+pub async fn create_customer(repo: State<'_, Arc<dyn ManagementRepository>>, input: CustomerInput) -> Result<crate::repository::CustomerRecord, String> {
+    let repo=Arc::clone(repo.inner());
+    tauri::async_runtime::spawn_blocking(move || repo.create_customer(input)).await
+        .map_err(|e| format!("Create customer task failed: {e}"))?.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn get_customer(repo: State<'_, Arc<dyn ManagementRepository>>, id: String) -> Result<Option<crate::repository::CustomerRecord>, String> {
+    let repo=Arc::clone(repo.inner());
+    tauri::async_runtime::spawn_blocking(move || repo.get_customer(&id)).await
+        .map_err(|e| format!("Get customer task failed: {e}"))?.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn list_customers(repo: State<'_, Arc<dyn ManagementRepository>>, include_archived: bool) -> Result<Vec<crate::repository::CustomerRecord>, String> {
+    let repo=Arc::clone(repo.inner());
+    tauri::async_runtime::spawn_blocking(move || repo.list_customers(include_archived)).await
+        .map_err(|e| format!("List customers task failed: {e}"))?.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn update_customer(repo: State<'_, Arc<dyn ManagementRepository>>, id: String, input: CustomerInput) -> Result<crate::repository::CustomerRecord, String> {
+    let repo=Arc::clone(repo.inner());
+    tauri::async_runtime::spawn_blocking(move || repo.update_customer(&id,input)).await
+        .map_err(|e| format!("Update customer task failed: {e}"))?.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn archive_customer(repo: State<'_, Arc<dyn ManagementRepository>>, id: String) -> Result<(), String> {
+    let repo=Arc::clone(repo.inner());
+    tauri::async_runtime::spawn_blocking(move || repo.archive_customer(&id)).await
+        .map_err(|e| format!("Archive customer task failed: {e}"))?.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn create_product(repo: State<'_, Arc<dyn ManagementRepository>>, input: ProductInput) -> Result<crate::repository::ProductRecord, String> {
+    let repo=Arc::clone(repo.inner());
+    tauri::async_runtime::spawn_blocking(move || repo.create_product(input)).await
+        .map_err(|e| format!("Create product task failed: {e}"))?.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn get_product(repo: State<'_, Arc<dyn ManagementRepository>>, id: String) -> Result<Option<crate::repository::ProductRecord>, String> {
+    let repo=Arc::clone(repo.inner());
+    tauri::async_runtime::spawn_blocking(move || repo.get_product(&id)).await
+        .map_err(|e| format!("Get product task failed: {e}"))?.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn list_products(repo: State<'_, Arc<dyn ManagementRepository>>, include_archived: bool) -> Result<Vec<crate::repository::ProductRecord>, String> {
+    let repo=Arc::clone(repo.inner());
+    tauri::async_runtime::spawn_blocking(move || repo.list_products(include_archived)).await
+        .map_err(|e| format!("List products task failed: {e}"))?.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn update_product(repo: State<'_, Arc<dyn ManagementRepository>>, id: String, input: ProductInput) -> Result<crate::repository::ProductRecord, String> {
+    let repo=Arc::clone(repo.inner());
+    tauri::async_runtime::spawn_blocking(move || repo.update_product(&id,input)).await
+        .map_err(|e| format!("Update product task failed: {e}"))?.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn archive_product(repo: State<'_, Arc<dyn ManagementRepository>>, id: String) -> Result<(), String> {
+    let repo=Arc::clone(repo.inner());
+    tauri::async_runtime::spawn_blocking(move || repo.archive_product(&id)).await
+        .map_err(|e| format!("Archive product task failed: {e}"))?.map_err(|e| e.to_string())
 }
