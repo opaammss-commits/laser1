@@ -70,6 +70,8 @@ class DxfDocumentMetadata:
 
 def resolve_insunits(code: int) -> DxfUnit:
     """Resolve an INSUNITS code without guessing for unitless/unknown values."""
+    if isinstance(code, bool) or not isinstance(code, int):
+        raise ValueError("INSUNITS code must be an integer")
     if code == 0:
         return DxfUnit(0, None, None, False)
     resolved = _UNIT_FACTORS_TO_MM.get(code)
