@@ -805,5 +805,35 @@ class DxfPathMeasurementTests(unittest.TestCase):
             self.assertTrue(any("entity cannot be transformed" in item for item in report.warnings))
 
 
+
+    def test_unmeasured_geometry_types_are_warned_but_annotations_are_ignored(self) -> None:
+        import ezdxf
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "unsupported-entities.dxf"
+            doc = ezdxf.new("R2013")
+            doc.header["$INSUNITS"] = 4
+            msp = doc.modelspace()
+            msp.add_line((0, 0), (3, 4))
+            msp.add_text("CUT LABEL", dxfattribs={"height": 2})
+            msp.add_hatch(color=1)
+            msp.add_3dface(
+                [(0, 0, 0), (2, 0, 0), (2, 2, 0), (0, 2, 0)]
+            )
+            doc.saveas(path)
+
+            report = measure_modelspace_paths(path)
+
+            self.assertEqual(report.measured_path_count, 1)
+            self.assertAlmostEqual(report.total_length_drawing_units, 5.0)
+            self.assertTrue(
+                any("Unsupported DXF entity type HATCH" in item for item in report.warnings)
+            )
+            self.assertTrue(
+                any("Unsupported DXF entity type 3DFACE" in item for item in report.warnings)
+            )
+            self.assertFalse(any("Unsupported DXF entity type TEXT" in item for item in report.warnings))
+
+
 if __name__ == "__main__":
     unittest.main()
