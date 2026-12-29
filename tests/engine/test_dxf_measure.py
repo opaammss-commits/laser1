@@ -1297,13 +1297,19 @@ class DxfPathMeasurementTests(unittest.TestCase):
             for measurement in report.measurements:
                 source = source_by_index[measurement.source_index]
                 self.assertEqual(measurement.handle, source.handle)
-                self.assertEqual(measurement.layer, "CUT")
+                self.assertEqual(measurement.layer, source.layer)
                 if source.entity_type == "INSERT":
                     self.assertEqual(measurement.entity_type, "LINE")
                     self.assertEqual(source.handle, insert.dxf.handle)
+                    self.assertEqual(measurement.layer, "CUT")
+                elif source.entity_type == "TEXT":
+                    self.assertIsNone(measurement.length_drawing_units)
+                    self.assertIsNone(source.geometry)
+                    self.assertEqual(measurement.layer, "NOT_PATH")
                 else:
                     self.assertEqual(measurement.entity_type, source.entity_type)
                     self.assertIsNotNone(source.geometry)
+                    self.assertEqual(measurement.layer, "CUT")
 
             text_record = next(record for record in inventory.records if record.entity_type == "TEXT")
             self.assertIsNone(text_record.geometry)
