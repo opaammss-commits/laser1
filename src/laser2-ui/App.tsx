@@ -169,7 +169,9 @@ export default function App() {
     setProductsLoading(true);
     setProductsError(null);
     try {
-      setPersistentProducts(await listProducts());
+      const [products, materials] = await Promise.all([listProducts(), listMaterials()]);
+      setPersistentProducts(products);
+      setPersistentMaterials(materials);
     } catch (error) {
       setProductsError(error instanceof Error ? error.message : 'بارگذاری محصولات ناموفق بود.');
     } finally {
