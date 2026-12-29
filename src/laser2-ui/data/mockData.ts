@@ -252,7 +252,7 @@ export const INITIAL_ORDERS: Order[] = [
     materialCost: 1160000,
     laserServiceCost: 980000,
     otherCost: 180000,
-    status: 'delivered',
+    status: 'completed',
     source: 'manual',
   },
   {
