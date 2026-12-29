@@ -6,6 +6,7 @@ import sys
 import tempfile
 import unittest
 from types import SimpleNamespace
+from unittest.mock import patch
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -83,53 +84,54 @@ class DxfPathMeasurementTests(unittest.TestCase):
                         measure_modelspace_paths(path, **options)
 
     def test_block_expansion_does_not_swallow_fatal_errors(self) -> None:
-        class BrokenInstance:
-            def __init__(self, error):
-                self.error = error
+        import ezdxf
 
-            def virtual_entities(self, *, skipped_entity_callback):
-                raise self.error
+        doc = ezdxf.new("R2013")
+        block = doc.blocks.new("BROKEN")
+        block.add_line((0, 0), (1, 0))
+        insert = doc.modelspace().add_blockref("BROKEN", (0, 0))
 
         for error in (MemoryError("out of memory"), DxfImportError("resource cap")):
-            insert = SimpleNamespace(
-                dxf=SimpleNamespace(name="BROKEN"),
-                multi_insert=lambda error=error: [BrokenInstance(error)],
-            )
             with self.subTest(error=type(error).__name__):
-                with self.assertRaises(type(error)):
-                    list(_expand_insert(
-                        insert,
-                        source_index=0,
-                        source_handle=None,
-                        inherited_layer="0",
-                        block_stack=(),
-                        instance_path=(),
-                        depth=0,
-                        max_block_depth=8,
-                        warnings=set(),
-                    ))
+                with patch("ezdxf.transform.copies", side_effect=error):
+                    with self.assertRaises(type(error)):
+                        list(_expand_insert(
+                            insert,
+                            source_index=0,
+                            source_handle=None,
+                            inherited_layer="0",
+                            block_stack=(),
+                            instance_path=(),
+                            depth=0,
+                            max_block_depth=8,
+                            warnings=set(),
+                        ))
 
-    def test_block_expansion_reports_recoverable_errors_as_warnings(self) -> None:
-        class BrokenInstance:
-            def virtual_entities(self, *, skipped_entity_callback):
-                raise RuntimeError("damaged block entity")
+    def test_block_expansion_reports_recoverable_transform_errors(self) -> None:
+        import ezdxf
 
-        insert = SimpleNamespace(
-            dxf=SimpleNamespace(name="DAMAGED"),
-            multi_insert=lambda: [BrokenInstance()],
-        )
+        doc = ezdxf.new("R2013")
+        block = doc.blocks.new("DAMAGED")
+        block.add_line((0, 0), (1, 0))
+        insert = doc.modelspace().add_blockref("DAMAGED", (0, 0))
         warnings = set()
-        leaves = list(_expand_insert(
-            insert,
-            source_index=0,
-            source_handle=None,
-            inherited_layer="0",
-            block_stack=(),
-            instance_path=(),
-            depth=0,
-            max_block_depth=8,
-            warnings=warnings,
-        ))
+
+        with patch(
+            "ezdxf.transform.copies",
+            side_effect=RuntimeError("damaged block entity"),
+        ):
+            leaves = list(_expand_insert(
+                insert,
+                source_index=0,
+                source_handle=None,
+                inherited_layer="0",
+                block_stack=(),
+                instance_path=(),
+                depth=0,
+                max_block_depth=8,
+                warnings=warnings,
+            ))
+
         self.assertEqual(leaves, [])
         self.assertTrue(any("damaged block entity" in item for item in warnings))
 
@@ -501,12 +503,6 @@ class DxfPathMeasurementTests(unittest.TestCase):
             )
             doc.saveas(path)
 
-            root_insert = doc.modelspace()[0]
-            root_children = list(root_insert.virtual_entities())
-            print("ROOT_CHILDREN", [(e.dxftype(), e.dxfattribs()) for e in root_children])
-            if root_children and root_children[0].dxftype() == "INSERT":
-                nested_children = list(root_children[0].virtual_entities())
-                print("NESTED_CHILDREN", [(e.dxftype(), e.dxfattribs()) for e in nested_children])
             report = measure_modelspace_paths(path)
             self.assertEqual(report.entity_count, 1)
             self.assertEqual(report.expanded_entity_count, 1)
