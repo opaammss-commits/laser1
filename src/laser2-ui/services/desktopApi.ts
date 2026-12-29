@@ -179,8 +179,44 @@ export interface RecordDesktopPaymentInput {
   paymentMethod?: 'cash' | 'card' | 'transfer' | 'other';
 }
 
-export async function listCustomers(): Promise<DesktopCustomer[]> {
-  return invokeCommand<DesktopCustomer[]>('list_customers', { search: null });
+export async function listCustomers(search?: string): Promise<DesktopCustomer[]> {
+  return invokeCommand<DesktopCustomer[]>('list_customers', { search: search?.trim() || null });
+}
+
+export interface SaveDesktopCustomerInput {
+  id?: string;
+  fullName: string;
+  phone?: string;
+  email?: string;
+  notes?: string;
+}
+
+export async function createCustomer(input: SaveDesktopCustomerInput): Promise<DesktopCustomer> {
+  const fullName = input.fullName.trim();
+  if (!fullName) throw new Error('نام مشتری الزامی است.');
+  return invokeCommand<DesktopCustomer>('create_customer', { customer: {
+    full_name: fullName,
+    phone: input.phone?.trim() || null,
+    email: input.email?.trim() || null,
+    notes: input.notes?.trim() || null,
+  }});
+}
+
+export async function updateCustomer(input: SaveDesktopCustomerInput & { id: string }): Promise<DesktopCustomer> {
+  const fullName = input.fullName.trim();
+  if (!input.id.trim() || !fullName) throw new Error('شناسه و نام مشتری الزامی است.');
+  return invokeCommand<DesktopCustomer>('update_customer', { customer: {
+    id: input.id,
+    full_name: fullName,
+    phone: input.phone?.trim() || null,
+    email: input.email?.trim() || null,
+    notes: input.notes?.trim() || null,
+  }});
+}
+
+export async function archiveCustomer(id: string): Promise<void> {
+  if (!id.trim()) throw new Error('شناسه مشتری نامعتبر است.');
+  return invokeCommand<void>('archive_customer', { id });
 }
 
 export async function listMaterials(search?: string): Promise<DesktopMaterial[]> {
