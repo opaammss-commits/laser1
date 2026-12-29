@@ -1,10 +1,12 @@
 import { useMemo, useState } from 'react';
 import { AlertCircle, CheckCircle2, FileCode2, Loader2, RefreshCw } from 'lucide-react';
-import { analyzeDxf, pickDxfFile } from '../../services/desktopApi';
+import { analyzeDxf, pickDxfFile, previewDxf, type DxfPreviewReport } from '../../services/desktopApi';
+import { DxfCanvas } from './DxfCanvas';
+import type { DxfLayerType, DxfSampleFile } from '../../types/lasercalc';
 import { formatDurationFromSeconds, formatNumber, formatToman } from '../../utils/formatters';
 
 type Operation = 'cut' | 'vector_engrave' | 'score' | 'ignore';
-interface LayerLength { layer: string; path_count: number; total_length_mm: number | null }
+interface LayerLength { layer: string; path_count: number; total_length_drawing_units: number; total_length_mm: number | null }
 interface DxfReport {
   file_name: string;
   dxf_version: string;
@@ -26,15 +28,18 @@ const UNIT_OPTIONS = [
 export function DxfEnginePanel() {
   const [filePath, setFilePath] = useState('');
   const [report, setReport] = useState<DxfReport | null>(null);
+  const [preview, setPreview] = useState<DxfPreviewReport | null>(null);
+  const [previewError, setPreviewError] = useState('');
+  const [visibleLayers, setVisibleLayers] = useState<Record<DxfLayerType, boolean>>({ cut: true, engrave: true, score: true, ignore: true });
   const [layerMapping, setLayerMapping] = useState<Record<string, Operation>>({});
   const [unitOverrideCode, setUnitOverrideCode] = useState<number | undefined>();
-  const [pricePerMeter, setPricePerMeter] = useState(18000);
+  const [pricePerMeter, setPricePerMeter] = useState(0);
   const [cutSpeed, setCutSpeed] = useState(20);
   const [engraveSpeed, setEngraveSpeed] = useState(300);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
-  const analyze = async (path = filePath, mapping = layerMapping, unit = unitOverrideCode) => {
+  const analyze = async (path = filePath, mapping = layerMapping, unit = unitOverrideCode, refreshPreview = true) => {
     if (!path) return;
     setBusy(true); setError('');
     try {
@@ -44,9 +49,19 @@ export function DxfEnginePanel() {
         ...(Object.keys(mapping).length ? { layerMapping: mapping } : {}),
       });
       setReport(result);
+      if (refreshPreview) {
+        try {
+          setPreview(await previewDxf(path, unit));
+          setPreviewError('');
+        } catch (previewCause) {
+          setPreview(null);
+          setPreviewError(previewCause instanceof Error ? previewCause.message : 'پیش‌نمایش DXF در دسترس نیست.');
+        }
+      }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'تحلیل فایل DXF ناموفق بود.');
       setReport(null);
+      setPreview(null);
     } finally { setBusy(false); }
   };
 
@@ -57,6 +72,8 @@ export function DxfEnginePanel() {
       if (!path) return;
       setFilePath(path);
       setReport(null);
+      setPreview(null);
+      setPreviewError('');
       setLayerMapping({});
       setUnitOverrideCode(undefined);
       await analyze(path, {}, undefined);
@@ -76,6 +93,59 @@ export function DxfEnginePanel() {
     }
     return result;
   }, [report, layerMapping]);
+  const drawingUnitTotals = useMemo(() => {
+    const result = { cut: 0, vector_engrave: 0, score: 0 };
+    if (!report) return result;
+    for (const layer of report.by_layer) {
+      const operation = layerMapping[layer.layer];
+      if (operation && operation !== 'ignore') result[operation] += layer.total_length_drawing_units;
+    }
+    return result;
+  }, [report, layerMapping]);
+
+  const canvasFile = useMemo<DxfSampleFile | null>(() => {
+    if (!preview?.bounds || preview.paths.length === 0) return null;
+    const bounds = preview.bounds;
+    const scale = preview.unit.is_resolved ? (preview.unit.millimeters_per_unit ?? 1) : 1;
+    const width = Math.max((bounds.max_x - bounds.min_x) * scale, 1);
+    const height = Math.max((bounds.max_y - bounds.min_y) * scale, 1);
+    const paths = preview.paths.map((path, index) => {
+      const operation = layerMapping[path.layer];
+      const layer: DxfLayerType = operation === 'cut'
+        ? 'cut'
+        : operation === 'vector_engrave'
+          ? 'engrave'
+          : operation === 'score'
+            ? 'score'
+            : 'ignore';
+      const d = path.points.map((point, pointIndex) => {
+        const x = (point[0] - bounds.min_x) * scale;
+        const y = (bounds.max_y - point[1]) * scale;
+        return `${pointIndex === 0 ? 'M' : 'L'} ${x} ${y}`;
+      }).join(' ') + (path.closed ? ' Z' : '');
+      return {
+        id: `${path.source_index}-${path.handle ?? index}-${path.instance_path.join('.')}`,
+        layer,
+        d,
+        lengthMm: 0,
+      };
+    });
+    return {
+      id: filePath,
+      fileName: preview.file_name,
+      title: preview.file_name,
+      widthMm: width,
+      heightMm: height,
+      cutLengthMm: preview.unit.is_resolved ? totals.cut : drawingUnitTotals.cut,
+      engraveLengthMm: preview.unit.is_resolved ? totals.vector_engrave : drawingUnitTotals.vector_engrave,
+      scoreLengthMm: preview.unit.is_resolved ? totals.score : drawingUnitTotals.score,
+      entityCount: report?.entity_count ?? 0,
+      unitLabel: preview.unit.is_resolved ? 'mm' : (preview.unit.name ?? 'واحد نقشه'),
+      unitResolved: preview.unit.is_resolved,
+      paths,
+    };
+  }, [preview, layerMapping, filePath, report, totals, drawingUnitTotals]);
+
   const unitsReady = Boolean(report?.unit.is_resolved && report.total_length_mm !== null);
   const totalMappedMm = totals.cut + totals.vector_engrave + totals.score;
   const price = Math.round((totalMappedMm / 1000) * Math.max(0, pricePerMeter));
@@ -85,7 +155,7 @@ export function DxfEnginePanel() {
   const changeMapping = (layer: string, operation: Operation) => {
     const next = { ...layerMapping, [layer]: operation };
     setLayerMapping(next);
-    if (filePath) void analyze(filePath, next, unitOverrideCode);
+    if (filePath) void analyze(filePath, next, unitOverrideCode, false);
   };
   const changeUnit = (value: string) => {
     const next = value ? Number(value) : undefined;
@@ -110,6 +180,9 @@ export function DxfEnginePanel() {
       {error && <div role="alert" className="flex items-start gap-2 rounded-lg border border-rose-300/50 bg-rose-500/5 p-3 text-xs text-rose-600 dark:text-rose-300"><AlertCircle className="h-4 w-4 shrink-0" />{error}</div>}
 
       {report && <>
+        {canvasFile && <div data-testid="dxf-preview-canvas"><DxfCanvas file={canvasFile} visibleLayers={visibleLayers} onToggleLayer={(layer) => setVisibleLayers((current) => ({ ...current, [layer]: !current[layer] }))} /></div>}
+        {previewError && <p role="status" className="text-xs text-amber-600 dark:text-amber-300">پیش‌نمایش: {previewError}</p>}
+        {preview?.truncated && <p className="text-xs text-amber-600 dark:text-amber-300">پیش‌نمایش به‌دلیل محدودیت ایمنی، بخشی از مسیرها را نمایش می‌دهد.</p>}
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
           <Metric label="تعداد المان‌ها" value={formatNumber(report.entity_count)} />
           <Metric label="مسیرهای اندازه‌گیری‌شده" value={formatNumber(report.measured_path_count)} />
