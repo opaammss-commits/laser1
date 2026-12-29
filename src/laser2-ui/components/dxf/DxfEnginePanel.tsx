@@ -1,6 +1,6 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { AlertCircle, CheckCircle2, FileCode2, Loader2, RefreshCw } from 'lucide-react';
-import { analyzeDxf, pickDxfFile, previewDxf, type DxfPreviewReport } from '../../services/desktopApi';
+import { analyzeDxf, listProfiles, pickDxfFile, previewDxf, saveProfile, type DxfPreviewReport, type PersistentProfile } from '../../services/desktopApi';
 import { DxfCanvas } from './DxfCanvas';
 import type { DxfLayerType, DxfSampleFile } from '../../types/lasercalc';
 import { formatDurationFromSeconds, formatNumber, formatToman } from '../../utils/formatters';
@@ -34,10 +34,57 @@ export function DxfEnginePanel() {
   const [layerMapping, setLayerMapping] = useState<Record<string, Operation>>({});
   const [unitOverrideCode, setUnitOverrideCode] = useState<number | undefined>();
   const [pricePerMeter, setPricePerMeter] = useState(0);
-  const [cutSpeed, setCutSpeed] = useState(20);
+  const [cutSpeed, setCutSpeed] = useState(22);
   const [engraveSpeed, setEngraveSpeed] = useState(300);
+  const [activeMachineProfile, setActiveMachineProfile] = useState<PersistentProfile | null>(null);
+  const [pricingSaved, setPricingSaved] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+
+  useEffect(() => {
+    let cancelled = false;
+    void listProfiles('machine').then((profiles) => {
+      if (cancelled) return;
+      const selected = profiles.find((profile) => profile.isDefault) ?? profiles[0];
+      if (!selected) return;
+      setActiveMachineProfile(selected);
+      const payload = selected.payload;
+      setCutSpeed(Math.max(1, Number(payload.cutSpeedMmPerSec ?? 22) || 22));
+      setEngraveSpeed(Math.max(10, Number(payload.engraveSpeedMmPerSec ?? 300) || 300));
+      setPricePerMeter(Math.max(0, Number(payload.laserRateTomanPerMeter ?? 0) || 0));
+    }).catch((cause) => {
+      if (!cancelled) setError(cause instanceof Error ? cause.message : 'پروفایل دستگاه بارگذاری نشد.');
+    });
+    return () => { cancelled = true; };
+  }, []);
+
+  const saveMachinePricing = async () => {
+    if (!activeMachineProfile) {
+      setError('برای ذخیره تعرفه، ابتدا یک دستگاه در بخش مدیریت دستگاه‌ها ثبت کن.');
+      return;
+    }
+    setBusy(true);
+    setError('');
+    setPricingSaved(false);
+    try {
+      const updated: PersistentProfile = {
+        ...activeMachineProfile,
+        payload: {
+          ...activeMachineProfile.payload,
+          cutSpeedMmPerSec: cutSpeed,
+          engraveSpeedMmPerSec: engraveSpeed,
+          laserRateTomanPerMeter: pricePerMeter,
+        },
+      };
+      await saveProfile(updated);
+      setActiveMachineProfile(updated);
+      setPricingSaved(true);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'ذخیره تعرفه دستگاه ناموفق بود.');
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const analyze = async (path = filePath, mapping = layerMapping, unit = unitOverrideCode, refreshPreview = true) => {
     if (!path) return;
@@ -221,6 +268,11 @@ export function DxfEnginePanel() {
             <label className="text-xs">سرعت حکاکی برداری (mm/s)<input type="number" min="10" value={engraveSpeed} onChange={e => setEngraveSpeed(Math.max(10, Number(e.target.value) || 10))} className="mt-1 h-9 w-full rounded-lg border border-slate-200 bg-white px-3 font-mono dark:border-[#2b3342] dark:bg-[#0f131a]" /></label>
             <label className="text-xs sm:col-span-2">قیمت هر متر (تومان)<input type="number" min="0" value={pricePerMeter} onChange={e => setPricePerMeter(Math.max(0, Number(e.target.value) || 0))} className="mt-1 h-9 w-full rounded-lg border border-slate-200 bg-white px-3 font-mono dark:border-[#2b3342] dark:bg-[#0f131a]" /></label>
           </div>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-[11px] text-slate-500">{activeMachineProfile ? `تعرفه و سرعت‌ها از دستگاه «${activeMachineProfile.name}» قابل ذخیره است.` : 'برای ذخیره دائمی سرعت و تعرفه، ابتدا دستگاه را در بخش مدیریت دستگاه‌ها ثبت کن.'}</p>
+            <button type="button" data-testid="dxf-save-pricing" onClick={() => void saveMachinePricing()} disabled={busy || !activeMachineProfile} className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-medium text-slate-700 disabled:opacity-50 dark:border-[#344052] dark:text-slate-200">ذخیره در پروفایل دستگاه</button>
+          </div>
+          {pricingSaved && <p role="status" className="text-xs text-emerald-600 dark:text-emerald-400">تنظیمات قیمت و سرعت در SQLite ذخیره شد.</p>}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <Metric label="طول عملیات انتخاب‌شده" value={`${formatNumber(totalMappedMm / 1000, 2)} متر`} />
             <Metric label="زمان تقریبی ساده" value={formatDurationFromSeconds(estimatedSeconds)} />
