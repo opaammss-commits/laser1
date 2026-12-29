@@ -6,7 +6,7 @@ concurrency:
 
 on:
   push:
-    branches: [main]
+    branches: [main, feature/dxf-engine-planarity-guard]
   pull_request:
     branches: [main]
 
