@@ -10,7 +10,7 @@ import { MachinesView } from './components/machines/MachinesView';
 import { OrdersView } from './components/orders/OrdersView';
 import { ProductsView } from './components/products/ProductsView';
 import { Toast, type ToastMessage } from './components/ui/Toast';
-import { archiveCustomer, archiveMaterial, archiveProduct, createCustomer, createMaterial, createOrder, createProduct, deleteProfile, getFinancialSummary, listCashOutflows, listCustomers, listMaterials, listOrderPayments, listOrders, listProducts, listProfiles, recordCashOutflow, recordInventoryMovement, recordOrderPayment, saveProfile, toTomanFromRial, updateCustomer, updateMaterial, updateOrder, updateOrderStatus, updateProduct, type DesktopFinancialSummary, type DesktopMaterial, type DesktopOrder, type DesktopProduct, type PersistentProfile, type SaveDesktopProductInput } from './services/desktopApi';
+import { archiveCustomer, archiveMaterial, archiveProduct, createCustomer, createMaterial, createOrder, createProduct, deleteProfile, getFinancialSummary, listCashOutflows, listCustomers, listMaterials, listOrderPayments, listOrders, listProducts, listProfiles, recordCashOutflow, recordInventoryMovement, recordOrderPayment, recordOrderRefund, saveProfile, toTomanFromRial, updateCustomer, updateMaterial, updateOrder, updateOrderStatus, updateProduct, type DesktopFinancialSummary, type DesktopMaterial, type DesktopOrder, type DesktopProduct, type PersistentProfile, type SaveDesktopProductInput } from './services/desktopApi';
 import type {
   ActivityItem,
   ConsumptionLog,
@@ -577,6 +577,17 @@ export default function App() {
     }
   };
 
+  const handleRecordOrderRefund = async (orderId: string, amount: number, note: string) => {
+    try {
+      await recordOrderRefund({ orderId, amountToman: amount, note, paymentMethod: 'cash' });
+      await Promise.all([loadPersistentOrders(), loadPersistentFinance()]);
+      notify('بازپرداخت در دفتر مالی SQLite ثبت شد.');
+    } catch (error) {
+      notify(error instanceof Error ? error.message : 'ثبت بازپرداخت ناموفق بود.', 'info');
+      await Promise.all([loadPersistentOrders(), loadPersistentFinance()]);
+    }
+  };
+
   const handleDeleteOrder = (_orderId: string) => {
     notify('حذف سفارش تا زمان اضافه‌شدن API امن حذف، غیرفعال است.', 'info');
   };
@@ -671,6 +682,7 @@ export default function App() {
               onSaveOrder={handleSaveOrder}
               onUpdateStatus={handleUpdateOrderStatus}
               onRecordPayment={handleRecordOrderPayment}
+              onRecordRefund={handleRecordOrderRefund}
               onDeleteOrder={handleDeleteOrder}
               prefillOrder={orderPrefill}
               onClearPrefill={() => setOrderPrefill(null)}
