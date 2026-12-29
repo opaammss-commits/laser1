@@ -14,7 +14,6 @@ impl Drop for Root{fn drop(&mut self){let _=fs::remove_dir_all(&self.0);}}
  assert_eq!(refund.direction,"refund");
  let updated=repo.get_order(&order.id).unwrap().unwrap();assert_eq!(updated.paid_rial,75000);assert_eq!(updated.balance_rial,125000);
  assert!(matches!(repo.update_order(&order.id,OrderInput{order_number:"ORD-001".into(),customer_id:None,status:"draft".into(),notes:None,items:vec![OrderItemInput{product_id:None,description:"changed".into(),quantity_milli:1000,unit_price_rial:1,material_cost_rial:None,cutting_length_mm:None,engraving_time_ms:None,cutting_rate_rial_per_meter:None,engraving_rate_rial_per_minute:None,additional_cost_rial:0}]}),Err(RepoError::Validation(_))));
- let count:i64=repo.with_connection(|_|Ok(0)).unwrap_or(0);let _=count;
  repo.close().unwrap();
 }
 #[test] fn refund_cannot_exceed_receipt_or_cross_orders(){
