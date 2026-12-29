@@ -106,7 +106,7 @@ export interface Order {
 export interface Transaction {
   id: string;
   date: string; // ISO YYYY-MM-DD
-  type: 'income' | 'expense';
+  type: 'income' | 'expense' | 'refund';
   amount: number;
   title: string;
   description?: string;
