@@ -777,7 +777,18 @@ fn cash_outflows_are_categorized_persistent_and_separated_from_material_purchase
         paid_at: None,
     }).expect("record material purchase");
 
-    assert_eq!(repo.list_cash_outflows().unwrap().len(), 2);
+    // Legacy rows may contain a blank category. Keep them visible in cash flow,
+    // but do not silently classify them as operating expenses.
+    let db_path = repo.db_path().to_path_buf();
+    let legacy = Connection::open(&db_path).expect("open database for legacy fixture");
+    legacy.execute(
+        "INSERT INTO payments (id, order_id, direction, amount_rial, payment_method, category, paid_at, created_at)
+         VALUES ('legacy-unclassified-outflow', NULL, 'out', 500_000, 'cash', '   ', '2026-12-02T10:00:00Z', '2026-12-02T10:00:00Z')",
+        [],
+    ).expect("insert legacy unclassified outflow");
+    legacy.close().expect("close legacy fixture connection");
+
+    assert_eq!(repo.list_cash_outflows().unwrap().len(), 3);
     assert!(repo.record_cash_outflow(&NewCashOutflow {
         amount_rial: 100,
         payment_method: "cash".to_string(),
@@ -788,14 +799,14 @@ fn cash_outflows_are_categorized_persistent_and_separated_from_material_purchase
     }).is_err(), "category must not be empty");
 
     let summary = repo.get_financial_summary().expect("load summary");
-    assert_eq!(summary.cash_outflows_rial, 4_250_000);
+    assert_eq!(summary.cash_outflows_rial, 4_750_000);
     assert_eq!(summary.operating_expenses_rial, 1_250_000);
     assert_eq!(summary.net_profit_rial, -1_250_000);
 
     repo.close().expect("close repository");
     let reopened = SqliteLocalRepository::open_in_data_root(root.path()).expect("reopen repository");
     let outflows = reopened.list_cash_outflows().expect("list persisted outflows");
-    assert_eq!(outflows.len(), 2);
+    assert_eq!(outflows.len(), 3);
     assert!(outflows.iter().any(|entry| entry.category.as_deref() == Some("material_purchase")));
     reopened.close().expect("close reopened repository");
 }
