@@ -17,7 +17,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "engine"))
 
-from lasercalc_engine.rpc.framing import FrameError, read_frame, write_frame  # noqa: E402
+from lasercalc_engine.rpc.framing import MAX_FRAME_BYTES, FrameError, read_frame, write_frame  # noqa: E402
 
 
 class FramingUnitTests(unittest.TestCase):
