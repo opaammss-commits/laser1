@@ -28,6 +28,7 @@ interface OrdersViewProps {
   loading?: boolean;
   error?: string | null;
   onRetry?: () => void;
+  editableOrderIds?: string[];
   onSaveOrder: (order: Omit<Order, 'id' | 'orderNumber'> & { id?: string }) => void;
   onUpdateStatus: (orderId: string, status: OrderStatus) => void;
   onRecordPayment: (orderId: string, amount: number, note: string) => void;
@@ -55,6 +56,7 @@ export function OrdersView({
   loading = false,
   error = null,
   onRetry,
+  editableOrderIds = [],
   onSaveOrder,
   onUpdateStatus,
   onRecordPayment,
@@ -384,10 +386,17 @@ export function OrdersView({
                           )}
                           <button
                             type="button"
-                            disabled
-                            className="p-1.5 rounded-md text-slate-300 dark:text-[#566174] cursor-not-allowed"
-                            title="ویرایش تا زمان اضافه‌شدن API امن غیرفعال است"
-                            aria-label="ویرایش سفارش (به‌زودی)"
+                            onClick={() => openEditForm(order)}
+                            disabled={!editableOrderIds.includes(order.id)}
+                            className={`p-1.5 rounded-md transition-colors ${editableOrderIds.includes(order.id)
+                              ? 'text-slate-500 hover:text-slate-900 hover:bg-slate-100 dark:text-[#8b96aa] dark:hover:text-white dark:hover:bg-[#232b38] cursor-pointer'
+                              : 'text-slate-300 dark:text-[#566174] cursor-not-allowed'}`}
+                            title={editableOrderIds.includes(order.id)
+                              ? 'ویرایش سفارش پیش‌نویس'
+                              : 'فقط سفارش پیش‌نویس بدون پرداخت قابل ویرایش است'}
+                            aria-label={editableOrderIds.includes(order.id)
+                              ? 'ویرایش سفارش'
+                              : 'ویرایش سفارش (غیرفعال)'}
                           >
                             <Pencil className="w-4 h-4" />
                           </button>
