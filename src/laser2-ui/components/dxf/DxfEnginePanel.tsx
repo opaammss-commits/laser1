@@ -78,6 +78,7 @@ export function DxfEnginePanel() {
       };
       await saveProfile(updated);
       setActiveMachineProfile(updated);
+      window.dispatchEvent(new Event('lasercalc:profiles-updated'));
       setPricingSaved(true);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'ذخیره تعرفه دستگاه ناموفق بود.');
