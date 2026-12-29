@@ -4,12 +4,14 @@ import { DashboardView } from './components/dashboard/DashboardView';
 import { DxfCalculatorView } from './components/dxf/DxfCalculatorView';
 import { FinanceView } from './components/finance/FinanceView';
 import { InventoryView } from './components/inventory/InventoryView';
+import { ProfilesView } from '../components/ProfilesView';
+import { BenchmarkCanvasView } from '../components/BenchmarkCanvasView';
 import { Header } from './components/layout/Header';
 import { Sidebar } from './components/layout/Sidebar';
 import { MachinesView } from './components/machines/MachinesView';
 import { OrdersView } from './components/orders/OrdersView';
 import { Toast, type ToastMessage } from './components/ui/Toast';
-import { createOrder, listCustomers, listMaterials, listOrders, recordOrderPayment, toTomanFromRial, updateOrder, updateOrderStatus, type DesktopMaterial, type DesktopOrder } from './services/desktopApi';
+import { archiveMaterial, createMaterial, createOrder, listCustomers, listMaterials, listOrders, recordInventoryMovement, recordOrderPayment, toTomanFromRial, updateMaterial, updateOrder, updateOrderStatus, type DesktopMaterial, type DesktopOrder } from './services/desktopApi';
 import {
   INITIAL_ACTIVITIES,
   INITIAL_CONSUMPTION_LOGS,
@@ -69,7 +71,7 @@ export default function App() {
     return saved === 'light' ? 'light' : 'dark';
   });
 
-  const [activeSection, setActiveSection] = useState<NavSection>('dashboard');
+  const [activeSection, setActiveSection] = useState<NavSection>('dxf');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   // Separated mock domain state (ready to connect to Tauri backend commands later)
@@ -84,6 +86,8 @@ export default function App() {
   const [persistentOrderRecords, setPersistentOrderRecords] = useState<DesktopOrder[]>([]);
   const [persistentCustomers, setPersistentCustomers] = useState<Customer[]>([]);
   const [persistentMaterials, setPersistentMaterials] = useState<DesktopMaterial[]>([]);
+  const [inventoryLoading, setInventoryLoading] = useState(false);
+  const [inventoryError, setInventoryError] = useState<string | null>(null);
   const [ordersLoading, setOrdersLoading] = useState(false);
   const [ordersError, setOrdersError] = useState<string | null>(null);
   const [transactions, setTransactions] = useState<Transaction[]>(INITIAL_TRANSACTIONS);
@@ -146,6 +150,22 @@ export default function App() {
   useEffect(() => {
     if (activeSection === 'orders') void loadPersistentOrders();
   }, [activeSection, loadPersistentOrders]);
+
+  const loadPersistentInventory = useCallback(async () => {
+    setInventoryLoading(true);
+    setInventoryError(null);
+    try {
+      setPersistentMaterials(await listMaterials());
+    } catch (error) {
+      setInventoryError(error instanceof Error ? error.message : 'بارگذاری انبار ناموفق بود.');
+    } finally {
+      setInventoryLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (activeSection === 'inventory') void loadPersistentInventory();
+  }, [activeSection, loadPersistentInventory]);
 
   const notify = useCallback((text: string, tone: 'success' | 'info' = 'success') => {
     if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
@@ -219,120 +239,42 @@ export default function App() {
     notify('دستگاه از فهرست حذف شد.', 'info');
   };
 
-  // Handlers: Materials & Inventory
-  const handleSaveMaterial = (
-    payload: Omit<MaterialItem, 'id' | 'remnants' | 'wasteAreaSqCm'> & { id?: string },
-  ) => {
-    if (payload.id) {
-      setMaterials((prev) =>
-        prev.map((m) => (m.id === payload.id ? { ...m, ...payload } : m)),
-      );
-      notify('اطلاعات متریال به‌روزرسانی شد.');
-    } else {
-      setMaterials((prev) => [
-        {
-          ...payload,
-          id: createId('mat'),
-          remnants: [],
-          wasteAreaSqCm: 0,
-        },
-        ...prev,
-      ]);
-      notify('متریال جدید به انبار اضافه شد.');
-      pushActivity('افزودن متریال جدید', payload.name, 'inventory');
-    }
-  };
-
-  const handleAddStock = (materialId: string, count: number, note: string) => {
-    const target = materials.find((m) => m.id === materialId);
-    setMaterials((prev) =>
-      prev.map((m) =>
-        m.id === materialId ? { ...m, fullSheets: m.fullSheets + count } : m,
-      ),
-    );
-    if (target) {
-      notify(`${toPersianDigits(count)} ورق به موجودی «${target.name}» اضافه شد.`);
-      pushActivity(
-        `ورود موجودی ${target.name}`,
-        `${toPersianDigits(count)} ورق · ${note}`,
-        'inventory',
-      );
-    }
-  };
-
-  const handleRecordConsumption = ({
-    materialId,
-    widthCm,
-    heightCm,
-    wastePercent,
-    note,
-  }: {
-    materialId: string;
-    widthCm: number;
-    heightCm: number;
-    wastePercent: number;
-    note: string;
+  // Inventory is backed exclusively by the persistent SQLite repository.
+  const handleSaveInventoryMaterial = async (payload: {
+    id?: string; name: string; materialType: string; thicknessMicrons: number | null;
+    stockUnit: string; reorderLevelMilli: number; defaultUnitCostToman: number;
+    openingStockSheets: number;
   }) => {
-    const target = materials.find((m) => m.id === materialId);
-    if (!target) return;
-
-    const cutArea = widthCm * heightCm;
-    const wasteArea = Math.round(cutArea * (Math.max(0, wastePercent) / 100));
-    const remWidth = Math.max(0, target.sheetWidthCm - widthCm);
-    const remHeight = Math.max(0, target.sheetHeightCm - heightCm);
-
-    // Simple practical remnant tracking: save largest usable remaining strip if > 8cm
-    const newRemnant =
-      target.fullSheets > 0 && (remWidth >= 8 || remHeight >= 8)
-        ? {
-            id: createId('rem'),
-            widthCm: remWidth >= remHeight ? remWidth : target.sheetWidthCm,
-            heightCm: remWidth >= remHeight ? target.sheetHeightCm : remHeight,
-            count: 1,
-            createdAt: getTodayIso(),
-            note: note || `باقیمانده برش ${widthCm}×${heightCm}`,
-          }
-        : null;
-
-    setMaterials((prev) =>
-      prev.map((m) => {
-        if (m.id !== materialId) return m;
-        return {
-          ...m,
-          fullSheets: m.fullSheets > 0 ? m.fullSheets - 1 : 0,
-          wasteAreaSqCm: m.wasteAreaSqCm + wasteArea,
-          remnants: newRemnant ? [newRemnant, ...m.remnants] : m.remnants,
-        };
-      }),
-    );
-
-    setConsumptionLogs((prev) => [
-      {
-        id: createId('log'),
-        materialId,
-        date: getTodayIso(),
-        widthCm,
-        heightCm,
-        wastePercent,
-        sourceLabel: target.fullSheets > 0 ? 'ورق کامل' : 'موجودی باقی‌مانده',
-        note,
-      },
-      ...prev,
-    ]);
-
-    notify(
-      `مصرف ${toPersianDigits(widthCm)}×${toPersianDigits(heightCm)} سانتی‌متر از «${target.name}» ثبت شد.`,
-    );
-    pushActivity(
-      `ثبت مصرف ${target.name}`,
-      `قطعه ${toPersianDigits(widthCm)}×${toPersianDigits(heightCm)} سانتی‌متر`,
-      'inventory',
-    );
+    if (payload.id) {
+      await updateMaterial({ ...payload, id: payload.id });
+    } else {
+      await createMaterial(payload, Math.round(payload.openingStockSheets * 1000));
+    }
+    await loadPersistentInventory();
+    notify(payload.id ? 'متریال در SQLite به‌روزرسانی شد.' : 'متریال در SQLite ثبت شد.');
   };
 
-  const handleDeleteMaterial = (materialId: string) => {
-    setMaterials((prev) => prev.filter((m) => m.id !== materialId));
-    notify('متریال از انبار حذف شد.', 'info');
+  const handleInventoryMovement = async (payload: {
+    materialId: string; quantitySheets: number; note: string; movementType: 'purchase' | 'consumption';
+  }) => {
+    const material = persistentMaterials.find((item) => item.id === payload.materialId);
+    if (!material) throw new Error('متریال در انبار پیدا نشد.');
+    const delta = Math.round(payload.quantitySheets * 1000) * (payload.movementType === 'purchase' ? 1 : -1);
+    await recordInventoryMovement({
+      materialId: payload.materialId,
+      quantityDeltaMilli: delta,
+      unitCostToman: toTomanFromRial(material.default_unit_cost_rial),
+      movementType: payload.movementType,
+      note: payload.note,
+    });
+    await loadPersistentInventory();
+    notify(payload.movementType === 'purchase' ? 'ورود موجودی در دفتر انبار ثبت شد.' : 'مصرف در دفتر انبار ثبت شد.');
+  };
+
+  const handleArchiveInventoryMaterial = async (materialId: string) => {
+    await archiveMaterial(materialId);
+    await loadPersistentInventory();
+    notify('متریال بایگانی شد؛ سوابق قبلی حفظ شده‌اند.', 'info');
   };
 
   // Handlers: Customers
@@ -576,14 +518,18 @@ export default function App() {
             />
           )}
 
+          {activeSection === 'profiles' && <ProfilesView />}
+          {activeSection === 'benchmark' && <BenchmarkCanvasView theme={theme} />}
+
           {activeSection === 'inventory' && (
             <InventoryView
-              materials={materials}
-              consumptionLogs={consumptionLogs}
-              onSaveMaterial={handleSaveMaterial}
-              onAddStock={handleAddStock}
-              onRecordConsumption={handleRecordConsumption}
-              onDeleteMaterial={handleDeleteMaterial}
+              materials={persistentMaterials}
+              loading={inventoryLoading}
+              error={inventoryError}
+              onRetry={() => void loadPersistentInventory()}
+              onSaveMaterial={handleSaveInventoryMaterial}
+              onRecordMovement={handleInventoryMovement}
+              onArchiveMaterial={handleArchiveInventoryMaterial}
             />
           )}
 
