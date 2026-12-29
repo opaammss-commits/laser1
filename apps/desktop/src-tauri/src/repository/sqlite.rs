@@ -9,7 +9,7 @@
 //! - Clean connection closure via `close()` and `Drop`.
 //! - Zero floating-point columns anywhere in the schema.
 
-use super::{AppRepository, Customer, CustomerUpdate, Material, MaterialUpdate, NewCustomer, NewInventoryMovement, NewMaterial, NewOrder, UpdateOrder, Order, OrderItem, NewPayment, NewCashOutflow, Payment, FinancialSummary, Product, NewProduct, ProductUpdate, RepoError};
+use super::{AppRepository, Customer, CustomerUpdate, Material, MaterialUpdate, NewCustomer, NewInventoryMovement, NewMaterial, NewOrder, UpdateOrder, Order, OrderItem, NewPayment, NewRefund, NewCashOutflow, Payment, FinancialSummary, Product, NewProduct, ProductUpdate, RepoError};
 use crate::config::{resolve_data_root, BootstrapConfig, DataDirectories};
 use rusqlite::{params, Connection, ErrorCode, OptionalExtension};
 use std::path::{Path, PathBuf};
@@ -902,7 +902,7 @@ impl AppRepository for SqliteLocalRepository {
         }
         if status == "cancelled" {
             let has_payments: bool = tx.query_row(
-                "SELECT EXISTS(SELECT 1 FROM payments WHERE order_id = ?1 AND direction = 'in')",
+                "SELECT COALESCE(SUM(CASE WHEN direction = 'in' THEN amount_rial ELSE -amount_rial END), 0) > 0 FROM payments WHERE order_id = ?1",
                 [id], |row| row.get(0)
             ).map_err(|e| map_sqlite_error(&self.db_path, e))?;
             if has_payments {
@@ -964,7 +964,8 @@ impl AppRepository for SqliteLocalRepository {
             .map_err(|_| RepoError::Storage("Repository lock poisoned".to_string()))?;
         let conn = guard.as_ref().ok_or(RepoError::Closed)?;
         let (completed_orders_count, completed_revenue_rial, material_cost_rial,
-            customer_receipts_rial, cash_outflows_rial, operating_expenses_rial, outstanding_order_balance_rial) =
+            customer_receipts_rial, cash_outflows_rial, refunds_rial,
+            operating_expenses_rial, outstanding_order_balance_rial) =
             conn.query_row(
                 "SELECT
                     (SELECT COUNT(*) FROM orders WHERE status = 'completed'),
@@ -975,27 +976,31 @@ impl AppRepository for SqliteLocalRepository {
                     (SELECT COALESCE(SUM(amount_rial), 0) FROM payments WHERE direction = 'in'),
                     (SELECT COALESCE(SUM(amount_rial), 0) FROM payments WHERE direction = 'out'),
                     (SELECT COALESCE(SUM(amount_rial), 0) FROM payments
+                     WHERE direction = 'out' AND category = 'refund'),
+                    (SELECT COALESCE(SUM(amount_rial), 0) FROM payments
                      WHERE direction = 'out' AND category IS NOT NULL
                        AND length(trim(category)) > 0
-                       AND trim(category) <> 'material_purchase'),
+                       AND trim(category) NOT IN ('material_purchase', 'refund')),
                     (SELECT COALESCE(SUM(MAX(o.total_rial - COALESCE((
-                        SELECT SUM(p.amount_rial) FROM payments p
-                        WHERE p.order_id = o.id AND p.direction = 'in'
+                        SELECT SUM(CASE WHEN p.direction = 'in' THEN p.amount_rial ELSE -p.amount_rial END)
+                        FROM payments p WHERE p.order_id = o.id
                     ), 0), 0)), 0) FROM orders o WHERE o.status <> 'cancelled')",
                 [],
                 |row| Ok((
                     row.get::<_, i64>(0)?, row.get::<_, i64>(1)?, row.get::<_, i64>(2)?,
-                    row.get::<_, i64>(3)?, row.get::<_, i64>(4)?, row.get::<_, i64>(5)?, row.get::<_, i64>(6)?,
+                    row.get::<_, i64>(3)?, row.get::<_, i64>(4)?, row.get::<_, i64>(5)?,
+                    row.get::<_, i64>(6)?, row.get::<_, i64>(7)?,
                 )),
             ).map_err(|e| map_sqlite_error(&self.db_path, e))?;
         let gross_profit_rial = completed_revenue_rial.checked_sub(material_cost_rial)
             .ok_or_else(|| RepoError::Storage("Gross profit calculation overflow".to_string()))?;
         let net_profit_rial = gross_profit_rial.checked_sub(operating_expenses_rial)
+            .and_then(|value| value.checked_sub(refunds_rial))
             .ok_or_else(|| RepoError::Storage("Net profit calculation overflow".to_string()))?;
         Ok(FinancialSummary {
             completed_orders_count, completed_revenue_rial, material_cost_rial,
             gross_profit_rial, customer_receipts_rial, cash_outflows_rial,
-            operating_expenses_rial, net_profit_rial, outstanding_order_balance_rial,
+            operating_expenses_rial, refunds_rial, net_profit_rial, outstanding_order_balance_rial,
         })
     }
 
@@ -1047,6 +1052,47 @@ impl AppRepository for SqliteLocalRepository {
                 clean_optional(payment.paid_at.as_deref())]
         ).map_err(|e| map_sqlite_error(&self.db_path, e))?;
         let updated = query_order(&tx, &payment.order_id).map_err(|e| map_sqlite_error(&self.db_path, e))?;
+        tx.commit().map_err(|e| map_sqlite_error(&self.db_path, e))?;
+        Ok(updated)
+    }
+
+    fn record_order_refund(&self, refund: &NewRefund) -> Result<Order, RepoError> {
+        if refund.order_id.trim().is_empty() || refund.amount_rial <= 0 {
+            return Err(RepoError::Storage("Refund order id and positive amount are required".into()));
+        }
+        if !["cash", "card", "transfer", "other"].contains(&refund.payment_method.as_str()) {
+            return Err(RepoError::Storage("Unsupported refund payment method".into()));
+        }
+        let mut guard = self.conn.lock().map_err(|_| RepoError::Storage("Repository lock poisoned".into()))?;
+        let conn = guard.as_mut().ok_or(RepoError::Closed)?;
+        let tx = conn.transaction().map_err(|e| map_sqlite_error(&self.db_path, e))?;
+        let order_exists: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM orders WHERE id = ?1)",
+            [&refund.order_id], |row| row.get(0)
+        ).map_err(|e| map_sqlite_error(&self.db_path, e))?;
+        if !order_exists { return Err(RepoError::Storage("Order not found".into())); }
+        let refundable: i64 = tx.query_row(
+            "SELECT COALESCE(SUM(CASE WHEN direction = 'in' THEN amount_rial ELSE -amount_rial END), 0)
+             FROM payments WHERE order_id = ?1",
+            [&refund.order_id], |row| row.get(0)
+        ).map_err(|e| map_sqlite_error(&self.db_path, e))?;
+        if refund.amount_rial > refundable {
+            return Err(RepoError::Storage(format!(
+                "Refund exceeds the refundable balance: requested {}, available {} Rial",
+                refund.amount_rial, refundable
+            )));
+        }
+        tx.execute(
+            "INSERT INTO payments (id, order_id, direction, amount_rial, payment_method, category,
+                reference, note, paid_at, created_at)
+             VALUES (?1, ?2, 'out', ?3, ?4, 'refund', NULL, ?5,
+                COALESCE(?6, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+                strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
+            params![uuid::Uuid::now_v7().to_string(), refund.order_id, refund.amount_rial,
+                refund.payment_method, clean_optional(refund.note.as_deref()),
+                clean_optional(refund.paid_at.as_deref())],
+        ).map_err(|e| map_sqlite_error(&self.db_path, e))?;
+        let updated = query_order(&tx, &refund.order_id).map_err(|e| map_sqlite_error(&self.db_path, e))?;
         tx.commit().map_err(|e| map_sqlite_error(&self.db_path, e))?;
         Ok(updated)
     }
@@ -1556,7 +1602,7 @@ fn query_order(conn: &Connection, id: &str) -> rusqlite::Result<Order> {
     let mut order = conn.query_row(
         "SELECT o.id, o.order_number, o.customer_id, c.full_name, o.status,
                 o.subtotal_rial, o.discount_rial, o.tax_rial, o.total_rial,
-                COALESCE((SELECT SUM(p.amount_rial) FROM payments p WHERE p.order_id = o.id AND p.direction = 'in'), 0),
+                COALESCE((SELECT SUM(CASE WHEN p.direction = 'in' THEN p.amount_rial ELSE -p.amount_rial END) FROM payments p WHERE p.order_id = o.id), 0),
                 o.notes, o.created_at, o.updated_at, o.completed_at
          FROM orders o LEFT JOIN customers c ON c.id = o.customer_id WHERE o.id = ?1",
         [id],
