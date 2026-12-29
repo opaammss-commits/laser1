@@ -9,14 +9,14 @@
 //! - Clean connection closure via `close()` and `Drop`.
 //! - Zero floating-point columns anywhere in the schema.
 
-use super::{AppRepository, Customer, CustomerUpdate, Material, MaterialUpdate, NewCustomer, NewInventoryMovement, NewMaterial, NewOrder, Order, OrderItem, NewPayment, Payment, FinancialSummary, RepoError};
+use super::{AppRepository, Customer, CustomerUpdate, Material, MaterialUpdate, NewCustomer, NewInventoryMovement, NewMaterial, NewOrder, Order, OrderItem, NewPayment, NewCashOutflow, Payment, FinancialSummary, RepoError};
 use crate::config::{resolve_data_root, BootstrapConfig, DataDirectories};
 use rusqlite::{params, Connection, ErrorCode, OptionalExtension};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Duration;
 
-pub const CURRENT_SCHEMA_VERSION: i64 = 3;
+pub const CURRENT_SCHEMA_VERSION: i64 = 4;
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 
 struct Migration {
@@ -158,6 +158,13 @@ const MIGRATIONS: &[Migration] = &[Migration {
         );
         CREATE INDEX order_item_materials_material_idx
             ON order_item_materials(material_id);
+    "
+}, Migration {
+    version: 4,
+    name: "cash_outflow_category_index",
+    sql: "
+        CREATE INDEX payments_category_date_idx
+            ON payments(category, paid_at DESC) WHERE direction = 'out';
     "
 }];
 
@@ -746,7 +753,7 @@ impl AppRepository for SqliteLocalRepository {
             .map_err(|_| RepoError::Storage("Repository lock poisoned".to_string()))?;
         let conn = guard.as_ref().ok_or(RepoError::Closed)?;
         let (completed_orders_count, completed_revenue_rial, material_cost_rial,
-            customer_receipts_rial, cash_outflows_rial, outstanding_order_balance_rial) =
+            customer_receipts_rial, cash_outflows_rial, operating_expenses_rial, outstanding_order_balance_rial) =
             conn.query_row(
                 "SELECT
                     (SELECT COUNT(*) FROM orders WHERE status = 'completed'),
@@ -756,6 +763,8 @@ impl AppRepository for SqliteLocalRepository {
                      WHERE o.status = 'completed'),
                     (SELECT COALESCE(SUM(amount_rial), 0) FROM payments WHERE direction = 'in'),
                     (SELECT COALESCE(SUM(amount_rial), 0) FROM payments WHERE direction = 'out'),
+                    (SELECT COALESCE(SUM(amount_rial), 0) FROM payments
+                     WHERE direction = 'out' AND category IS NOT NULL AND category <> 'material_purchase'),
                     (SELECT COALESCE(SUM(MAX(o.total_rial - COALESCE((
                         SELECT SUM(p.amount_rial) FROM payments p
                         WHERE p.order_id = o.id AND p.direction = 'in'
@@ -763,15 +772,17 @@ impl AppRepository for SqliteLocalRepository {
                 [],
                 |row| Ok((
                     row.get::<_, i64>(0)?, row.get::<_, i64>(1)?, row.get::<_, i64>(2)?,
-                    row.get::<_, i64>(3)?, row.get::<_, i64>(4)?, row.get::<_, i64>(5)?,
+                    row.get::<_, i64>(3)?, row.get::<_, i64>(4)?, row.get::<_, i64>(5)?, row.get::<_, i64>(6)?,
                 )),
             ).map_err(|e| map_sqlite_error(&self.db_path, e))?;
         let gross_profit_rial = completed_revenue_rial.checked_sub(material_cost_rial)
             .ok_or_else(|| RepoError::Storage("Gross profit calculation overflow".to_string()))?;
+        let net_profit_rial = gross_profit_rial.checked_sub(operating_expenses_rial)
+            .ok_or_else(|| RepoError::Storage("Net profit calculation overflow".to_string()))?;
         Ok(FinancialSummary {
             completed_orders_count, completed_revenue_rial, material_cost_rial,
             gross_profit_rial, customer_receipts_rial, cash_outflows_rial,
-            outstanding_order_balance_rial,
+            operating_expenses_rial, net_profit_rial, outstanding_order_balance_rial,
         })
     }
 
@@ -779,7 +790,7 @@ impl AppRepository for SqliteLocalRepository {
         let guard = self.conn.lock().map_err(|_| RepoError::Storage("Repository lock poisoned".to_string()))?;
         let conn = guard.as_ref().ok_or(RepoError::Closed)?;
         let mut stmt = conn.prepare(
-            "SELECT id, order_id, direction, amount_rial, payment_method, reference, note, paid_at, created_at
+            "SELECT id, order_id, direction, amount_rial, payment_method, category, reference, note, paid_at, created_at
              FROM payments WHERE order_id = ?1 ORDER BY paid_at DESC, created_at DESC"
         ).map_err(|e| map_sqlite_error(&self.db_path, e))?;
         let rows = stmt.query_map([order_id], payment_from_row)
@@ -813,8 +824,8 @@ impl AppRepository for SqliteLocalRepository {
             return Err(RepoError::Storage("Payment exceeds the remaining order balance".to_string()));
         }
         tx.execute(
-            "INSERT INTO payments (id, order_id, direction, amount_rial, payment_method, reference, note, paid_at, created_at)
-             VALUES (?1, ?2, 'in', ?3, ?4, ?5, ?6,
+            "INSERT INTO payments (id, order_id, direction, amount_rial, payment_method, category, reference, note, paid_at, created_at)
+             VALUES (?1, ?2, 'in', ?3, ?4, NULL, ?5, ?6,
                 COALESCE(?7, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
                 strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
             params![uuid::Uuid::now_v7().to_string(), payment.order_id, payment.amount_rial,
@@ -825,6 +836,48 @@ impl AppRepository for SqliteLocalRepository {
         let updated = query_order(&tx, &payment.order_id).map_err(|e| map_sqlite_error(&self.db_path, e))?;
         tx.commit().map_err(|e| map_sqlite_error(&self.db_path, e))?;
         Ok(updated)
+    }
+
+    fn record_cash_outflow(&self, outflow: &NewCashOutflow) -> Result<Payment, RepoError> {
+        if outflow.amount_rial <= 0 {
+            return Err(RepoError::Storage("Cash outflow amount must be greater than zero Rial".to_string()));
+        }
+        if !["cash", "card", "transfer", "other"].contains(&outflow.payment_method.as_str()) {
+            return Err(RepoError::Storage("Unsupported payment method".to_string()));
+        }
+        let category = outflow.category.trim();
+        if category.is_empty() || category.chars().count() > 60 {
+            return Err(RepoError::Storage("Cash outflow category must contain 1 to 60 characters".to_string()));
+        }
+        let guard = self.conn.lock().map_err(|_| RepoError::Storage("Repository lock poisoned".to_string()))?;
+        let conn = guard.as_ref().ok_or(RepoError::Closed)?;
+        let id = uuid::Uuid::now_v7().to_string();
+        conn.execute(
+            "INSERT INTO payments (id, order_id, direction, amount_rial, payment_method, category, reference, note, paid_at, created_at)
+             VALUES (?1, NULL, 'out', ?2, ?3, ?4, ?5, ?6,
+                COALESCE(?7, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+                strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
+            params![id, outflow.amount_rial, outflow.payment_method, category,
+                clean_optional(outflow.reference.as_deref()), clean_optional(outflow.note.as_deref()),
+                clean_optional(outflow.paid_at.as_deref())]
+        ).map_err(|e| map_sqlite_error(&self.db_path, e))?;
+        conn.query_row(
+            "SELECT id, order_id, direction, amount_rial, payment_method, category, reference, note, paid_at, created_at
+             FROM payments WHERE id = ?1",
+            [&id], payment_from_row
+        ).map_err(|e| map_sqlite_error(&self.db_path, e))
+    }
+
+    fn list_cash_outflows(&self) -> Result<Vec<Payment>, RepoError> {
+        let guard = self.conn.lock().map_err(|_| RepoError::Storage("Repository lock poisoned".to_string()))?;
+        let conn = guard.as_ref().ok_or(RepoError::Closed)?;
+        let mut stmt = conn.prepare(
+            "SELECT id, order_id, direction, amount_rial, payment_method, category, reference, note, paid_at, created_at
+             FROM payments WHERE direction = 'out' ORDER BY paid_at DESC, created_at DESC"
+        ).map_err(|e| map_sqlite_error(&self.db_path, e))?;
+        let rows = stmt.query_map([], payment_from_row)
+            .map_err(|e| map_sqlite_error(&self.db_path, e))?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(|e| map_sqlite_error(&self.db_path, e))
     }
 
     fn close(&self) -> Result<(), RepoError> {
@@ -1119,8 +1172,8 @@ fn query_order(conn: &Connection, id: &str) -> rusqlite::Result<Order> {
 fn payment_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Payment> {
     Ok(Payment {
         id: row.get(0)?, order_id: row.get(1)?, direction: row.get(2)?,
-        amount_rial: row.get(3)?, payment_method: row.get(4)?, reference: row.get(5)?,
-        note: row.get(6)?, paid_at: row.get(7)?, created_at: row.get(8)?,
+        amount_rial: row.get(3)?, payment_method: row.get(4)?, category: row.get(5)?,
+        reference: row.get(6)?, note: row.get(7)?, paid_at: row.get(8)?, created_at: row.get(9)?,
     })
 }
 
