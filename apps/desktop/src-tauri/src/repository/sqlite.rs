@@ -9,7 +9,7 @@
 //! - Clean connection closure via `close()` and `Drop`.
 //! - Zero floating-point columns anywhere in the schema.
 
-use super::{AppRepository, Customer, CustomerUpdate, Material, MaterialUpdate, NewCustomer, NewInventoryMovement, NewMaterial, NewOrder, Order, OrderItem, NewPayment, NewCashOutflow, Payment, FinancialSummary, RepoError};
+use super::{AppRepository, Customer, CustomerUpdate, Material, MaterialUpdate, NewCustomer, NewInventoryMovement, NewMaterial, NewOrder, UpdateOrder, Order, OrderItem, NewPayment, NewCashOutflow, Payment, FinancialSummary, RepoError};
 use crate::config::{resolve_data_root, BootstrapConfig, DataDirectories};
 use rusqlite::{params, Connection, ErrorCode, OptionalExtension};
 use std::path::{Path, PathBuf};
@@ -665,6 +665,98 @@ impl AppRepository for SqliteLocalRepository {
         let created = query_order(&tx, &id).map_err(|e| map_sqlite_error(&self.db_path, e))?;
         tx.commit().map_err(|e| map_sqlite_error(&self.db_path, e))?;
         Ok(created)
+    }
+
+    fn update_order(&self, order: &UpdateOrder) -> Result<Order, RepoError> {
+        if order.id.trim().is_empty() || order.items.is_empty() || order.items.len() > 200 {
+            return Err(RepoError::Storage("Order update requires an id and between 1 and 200 items".to_string()));
+        }
+        if order.discount_rial < 0 || order.tax_rial < 0 {
+            return Err(RepoError::Storage("Discount and tax must not be negative".to_string()));
+        }
+        let mut subtotal: i64 = 0;
+        for item in &order.items {
+            if item.description.trim().is_empty() || item.description.chars().count() > 240
+                || item.quantity_milli <= 0 || item.unit_price_rial < 0 {
+                return Err(RepoError::Storage("Order item fields are invalid".to_string()));
+            }
+            if !item.materials.is_empty() {
+                return Err(RepoError::Storage("Editing material-linked order items is not supported yet".to_string()));
+            }
+            let product = i128::from(item.quantity_milli)
+                .checked_mul(i128::from(item.unit_price_rial))
+                .ok_or_else(|| RepoError::Storage("Order line total overflow".to_string()))?;
+            let line = i64::try_from((product + 500) / 1000)
+                .map_err(|_| RepoError::Storage("Order line total exceeds supported Rial range".to_string()))?;
+            subtotal = subtotal.checked_add(line)
+                .ok_or_else(|| RepoError::Storage("Order subtotal overflow".to_string()))?;
+        }
+        if order.discount_rial > subtotal {
+            return Err(RepoError::Storage("Discount cannot exceed order subtotal".to_string()));
+        }
+        let total = subtotal.checked_sub(order.discount_rial)
+            .and_then(|v| v.checked_add(order.tax_rial))
+            .ok_or_else(|| RepoError::Storage("Order total overflow".to_string()))?;
+
+        let mut guard = self.conn.lock().map_err(|_| RepoError::Storage("Repository lock poisoned".to_string()))?;
+        let conn = guard.as_mut().ok_or(RepoError::Closed)?;
+        let tx = conn.transaction().map_err(|e| map_sqlite_error(&self.db_path, e))?;
+        let current: Option<(String, i64)> = tx.query_row(
+            "SELECT status, (SELECT COALESCE(SUM(amount_rial), 0) FROM payments WHERE order_id = orders.id AND direction = 'in')
+             FROM orders WHERE id = ?1",
+            [&order.id], |row| Ok((row.get(0)?, row.get(1)?))
+        ).optional().map_err(|e| map_sqlite_error(&self.db_path, e))?;
+        let (status, paid) = current.ok_or_else(|| RepoError::Storage("Order not found".to_string()))?;
+        if status != "draft" {
+            return Err(RepoError::Storage("Only draft orders can be edited".to_string()));
+        }
+        if paid > 0 {
+            return Err(RepoError::Storage("An order with recorded payments cannot be edited".to_string()));
+        }
+        if let Some(customer_id) = order.customer_id.as_deref().map(str::trim).filter(|v| !v.is_empty()) {
+            let active: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM customers WHERE id = ?1 AND archived_at IS NULL)",
+                [customer_id], |row| row.get(0)
+            ).map_err(|e| map_sqlite_error(&self.db_path, e))?;
+            if !active {
+                return Err(RepoError::Storage("Customer not found or archived".to_string()));
+            }
+        }
+        let has_materials: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM order_item_materials WHERE order_item_id IN
+             (SELECT id FROM order_items WHERE order_id = ?1))",
+            [&order.id], |row| row.get(0)
+        ).map_err(|e| map_sqlite_error(&self.db_path, e))?;
+        if has_materials {
+            return Err(RepoError::Storage("Orders linked to inventory materials cannot be edited yet".to_string()));
+        }
+        tx.execute(
+            "UPDATE orders SET customer_id = ?2, subtotal_rial = ?3, discount_rial = ?4,
+             tax_rial = ?5, total_rial = ?6, notes = ?7,
+             updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+             WHERE id = ?1",
+            params![order.id,
+                order.customer_id.as_deref().map(str::trim).filter(|v| !v.is_empty()),
+                subtotal, order.discount_rial, order.tax_rial, total,
+                clean_optional(order.notes.as_deref())]
+        ).map_err(|e| map_sqlite_error(&self.db_path, e))?;
+        tx.execute("DELETE FROM order_items WHERE order_id = ?1", [&order.id])
+            .map_err(|e| map_sqlite_error(&self.db_path, e))?;
+        for item in &order.items {
+            let line = i64::try_from((i128::from(item.quantity_milli) * i128::from(item.unit_price_rial) + 500) / 1000)
+                .map_err(|_| RepoError::Storage("Order line total exceeds supported Rial range".to_string()))?;
+            tx.execute(
+                "INSERT INTO order_items (id, order_id, description, quantity_milli, unit_price_rial,
+                 line_total_rial, material_cost_rial, created_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0,
+                 strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
+                params![uuid::Uuid::now_v7().to_string(), order.id, item.description.trim(),
+                    item.quantity_milli, item.unit_price_rial, line]
+            ).map_err(|e| map_sqlite_error(&self.db_path, e))?;
+        }
+        let updated = query_order(&tx, &order.id).map_err(|e| map_sqlite_error(&self.db_path, e))?;
+        tx.commit().map_err(|e| map_sqlite_error(&self.db_path, e))?;
+        Ok(updated)
     }
 
     fn update_order_status(&self, id: &str, status: &str) -> Result<Order, RepoError> {
