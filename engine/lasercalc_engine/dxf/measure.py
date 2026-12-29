@@ -28,6 +28,7 @@ MAX_ENTITIES_LIMIT = 1_000_000
 DEFAULT_SPLINE_TOLERANCE = 0.01
 DEFAULT_MAX_BLOCK_DEPTH = 8
 MAX_BLOCK_DEPTH_LIMIT = 32
+MAX_SPLINE_FLATTENED_POINTS = 100_000
 
 
 @dataclass(frozen=True)
@@ -198,6 +199,19 @@ def _is_xy_planar_ocs(geometry: dict[str, Any]) -> bool:
     return abs(x) <= 1e-9 and abs(y) <= 1e-9 and abs(abs(z) - 1.0) <= 1e-9
 
 
+def _flatten_spline_points(entity: Any, tolerance: float) -> tuple[Any, ...]:
+    """Flatten incrementally and stop pathological curves at a fixed point cap."""
+    points: list[Any] = []
+    for point in entity.flattening(distance=tolerance):
+        if len(points) >= MAX_SPLINE_FLATTENED_POINTS:
+            raise ValueError(
+                "SPLINE flattening exceeds the safety limit "
+                f"({MAX_SPLINE_FLATTENED_POINTS} points)"
+            )
+        points.append(point)
+    return tuple(points)
+
+
 def _measure_entity(
     entity: Any,
     tolerance: float,
@@ -261,7 +275,7 @@ def _measure_entity(
             None,
         )
     if kind == "SPLINE":
-        points = tuple(entity.flattening(distance=tolerance))
+        points = _flatten_spline_points(entity, tolerance)
         _require_finite(
             (coordinate for point in points for coordinate in (point.x, point.y, point.z)),
             "SPLINE coordinates",
@@ -421,8 +435,8 @@ def measure_modelspace_paths(
         raise ValueError(
             f"max_block_depth cannot exceed the safety limit ({MAX_BLOCK_DEPTH_LIMIT})"
         )
-    if spline_tolerance <= 0.0:
-        raise ValueError("spline_tolerance must be greater than zero")
+    if not isfinite(float(spline_tolerance)) or spline_tolerance <= 0.0:
+        raise ValueError("spline_tolerance must be a finite number greater than zero")
     if not isinstance(include_measurements, bool):
         raise ValueError("include_measurements must be a boolean")
 
