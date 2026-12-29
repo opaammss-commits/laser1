@@ -304,6 +304,14 @@ impl ManagementRepository for SqliteLocalRepository {
             let has_payments:i64=tx.query_row("SELECT COUNT(*) FROM payments WHERE order_id=?1",params![id],|r|r.get(0))
                 .map_err(|e|RepoError::Storage(format!("Check order payments failed: {e}")))?;
             if has_payments>0{return Err(RepoError::Validation("An order with payment history cannot be archived".into()));}
+            let linked_records:i64=tx.query_row(
+                "SELECT
+                   (SELECT COUNT(*) FROM order_cost_items WHERE order_id=?1)
+                   + (SELECT COUNT(*) FROM financial_transactions WHERE order_id=?1)
+                   + (SELECT COUNT(*) FROM inventory_movements im JOIN order_items oi ON oi.id=im.order_item_id WHERE oi.order_id=?1)",
+                params![id],|r|r.get(0)
+            ).map_err(|e|RepoError::Storage(format!("Check linked order records before archive failed: {e}")))?;
+            if linked_records>0{return Err(RepoError::Validation("An order with linked costs, financial transactions, or inventory movements cannot be archived".into()));}
             tx.execute("UPDATE orders SET archived_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?1 AND archived_at IS NULL",params![id])
                 .map_err(|e|RepoError::Storage(format!("Archive order failed: {e}")))?;
             tx.commit().map_err(|e|RepoError::Storage(format!("Commit order archive failed: {e}")))?;
