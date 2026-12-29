@@ -358,6 +358,15 @@ export default function App() {
       if (payload.id) {
         throw new Error('ویرایش سفارش هنوز در API ذخیره‌سازی پیاده‌سازی نشده است.');
       }
+      if (payload.status === 'delivered') {
+        throw new Error('وضعیت «تحویل شده» هنوز در گردش‌کار backend پشتیبانی نمی‌شود.');
+      }
+      if (payload.depositAmount > payload.totalAmount) {
+        throw new Error('بیعانه نمی‌تواند از مبلغ کل سفارش بیشتر باشد.');
+      }
+      if (payload.status === 'cancelled' && payload.depositAmount > 0) {
+        throw new Error('برای سفارش دارای بیعانه، ابتدا فرایند بازپرداخت لازم است؛ سفارش لغو نشد.');
+      }
       const created = await createOrder({
         customerId: payload.customerId || null,
         description: payload.description,
@@ -374,8 +383,6 @@ export default function App() {
       const current = payload.status;
       if (current === 'in_progress' || current === 'completed' || current === 'cancelled') {
         await transitionDesktopOrder(created, current);
-      } else if (current === 'delivered') {
-        throw new Error('وضعیت «تحویل شده» هنوز در گردش‌کار backend پشتیبانی نمی‌شود.');
       }
       await loadPersistentOrders();
       notify(`سفارش ${created.order_number} در پایگاه داده ذخیره شد.`);
