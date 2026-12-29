@@ -28,7 +28,7 @@ pub struct DxfAnalysisResponse {
     pub expanded_entity_type_counts: Value,
     pub measured_path_count: i64,
     pub total_length_drawing_units: f64,
-    pub total_length_mm: Option<f64>,
+    pub total_length_mm: Value,
     pub by_layer: Vec<Value>,
     pub warnings: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
