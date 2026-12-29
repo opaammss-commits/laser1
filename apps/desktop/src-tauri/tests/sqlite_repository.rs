@@ -670,6 +670,7 @@ fn orders_status_and_partial_payments_are_transactional_and_persistent() {
     assert_eq!(order.total_rial, 2600);
     assert_eq!(order.balance_rial, 2600);
     assert_eq!(order.items.len(), 1);
+    assert_eq!(order.items[0].material_cost_rial, 960_000, "material cost must come from the persisted material snapshot");
     assert_eq!(repo.list_orders(Some(&order.order_number)).unwrap().len(), 1);
 
     let confirmed = repo.update_order_status(&order.id, "confirmed").expect("confirm");
