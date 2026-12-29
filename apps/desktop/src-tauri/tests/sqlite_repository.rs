@@ -110,7 +110,8 @@ fn v1_database_migrates_without_reseeding_legacy_bootstrap_config() {
     // This simulates an existing installation upgrading from the pre-business schema.
     let raw = Connection::open(&db_path).expect("open database for legacy setup");
     raw.execute_batch(
-        "DROP TABLE order_item_materials;
+        "DROP TABLE order_cost_items;
+         DROP TABLE order_item_materials;
          DROP TABLE payments;
          DROP TABLE inventory_movements;
          DROP TABLE order_items;
@@ -139,21 +140,21 @@ fn v1_database_migrates_without_reseeding_legacy_bootstrap_config() {
     assert_eq!(user_version, CURRENT_SCHEMA_VERSION);
 
     let applied_migrations: i64 = check
-        .query_row("SELECT COUNT(*) FROM schema_migrations WHERE version BETWEEN 1 AND 6", [], |row| row.get(0))
+        .query_row("SELECT COUNT(*) FROM schema_migrations WHERE version BETWEEN 1 AND 7", [], |row| row.get(0))
         .expect("count applied migrations");
-    assert_eq!(applied_migrations, 6);
+    assert_eq!(applied_migrations, CURRENT_SCHEMA_VERSION);
 
     let business_tables: i64 = check
         .query_row(
             "SELECT COUNT(*) FROM sqlite_master
              WHERE type = 'table'
                AND name IN ('customers', 'materials', 'orders', 'order_items',
-                            'inventory_movements', 'payments', 'order_item_materials', 'products')",
+                            'inventory_movements', 'payments', 'order_item_materials', 'products', 'order_cost_items')",
             [],
             |row| row.get(0),
         )
         .expect("count migrated business tables");
-    assert_eq!(business_tables, 7);
+    assert_eq!(business_tables, 9);
 
     check.close().expect("close migration assertions");
     upgraded.close().expect("close upgraded repository");
@@ -402,7 +403,7 @@ fn schema_contains_no_floating_point_columns() {
     repo.close().expect("close failed");
 
     let conn = Connection::open(&db_path).expect("raw open failed");
-    for table in ["bootstrap_config", "schema_migrations", "profiles", "customers", "materials", "orders", "order_items", "inventory_movements", "payments", "order_item_materials", "products"] {
+    for table in ["bootstrap_config", "schema_migrations", "profiles", "customers", "materials", "orders", "order_items", "inventory_movements", "payments", "order_item_materials", "products", "order_cost_items"] {
         let pragma = format!("PRAGMA table_info({table});");
         let mut stmt = conn.prepare(&pragma).expect("prepare table_info failed");
         let types: Vec<String> = stmt
@@ -469,7 +470,7 @@ fn business_schema_migrates_existing_database_and_enforces_financial_constraints
     let conn = Connection::open(&db_path).expect("raw open failed");
     conn.pragma_update(None, "foreign_keys", 1i64).expect("enable foreign keys");
     let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0)).unwrap();
-    assert_eq!(version, 5);
+    assert_eq!(version, CURRENT_SCHEMA_VERSION);
 
     // Existing v1 user settings survive the additive v2 migration unchanged.
     let saved_root: String = conn.query_row(
