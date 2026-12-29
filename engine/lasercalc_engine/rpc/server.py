@@ -22,6 +22,7 @@ from lasercalc_engine.dxf.raster_estimation import (
     estimate_raster_job_time,
 )
 from lasercalc_engine.dxf.metadata import DxfImportError
+from lasercalc_engine.dxf.preview import build_dxf_preview
 from lasercalc_engine.rpc.framing import FrameError, read_frame, write_frame
 from lasercalc_engine.rpc.jobs import JobRegistry
 
@@ -39,6 +40,7 @@ CAPABILITIES = [
     "job.demo",
     "job.cancel",
     "dxf.analyze",
+    "dxf.preview",
     "raster.estimate",
 ]
 
@@ -100,6 +102,8 @@ class RpcServer:
                 self._start_demo_job(req_id, params)
             elif method == "dxf.analyze":
                 self._analyze_dxf(req_id, params)
+            elif method == "dxf.preview":
+                self._preview_dxf(req_id, params)
             elif method == "raster.estimate":
                 self._estimate_raster(req_id, params)
             elif method == "job.cancel":
@@ -201,6 +205,32 @@ class RpcServer:
             return
 
         self._send_result(req_id, report.to_dict())
+
+    def _preview_dxf(self, req_id: Any, params: dict[str, Any]) -> None:
+        file_path = params.get("file_path")
+        if not isinstance(file_path, str) or not file_path.strip():
+            self._send_error(req_id, ERR_INVALID_PARAMS, "file_path string is required")
+            return
+        unit_override_code = params.get("unit_override_code")
+        if unit_override_code is not None and (
+            isinstance(unit_override_code, bool) or not isinstance(unit_override_code, int)
+        ):
+            self._send_error(req_id, ERR_INVALID_PARAMS, "unit_override_code must be an integer when provided")
+            return
+        tolerance = params.get("tolerance", 0.5)
+        if isinstance(tolerance, bool) or not isinstance(tolerance, (int, float)):
+            self._send_error(req_id, ERR_INVALID_PARAMS, "tolerance must be a finite positive number")
+            return
+        try:
+            result = build_dxf_preview(
+                file_path,
+                unit_override_code=unit_override_code,
+                tolerance=tolerance,
+            )
+        except (DxfImportError, TypeError, ValueError) as exc:
+            self._send_error(req_id, ERR_INVALID_PARAMS, str(exc))
+            return
+        self._send_result(req_id, result)
 
     def _analyze_dxf(self, req_id: Any, params: dict[str, Any]) -> None:
         file_path = params.get("file_path")
