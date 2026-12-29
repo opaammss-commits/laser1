@@ -376,6 +376,42 @@ def _expand_insert(
                     )
                     continue
 
+                # ezdxf's virtual expansion preserves reflected LWPOLYLINE
+                # bulges for flat blocks. Keep matrix composition for nested
+                # INSERTs, where parent transforms must be composed explicitly.
+                has_nested_insert = any(child.dxftype() == "INSERT" for child in block_layout)
+                if not has_nested_insert:
+                    skipped: list[str] = []
+
+                    def on_skipped(entity: Any, reason: str) -> None:
+                        skipped.append(f"{entity.dxftype()}: {reason}")
+
+                    try:
+                        virtual_children = list(
+                            instance.virtual_entities(skipped_entity_callback=on_skipped)
+                        )
+                        if virtual_children:
+                            for child in virtual_children:
+                                child_layer = str(child.dxf.get("layer", "0"))
+                                effective_layer = (
+                                    inherited_layer if child_layer == "0" else child_layer
+                                )
+                                yield (
+                                    child,
+                                    source_index,
+                                    source_handle,
+                                    effective_layer,
+                                    current_path,
+                                )
+                            for message in skipped:
+                                warnings.add(f"Skipped block entity in {block_name}: {message}")
+                            continue
+                    except Exception as exc:
+                        warnings.add(
+                            f"Virtual expansion fallback for {block_name} instance "
+                            f"{instance_index}: {type(exc).__name__}: {exc}"
+                        )
+
                 for child in block_layout:
                     if child.dxftype() == "ATTDEF":
                         continue
