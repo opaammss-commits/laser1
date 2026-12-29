@@ -659,7 +659,6 @@ fn orders_status_and_partial_payments_are_transactional_and_persistent() {
             description: "MDF laser cut".to_string(),
             quantity_milli: 1500,
             unit_price_rial: 2000,
-            material_cost_rial: 700,
             materials: vec![NewOrderItemMaterial { material_id: material.id.clone(), quantity_milli: 1200 }],
         }],
         discount_rial: 500,
