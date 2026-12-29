@@ -172,6 +172,17 @@ def _planar_line_length(geometry: dict[str, Any]) -> float:
     return hypot(end[0] - start[0], end[1] - start[1])
 
 
+def _is_xy_planar_ocs(geometry: dict[str, Any]) -> bool:
+    """Return whether an OCS entity lies in a plane parallel to world XY."""
+    extrusion = geometry.get("extrusion", (0.0, 0.0, 1.0))
+    x, y, z = (float(value) for value in extrusion)
+    magnitude = sqrt(x * x + y * y + z * z)
+    if magnitude <= 1e-12:
+        return False
+    x, y, z = x / magnitude, y / magnitude, z / magnitude
+    return abs(x) <= 1e-9 and abs(y) <= 1e-9 and abs(abs(z) - 1.0) <= 1e-9
+
+
 def _measure_entity(
     entity: Any,
     tolerance: float,
@@ -182,11 +193,15 @@ def _measure_entity(
     if kind == "LINE" and geometry is not None:
         return _planar_line_length(geometry), "exact", None, None
     if kind == "CIRCLE" and geometry is not None:
+        if not _is_xy_planar_ocs(geometry):
+            return None, None, None, "Non-XY CIRCLE plane is not supported for 2D laser path totals"
         radius = float(geometry["radius"])
         if radius <= 0.0:
             raise ValueError("Circle radius must be positive")
         return 2.0 * pi * radius, "exact", None, None
     if kind == "ARC" and geometry is not None:
+        if not _is_xy_planar_ocs(geometry):
+            return None, None, None, "Non-XY ARC plane is not supported for 2D laser path totals"
         radius = float(geometry["radius"])
         if radius <= 0.0:
             raise ValueError("Arc radius must be positive")
@@ -197,6 +212,8 @@ def _measure_entity(
     if kind == "POLYLINE" and not bool(entity.is_2d_polyline):
         return None, None, None, "3D POLYLINE is not supported for 2D laser path totals"
     if kind in {"LWPOLYLINE", "POLYLINE"} and geometry is not None:
+        if not _is_xy_planar_ocs(geometry):
+            return None, None, None, f"Non-XY {kind} plane is not supported for 2D laser path totals"
         return (
             _polyline_length(
                 geometry["vertices_xy_bulge"],
@@ -207,6 +224,8 @@ def _measure_entity(
             None,
         )
     if kind == "ELLIPSE" and geometry is not None:
+        if not _is_xy_planar_ocs(geometry):
+            return None, None, None, "Non-XY ELLIPSE plane is not supported for 2D laser path totals"
         integration_tolerance = max(tolerance * 0.01, 1e-10)
         return (
             _ellipse_length(geometry, integration_tolerance),
