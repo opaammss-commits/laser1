@@ -41,7 +41,8 @@ Scope owner: UI/UX workstream only. Backend, DXF engine, persistence, and releas
 - [x] Review loading, empty, and error states in the finance, orders, products, and inventory workspaces.
 - [x] Fix asynchronous destructive confirmations for customers, products, inventory materials, and machine profiles: dialogs now wait for completion, prevent duplicate submits, and display failures without silently closing.
 - [x] Add focus trapping, initial focus placement, Escape handling, outside-click dismissal, and focus restoration to the shared modal component.
-- [x] Add accessible dialog title/description relationships and visible keyboard focus styling to modal controls.
+- [x] Add accessible dialog title/description relationships, visible keyboard focus styling to modal controls, and body-scroll locking while a modal is open.
+- [x] Add a consistent global `:focus-visible` indicator for keyboard-operable controls and expose the mobile menu button as opening a dialog.
 - [x] Migrate inventory material and stock-movement forms from custom overlays to the shared accessible modal.
 - [x] Add explicit accessible names to inventory icon-only actions and associate every inventory form label with its input.
 - [x] Add alert/status semantics to inventory errors and loading feedback.
