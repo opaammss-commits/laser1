@@ -519,7 +519,7 @@ export default function App() {
       await loadPersistentOrders();
       notify('مشتری بایگانی شد؛ سوابق سفارش‌ها حفظ شده‌اند.', 'info');
     } catch (error) {
-      notify(error instanceof Error ? error.message : 'بایگانی مشتری ناموفق بود.', 'info');
+      throw new Error(error instanceof Error ? error.message : 'بایگانی مشتری ناموفق بود.');
     }
   };
 
