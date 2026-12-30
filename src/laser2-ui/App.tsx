@@ -777,6 +777,9 @@ export default function App() {
             <CustomersView
               customers={persistentCustomers}
               orders={persistentOrders}
+              loading={ordersLoading}
+              error={ordersError}
+              onRetry={() => void loadPersistentOrders()}
               onSaveCustomer={handleSaveCustomer}
               onDeleteCustomer={handleDeleteCustomer}
             />
