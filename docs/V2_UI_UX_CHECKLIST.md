@@ -84,5 +84,15 @@ Scope owner: UI/UX workstream only. Backend, DXF engine, persistence, and releas
 - Draft PR #20 remains open and unmerged.
 - No changes were made to `main`, backend, DXF engine, persistence, or release packaging.
 
+
+## Responsive and RTL final-review increment — source changes completed
+- [x] Correct the customer-history drawer placement for the repository's document-level RTL direction; it now opens from the right-hand side.
+- [x] Give the customer-history drawer the same keyboard focus containment, initial focus, Escape dismissal, focus restoration, and background-scroll locking expected from a modal dialog.
+- [x] Prevent the application main flex child from forcing a wider-than-viewport layout by explicitly allowing it to shrink with `min-w-0`.
+- [x] Stack machine profile dimension/power inputs on narrow screens and restore multi-column layout at the small breakpoint.
+- [x] Stack finance transaction amount/date inputs on narrow screens.
+- [x] Stack customer summary cards inside the narrow-screen drawer.
+- [ ] Verify these changes in a browser at mobile/tablet/desktop viewport sizes and in Windows WebView2; source inspection is not a substitute for runtime validation.
+
 ## Next actionable task
-Complete the remaining source-level interaction review, then obtain a successful CI and Windows/WebView2 keyboard smoke test before marking the UI stage verified.
+Complete the remaining source-level visual review, then obtain successful CI and Windows/WebView2 keyboard/responsive smoke tests before marking the UI stage verified.
