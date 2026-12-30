@@ -1,4 +1,4 @@
-import { Menu, Moon, Sun } from 'lucide-react';
+import { FileCode2, Menu, Moon, Sun } from 'lucide-react';
 import type { NavSection } from '../../types/lasercalc';
 
 interface HeaderProps {
@@ -60,9 +60,11 @@ export function Header({
           <button
             type="button"
             onClick={onQuickDxf}
-            className="px-4 py-2 rounded-lg text-xs sm:text-sm font-medium bg-amber-600 hover:bg-amber-700 text-white transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            aria-label="رفتن به محاسبه فایل DXF"
+            className="inline-flex items-center justify-center gap-1.5 px-2 sm:px-4 py-2 rounded-lg text-xs sm:text-sm font-medium bg-amber-600 hover:bg-amber-700 text-white transition-colors cursor-pointer whitespace-nowrap shrink-0"
           >
-            محاسبه فایل DXF
+            <FileCode2 className="w-4 h-4" />
+            <span className="hidden sm:inline">محاسبه فایل DXF</span>
           </button>
         )}
       </div>
