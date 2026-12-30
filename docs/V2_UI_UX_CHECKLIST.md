@@ -92,6 +92,7 @@ Scope owner: UI/UX workstream only. Backend, DXF engine, persistence, and releas
 - [x] Stack machine profile dimension/power inputs on narrow screens and restore multi-column layout at the small breakpoint.
 - [x] Stack finance transaction amount/date inputs on narrow screens.
 - [x] Stack customer summary cards inside the narrow-screen drawer.
+- [x] Keep the mobile header's quick-DXF action within narrow widths by switching to an icon-only, accessibly named control below the small breakpoint.
 - [ ] Verify these changes in a browser at mobile/tablet/desktop viewport sizes and in Windows WebView2; source inspection is not a substitute for runtime validation.
 
 ## Next actionable task
