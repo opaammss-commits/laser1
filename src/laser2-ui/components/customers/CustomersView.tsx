@@ -16,6 +16,9 @@ import { Modal } from '../ui/Modal';
 interface CustomersViewProps {
   customers: Customer[];
   orders: Order[];
+  loading?: boolean;
+  error?: string | null;
+  onRetry?: () => void;
   onSaveCustomer: (customer: Omit<Customer, 'id' | 'createdAt'> & { id?: string }) => void;
   onDeleteCustomer: (customerId: string) => Promise<void>;
 }
@@ -23,6 +26,9 @@ interface CustomersViewProps {
 export function CustomersView({
   customers,
   orders,
+  loading = false,
+  error = null,
+  onRetry,
   onSaveCustomer,
   onDeleteCustomer,
 }: CustomersViewProps) {
@@ -129,8 +135,12 @@ export function CustomersView({
         </div>
       </div>
 
+      {loading && <div role="status" aria-live="polite" className="rounded-lg border border-slate-200 dark:border-[#252c38] px-4 py-3 text-sm text-slate-500 dark:text-[#a5b0c2]">در حال بارگذاری فهرست مشتریان…</div>}
+      {error && <div role="alert" className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-lg border border-rose-300/70 bg-rose-50 px-4 py-3 text-sm text-rose-800 dark:border-rose-900/60 dark:bg-rose-950/30 dark:text-rose-300"><span className="min-w-0 break-words">{error}</span>{onRetry && <button type="button" onClick={onRetry} className="shrink-0 self-start sm:self-auto underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500">تلاش مجدد</button>}</div>}
       <div className="rounded-xl border border-slate-200 dark:border-[#252c38] bg-white dark:bg-[#141820] overflow-hidden">
-        {customerSummaries.length === 0 ? (
+        {loading && customerSummaries.length === 0 ? (
+          <div role="status" className="p-10 text-center text-sm text-slate-500 dark:text-[#a5b0c2]">در حال بارگذاری مشتریان…</div>
+        ) : customerSummaries.length === 0 ? (
           <EmptyState
             icon={<Users className="w-5 h-5" />}
             title="مشتری پیدا نشد"
