@@ -1,6 +1,8 @@
 import { useEffect, useRef } from 'react';
 import {
   ClipboardList,
+  Combine,
+  Network,
   Cpu,
   FileCode2,
   Home,
@@ -38,6 +40,8 @@ const MANAGEMENT_ITEMS: {
   { id: 'customers', label: 'مدیریت مشتریان', icon: Users },
   { id: 'inventory', label: 'مدیریت مواد و انبار', icon: Layers },
   { id: 'finance', label: 'مدیریت مالی', icon: Wallet },
+  { id: 'nesting', label: 'چیدمان قطعات (Nesting)', icon: Combine },
+  { id: 'denavand', label: 'اتصال به DENAVAND', icon: Network },
 ];
 
 export function Sidebar({
