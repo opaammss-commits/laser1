@@ -68,6 +68,8 @@ export default function App() {
 
   // Operational records are loaded from the local SQLite database.
   const [machines, setMachines] = useState<Machine[]>([]);
+  const [machinesLoading, setMachinesLoading] = useState(false);
+  const [machinesError, setMachinesError] = useState<string | null>(null);
   const [persistentOrders, setPersistentOrders] = useState<Order[]>([]);
   const [persistentOrderRecords, setPersistentOrderRecords] = useState<DesktopOrder[]>([]);
   const [persistentCustomers, setPersistentCustomers] = useState<Customer[]>([]);
@@ -116,22 +118,31 @@ export default function App() {
   }, []);
 
   const loadPersistentMachines = useCallback(async () => {
-    const profiles = await listProfiles('machine');
-    setMachines(profiles.map((profile) => {
-      const payload = profile.payload as Partial<Machine>;
-      return {
-        id: profile.id,
-        name: profile.name,
-        workWidthCm: Number(payload.workWidthCm ?? 60),
-        workHeightCm: Number(payload.workHeightCm ?? 90),
-        powerWatts: Number(payload.powerWatts ?? 100),
-        cutSpeedMmPerSec: Number(payload.cutSpeedMmPerSec ?? 22),
-        engraveSpeedMmPerSec: Number(payload.engraveSpeedMmPerSec ?? 300),
-        laserRateTomanPerMeter: Number(payload.laserRateTomanPerMeter ?? 0),
-        isDefault: profile.isDefault,
-        notes: typeof payload.notes === 'string' ? payload.notes : undefined,
-      };
-    }));
+    setMachinesLoading(true);
+    setMachinesError(null);
+    try {
+      const profiles = await listProfiles('machine');
+      setMachines(profiles.map((profile) => {
+        const payload = profile.payload as Partial<Machine>;
+        return {
+          id: profile.id,
+          name: profile.name,
+          workWidthCm: Number(payload.workWidthCm ?? 60),
+          workHeightCm: Number(payload.workHeightCm ?? 90),
+          powerWatts: Number(payload.powerWatts ?? 100),
+          cutSpeedMmPerSec: Number(payload.cutSpeedMmPerSec ?? 22),
+          engraveSpeedMmPerSec: Number(payload.engraveSpeedMmPerSec ?? 300),
+          laserRateTomanPerMeter: Number(payload.laserRateTomanPerMeter ?? 0),
+          isDefault: profile.isDefault,
+          notes: typeof payload.notes === 'string' ? payload.notes : undefined,
+        };
+      }));
+    } catch (error) {
+      setMachinesError(error instanceof Error ? error.message : 'بارگذاری دستگاه‌ها ناموفق بود.');
+      throw error;
+    } finally {
+      setMachinesLoading(false);
+    }
   }, []);
 
   const loadPersistentOrders = useCallback(async () => {
@@ -755,6 +766,9 @@ export default function App() {
           {activeSection === 'machines' && (
             <MachinesView
               machines={machines}
+              loading={machinesLoading}
+              loadError={machinesError}
+              onRetry={() => void loadPersistentMachines()}
               onSaveMachine={handleSaveMachine}
               onSetDefault={handleSetDefaultMachine}
               onDeleteMachine={handleDeleteMachine}
