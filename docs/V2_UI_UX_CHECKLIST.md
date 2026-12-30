@@ -57,7 +57,7 @@ Scope owner: UI/UX workstream only. Backend, DXF engine, persistence, and releas
 
 ## Current branch/PR state
 - Branch: `feature/v2-ui-ux`.
-- Latest UI commit: `41af6741157632a4ffe1b728df3ecf7cf779032c`.
+- Latest UI commit: `d9d6c75a8babdb3b0da36dc76d20d6179996b266`.
 - Draft PR #20 remains open and unmerged.
 - No changes were made to `main`, backend, DXF engine, persistence, or release packaging.
 
