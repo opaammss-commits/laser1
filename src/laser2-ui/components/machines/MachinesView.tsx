@@ -232,7 +232,7 @@ export function MachinesView({
       {/* Add/Edit Machine Modal */}
       <Modal
         open={formOpen}
-        onClose={() => setFormOpen(false)}
+        onClose={() => { if (!busy) setFormOpen(false); }}
         title={editing ? 'ویرایش پروفایل دستگاه' : 'افزودن دستگاه جدید'}
       >
         <form onSubmit={handleSubmit} className="space-y-4">
@@ -251,7 +251,7 @@ export function MachinesView({
             />
           </div>
 
-          <div className="grid grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
               <label className="block text-xs font-medium text-slate-700 dark:text-[#c5cede] mb-1.5">
                 عرض میز کار (cm)
@@ -297,7 +297,7 @@ export function MachinesView({
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <div className="flex items-center gap-1 mb-1.5">
                 <label className="text-xs font-medium text-slate-700 dark:text-[#c5cede]">
