@@ -58,7 +58,7 @@ export function ConfirmDialog({
           type="button"
           onClick={handleClose}
           disabled={busy}
-          className="px-4 py-2 text-sm font-medium rounded-lg border border-slate-200 dark:border-[#2c3545] text-slate-700 dark:text-[#cbd3e1] hover:bg-slate-100 dark:hover:bg-[#1f2633] transition-colors cursor-pointer whitespace-nowrap shrink-0"
+          className="px-4 py-2 text-sm font-medium rounded-lg border border-slate-200 dark:border-[#2c3545] text-slate-700 dark:text-[#cbd3e1] hover:bg-slate-100 dark:hover:bg-[#1f2633] transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
         >
           {cancelLabel}
         </button>
@@ -66,7 +66,7 @@ export function ConfirmDialog({
           type="button"
           onClick={() => void handleConfirm()}
           disabled={busy}
-          className="px-4 py-2 text-sm font-medium rounded-lg bg-rose-600 hover:bg-rose-700 text-white transition-colors cursor-pointer whitespace-nowrap shrink-0 disabled:cursor-wait disabled:opacity-60"
+          className="px-4 py-2 text-sm font-medium rounded-lg bg-rose-600 hover:bg-rose-700 text-white transition-colors cursor-pointer whitespace-nowrap shrink-0 disabled:cursor-wait disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-[#141820]"
         >
           {busy ? 'در حال انجام…' : confirmLabel}
         </button>
