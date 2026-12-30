@@ -95,6 +95,7 @@ Scope owner: UI/UX workstream only. Backend, DXF engine, persistence, and releas
 - [x] Keep the mobile header's quick-DXF action within narrow widths by switching to an icon-only, accessibly named control below the small breakpoint.
 - [x] Add dashboard loading, retryable error, and accessible status feedback for the financial and inventory data it aggregates.
 - [x] Add customer-list loading, retryable error, and accessible status feedback using the existing persistent customer/order loader.
+- [x] Add machine-profile loading and retryable error feedback so a failed profile read is not shown as a genuinely empty machine list.
 - [ ] Verify these changes in a browser at mobile/tablet/desktop viewport sizes and in Windows WebView2; source inspection is not a substitute for runtime validation.
 
 ## Next actionable task
