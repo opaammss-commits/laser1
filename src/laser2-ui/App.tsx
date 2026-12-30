@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CustomersView } from './components/customers/CustomersView';
+import { NestingView } from './components/nesting/NestingView';
+import { DenavandConnectionView } from './components/denavand/DenavandConnectionView';
 import { DashboardView } from './components/dashboard/DashboardView';
 import { DxfCalculatorView } from './components/dxf/DxfCalculatorView';
 import { FinanceView } from './components/finance/FinanceView';
@@ -721,6 +723,10 @@ export default function App() {
           )}
 
           {activeSection === 'dxf' && <DxfCalculatorView />}
+
+          {activeSection === 'nesting' && <NestingView />}
+
+          {activeSection === 'denavand' && <DenavandConnectionView />}
 
           {activeSection === 'orders' && (
             <OrdersView
