@@ -38,8 +38,18 @@ Scope owner: UI/UX workstream only. Backend, DXF engine, persistence, and releas
 - [x] Preserve RTL Persian copy and existing dark/light theme tokens in both new workspaces.
 - [x] Use responsive grid layouts for the new workspaces.
 - [x] Add semantic section labels and status regions for assistive technologies.
-- [ ] Review loading, empty, error, confirmation, and destructive-action states across all existing screens.
+- [x] Review loading, empty, and error states in the finance, orders, products, and inventory workspaces.
+- [x] Fix asynchronous destructive confirmations for customers, products, inventory materials, and machine profiles: dialogs now wait for completion, prevent duplicate submits, and display failures without silently closing.
+- [ ] Complete a full interaction-state review of every remaining screen.
 - [ ] Complete keyboard and visual review on Windows/WebView2.
+
+## Interaction-state review — completed increment
+- Shared `ConfirmDialog` now supports async actions, disables repeat submission while work is pending, and keeps the dialog open with an accessible error message if the action fails.
+- Customer deletion now awaits the persistent archive operation and propagates failures to the dialog.
+- Product and inventory archive actions now close their confirmation only after successful completion.
+- Machine deletion now awaits the delete operation before closing its confirmation.
+- Existing finance and orders views already expose loading/error feedback and retry affordances; products and inventory expose loading/empty/error states.
+- This is a source-level review only; runtime interaction tests are still pending.
 
 ## Verification
 - [ ] TypeScript/lint.
@@ -57,9 +67,9 @@ Scope owner: UI/UX workstream only. Backend, DXF engine, persistence, and releas
 
 ## Current branch/PR state
 - Branch: `feature/v2-ui-ux`.
-- UI implementation commit before the final checklist refresh: `d9d6c75a8babdb3b0da36dc76d20d6179996b266`.
+- Latest UI commits include the asynchronous confirmation fix; see the current branch head for the exact SHA.
 - Draft PR #20 remains open and unmerged.
 - No changes were made to `main`, backend, DXF engine, persistence, or release packaging.
 
 ## Next actionable task
-Obtain CI execution for this UI branch through the repository's approved integration/QA workflow, then resolve any actual lint/build/test failures before marking the UI stage verified.
+Run the repository CI against the updated UI branch through the existing `qa/**` push trigger, then resolve any actual lint/build/test failures before marking the UI stage verified.
