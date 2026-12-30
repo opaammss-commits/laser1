@@ -44,7 +44,7 @@ Scope owner: UI/UX workstream only. Backend, DXF engine, persistence, and releas
 - [ ] Complete keyboard and visual review on Windows/WebView2.
 
 ## Interaction-state review — completed increment
-- Shared `ConfirmDialog` now supports async actions, disables repeat submission while work is pending, and keeps the dialog open with an accessible error message if the action fails.
+- Shared `ConfirmDialog` now supports async actions, disables repeat submission and dismissal while work is pending, and keeps the dialog open with an accessible error message if the action fails.
 - Customer deletion now awaits the persistent archive operation and propagates failures to the dialog.
 - Product and inventory archive actions now close their confirmation only after successful completion.
 - Machine deletion now awaits the delete operation before closing its confirmation.
