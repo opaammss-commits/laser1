@@ -37,6 +37,7 @@ export function Header({
           onClick={onOpenMobileMenu}
           className="lg:hidden p-2 -ms-2 rounded-lg text-slate-600 dark:text-[#a5b0c2] hover:bg-slate-100 dark:hover:bg-[#1b212c] cursor-pointer shrink-0"
           aria-label="باز کردن منو"
+          aria-haspopup="dialog"
         >
           <Menu className="w-5 h-5" />
         </button>
