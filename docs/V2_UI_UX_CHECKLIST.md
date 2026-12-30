@@ -40,8 +40,13 @@ Scope owner: UI/UX workstream only. Backend, DXF engine, persistence, and releas
 - [x] Add semantic section labels and status regions for assistive technologies.
 - [x] Review loading, empty, and error states in the finance, orders, products, and inventory workspaces.
 - [x] Fix asynchronous destructive confirmations for customers, products, inventory materials, and machine profiles: dialogs now wait for completion, prevent duplicate submits, and display failures without silently closing.
+- [x] Add focus trapping, initial focus placement, Escape handling, outside-click dismissal, and focus restoration to the shared modal component.
+- [x] Add accessible dialog title/description relationships and visible keyboard focus styling to modal controls.
+- [x] Migrate inventory material and stock-movement forms from custom overlays to the shared accessible modal.
+- [x] Add explicit accessible names to inventory icon-only actions and associate every inventory form label with its input.
+- [x] Add alert/status semantics to inventory errors and loading feedback.
 - [ ] Complete a full interaction-state review of every remaining screen.
-- [ ] Complete keyboard and visual review on Windows/WebView2.
+- [ ] Complete visual review on Windows/WebView2.
 
 ## Interaction-state review — completed increment
 - Shared `ConfirmDialog` now supports async actions, disables repeat submission and dismissal while work is pending, and keeps the dialog open with an accessible error message if the action fails.
@@ -50,6 +55,13 @@ Scope owner: UI/UX workstream only. Backend, DXF engine, persistence, and releas
 - Machine deletion now awaits the delete operation before closing its confirmation.
 - Existing finance and orders views already expose loading/error feedback and retry affordances; products and inventory expose loading/empty/error states.
 - This is a source-level review only; runtime interaction tests are still pending.
+
+## Keyboard and dialog accessibility — completed increment
+- The shared modal now moves focus into the dialog on open, keeps Tab/Shift+Tab navigation inside, redirects stray focus back into the dialog, handles Escape, and restores focus to the previously active element when closed.
+- Dialog headings and optional descriptions are connected with `aria-labelledby` and `aria-describedby`; the dialog is explicitly named and modal.
+- Inventory forms now use the shared modal behavior instead of independent overlay markup. Closing is blocked while a save or movement request is pending.
+- Inventory search and icon-only row actions have accessible names; fields have explicit label associations; validation errors are announced with `role=alert`.
+- This increment has been reviewed at source level. Browser/keyboard runtime validation and Windows WebView2 checks remain pending because no CI run was produced.
 
 ## Verification
 - [ ] TypeScript/lint.
@@ -67,9 +79,9 @@ Scope owner: UI/UX workstream only. Backend, DXF engine, persistence, and releas
 
 ## Current branch/PR state
 - Branch: `feature/v2-ui-ux`.
-- Latest UI commits include the asynchronous confirmation fix; see the current branch head for the exact SHA.
+- Latest UI commits include asynchronous confirmation and shared keyboard-accessible modal improvements; see the current branch head for the exact SHA.
 - Draft PR #20 remains open and unmerged.
 - No changes were made to `main`, backend, DXF engine, persistence, or release packaging.
 
 ## Next actionable task
-Run the repository CI against the updated UI branch through the existing `qa/**` push trigger, then resolve any actual lint/build/test failures before marking the UI stage verified.
+Complete the remaining source-level interaction review, then obtain a successful CI and Windows/WebView2 keyboard smoke test before marking the UI stage verified.
