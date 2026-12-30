@@ -718,6 +718,9 @@ export default function App() {
               monthlyRevenue={monthlyRevenue}
               monthlyProfit={monthlyRevenue - monthlyExpenses}
               activities={activities}
+              loading={financeLoading || inventoryLoading}
+              error={[financeError, inventoryError].filter(Boolean).join(' — ') || null}
+              onRetry={() => { void Promise.all([loadPersistentFinance(), loadPersistentInventory()]); }}
               onNavigate={setActiveSection}
             />
           )}
