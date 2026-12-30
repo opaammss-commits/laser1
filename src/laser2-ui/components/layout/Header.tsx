@@ -18,6 +18,8 @@ const SECTION_TITLES: Record<NavSection, string> = {
   customers: 'مدیریت مشتریان',
   inventory: 'مدیریت مواد و انبار',
   finance: 'مدیریت مالی',
+  nesting: 'چیدمان قطعات (Nesting)',
+  denavand: 'اتصال به DENAVAND',
 };
 
 export function Header({
