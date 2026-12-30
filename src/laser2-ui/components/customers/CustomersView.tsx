@@ -17,7 +17,7 @@ interface CustomersViewProps {
   customers: Customer[];
   orders: Order[];
   onSaveCustomer: (customer: Omit<Customer, 'id' | 'createdAt'> & { id?: string }) => void;
-  onDeleteCustomer: (customerId: string) => void;
+  onDeleteCustomer: (customerId: string) => Promise<void>;
 }
 
 export function CustomersView({
@@ -379,8 +379,9 @@ export function CustomersView({
       <ConfirmDialog
         open={Boolean(deleteTarget)}
         onClose={() => setDeleteTarget(null)}
-        onConfirm={() => {
-          if (deleteTarget) onDeleteCustomer(deleteTarget.id);
+        onConfirm={async () => {
+          if (deleteTarget) await onDeleteCustomer(deleteTarget.id);
+          setDeleteTarget(null);
         }}
         title="حذف مشتری"
         message={
