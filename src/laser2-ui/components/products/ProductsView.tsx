@@ -61,11 +61,9 @@ export function ProductsView({ products, materials, loading, error, onRetry, onS
     finally { setBusy(false); }
   };
   const archive = async () => {
-    if (!archiveTarget || busy) return;
-    setBusy(true);
-    try { await onArchiveProduct(archiveTarget.id); setArchiveTarget(null); }
-    catch (cause) { setFormError(cause instanceof Error ? cause.message : 'بایگانی محصول ناموفق بود.'); }
-    finally { setBusy(false); }
+    if (!archiveTarget) return;
+    await onArchiveProduct(archiveTarget.id);
+    setArchiveTarget(null);
   };
 
   return <div className="space-y-5">
@@ -97,6 +95,6 @@ export function ProductsView({ products, materials, loading, error, onRetry, onS
         <div className="flex justify-end gap-2 border-t border-slate-200 pt-3 dark:border-[#252c38]"><button type="button" disabled={busy} onClick={() => setFormOpen(false)} className="rounded-lg border border-slate-200 px-4 py-2 text-sm dark:border-[#2b3342]">انصراف</button><button type="submit" disabled={busy} data-testid="product-save" className="rounded-lg bg-amber-600 px-5 py-2 text-sm font-medium text-white disabled:opacity-60">{busy ? 'در حال ذخیره…' : 'ذخیره محصول'}</button></div>
       </form>
     </Modal>
-    <ConfirmDialog open={Boolean(archiveTarget)} onClose={() => setArchiveTarget(null)} onConfirm={() => void archive()} title="بایگانی محصول" message={archiveTarget ? `آیا محصول «${archiveTarget.name}» بایگانی شود؟` : ''}/>
+    <ConfirmDialog open={Boolean(archiveTarget)} onClose={() => setArchiveTarget(null)} onConfirm={archive} title="بایگانی محصول" message={archiveTarget ? `آیا محصول «${archiveTarget.name}» بایگانی شود؟` : ''}/>
   </div>;
 }
