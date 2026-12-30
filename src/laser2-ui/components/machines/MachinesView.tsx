@@ -393,11 +393,9 @@ export function MachinesView({
       <ConfirmDialog
         open={Boolean(deleteTarget)}
         onClose={() => setDeleteTarget(null)}
-        onConfirm={() => {
-          if (deleteTarget) {
-            const id = deleteTarget.id;
-            void runAction(async () => { await onDeleteMachine(id); setDeleteTarget(null); });
-          }
+        onConfirm={async () => {
+          if (deleteTarget) await onDeleteMachine(deleteTarget.id);
+          setDeleteTarget(null);
         }}
         title="حذف دستگاه"
         message={
