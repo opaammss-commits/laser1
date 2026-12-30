@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CustomersView } from './components/customers/CustomersView';
+import { NestingView } from './components/nesting/NestingView';
+import { DenavandConnectionView } from './components/denavand/DenavandConnectionView';
 import { DashboardView } from './components/dashboard/DashboardView';
 import { DxfCalculatorView } from './components/dxf/DxfCalculatorView';
 import { FinanceView } from './components/finance/FinanceView';
@@ -66,6 +68,8 @@ export default function App() {
 
   // Operational records are loaded from the local SQLite database.
   const [machines, setMachines] = useState<Machine[]>([]);
+  const [machinesLoading, setMachinesLoading] = useState(false);
+  const [machinesError, setMachinesError] = useState<string | null>(null);
   const [persistentOrders, setPersistentOrders] = useState<Order[]>([]);
   const [persistentOrderRecords, setPersistentOrderRecords] = useState<DesktopOrder[]>([]);
   const [persistentCustomers, setPersistentCustomers] = useState<Customer[]>([]);
@@ -114,22 +118,31 @@ export default function App() {
   }, []);
 
   const loadPersistentMachines = useCallback(async () => {
-    const profiles = await listProfiles('machine');
-    setMachines(profiles.map((profile) => {
-      const payload = profile.payload as Partial<Machine>;
-      return {
-        id: profile.id,
-        name: profile.name,
-        workWidthCm: Number(payload.workWidthCm ?? 60),
-        workHeightCm: Number(payload.workHeightCm ?? 90),
-        powerWatts: Number(payload.powerWatts ?? 100),
-        cutSpeedMmPerSec: Number(payload.cutSpeedMmPerSec ?? 22),
-        engraveSpeedMmPerSec: Number(payload.engraveSpeedMmPerSec ?? 300),
-        laserRateTomanPerMeter: Number(payload.laserRateTomanPerMeter ?? 0),
-        isDefault: profile.isDefault,
-        notes: typeof payload.notes === 'string' ? payload.notes : undefined,
-      };
-    }));
+    setMachinesLoading(true);
+    setMachinesError(null);
+    try {
+      const profiles = await listProfiles('machine');
+      setMachines(profiles.map((profile) => {
+        const payload = profile.payload as Partial<Machine>;
+        return {
+          id: profile.id,
+          name: profile.name,
+          workWidthCm: Number(payload.workWidthCm ?? 60),
+          workHeightCm: Number(payload.workHeightCm ?? 90),
+          powerWatts: Number(payload.powerWatts ?? 100),
+          cutSpeedMmPerSec: Number(payload.cutSpeedMmPerSec ?? 22),
+          engraveSpeedMmPerSec: Number(payload.engraveSpeedMmPerSec ?? 300),
+          laserRateTomanPerMeter: Number(payload.laserRateTomanPerMeter ?? 0),
+          isDefault: profile.isDefault,
+          notes: typeof payload.notes === 'string' ? payload.notes : undefined,
+        };
+      }));
+    } catch (error) {
+      setMachinesError(error instanceof Error ? error.message : 'بارگذاری دستگاه‌ها ناموفق بود.');
+      throw error;
+    } finally {
+      setMachinesLoading(false);
+    }
   }, []);
 
   const loadPersistentOrders = useCallback(async () => {
@@ -517,7 +530,7 @@ export default function App() {
       await loadPersistentOrders();
       notify('مشتری بایگانی شد؛ سوابق سفارش‌ها حفظ شده‌اند.', 'info');
     } catch (error) {
-      notify(error instanceof Error ? error.message : 'بایگانی مشتری ناموفق بود.', 'info');
+      throw new Error(error instanceof Error ? error.message : 'بایگانی مشتری ناموفق بود.');
     }
   };
 
@@ -707,7 +720,7 @@ export default function App() {
           onQuickDxf={() => setActiveSection('dxf')}
         />
 
-        <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-[1440px] w-full mx-auto">
+        <main className="flex-1 min-w-0 w-full p-4 sm:p-6 lg:p-8 max-w-[1440px] mx-auto">
           {activeSection === 'dashboard' && (
             <DashboardView
               orders={persistentOrders}
@@ -716,11 +729,18 @@ export default function App() {
               monthlyRevenue={monthlyRevenue}
               monthlyProfit={monthlyRevenue - monthlyExpenses}
               activities={activities}
+              loading={financeLoading || inventoryLoading}
+              error={[financeError, inventoryError].filter(Boolean).join(' — ') || null}
+              onRetry={() => { void Promise.all([loadPersistentFinance(), loadPersistentInventory()]); }}
               onNavigate={setActiveSection}
             />
           )}
 
           {activeSection === 'dxf' && <DxfCalculatorView />}
+
+          {activeSection === 'nesting' && <NestingView />}
+
+          {activeSection === 'denavand' && <DenavandConnectionView />}
 
           {activeSection === 'orders' && (
             <OrdersView
@@ -746,6 +766,9 @@ export default function App() {
           {activeSection === 'machines' && (
             <MachinesView
               machines={machines}
+              loading={machinesLoading}
+              loadError={machinesError}
+              onRetry={() => void loadPersistentMachines()}
               onSaveMachine={handleSaveMachine}
               onSetDefault={handleSetDefaultMachine}
               onDeleteMachine={handleDeleteMachine}
@@ -768,6 +791,9 @@ export default function App() {
             <CustomersView
               customers={persistentCustomers}
               orders={persistentOrders}
+              loading={ordersLoading}
+              error={ordersError}
+              onRetry={() => void loadPersistentOrders()}
               onSaveCustomer={handleSaveCustomer}
               onDeleteCustomer={handleDeleteCustomer}
             />

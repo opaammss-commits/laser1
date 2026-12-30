@@ -6,7 +6,9 @@ export type NavSection =
   | 'machines'
   | 'customers'
   | 'inventory'
-  | 'finance';
+  | 'finance'
+  | 'nesting'
+  | 'denavand';
 
 export type OrderStatus =
   | 'new'

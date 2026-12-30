@@ -9,6 +9,9 @@ import { Tooltip } from '../ui/Tooltip';
 
 interface MachinesViewProps {
   machines: Machine[];
+  loading?: boolean;
+  loadError?: string | null;
+  onRetry?: () => void;
   onSaveMachine: (machine: Omit<Machine, 'id'> & { id?: string }) => Promise<void> | void;
   onSetDefault: (machineId: string) => Promise<void> | void;
   onDeleteMachine: (machineId: string) => Promise<void> | void;
@@ -16,6 +19,9 @@ interface MachinesViewProps {
 
 export function MachinesView({
   machines,
+  loading = false,
+  loadError = null,
+  onRetry,
   onSaveMachine,
   onSetDefault,
   onDeleteMachine,
@@ -98,6 +104,7 @@ export function MachinesView({
 
   return (
     <div className="space-y-5">
+      {loadError && machines.length > 0 && <div role="alert" className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-lg border border-rose-300/70 bg-rose-50 px-4 py-3 text-sm text-rose-800 dark:border-rose-900/60 dark:bg-rose-950/30 dark:text-rose-300"><span className="min-w-0 break-words">{loadError}</span>{onRetry && <button type="button" onClick={onRetry} className="shrink-0 self-start sm:self-auto underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500">تلاش مجدد</button>}</div>}
       {error && <p role="alert" className="rounded-lg border border-rose-300/60 bg-rose-50 px-3 py-2 text-sm text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/30 dark:text-rose-300">{error}</p>}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-slate-500 dark:text-[#8b96aa]">
@@ -114,7 +121,16 @@ export function MachinesView({
         </button>
       </div>
 
-      {machines.length === 0 ? (
+      {loading && machines.length === 0 ? (
+        <div role="status" aria-live="polite" className="rounded-xl border border-slate-200 dark:border-[#252c38] bg-white dark:bg-[#141820] p-10 text-center text-sm text-slate-500 dark:text-[#a5b0c2]">
+          در حال بارگذاری پروفایل دستگاه‌ها…
+        </div>
+      ) : loadError && machines.length === 0 ? (
+        <div className="rounded-xl border border-slate-200 dark:border-[#252c38] bg-white dark:bg-[#141820] p-8 text-center text-sm text-slate-500 dark:text-[#a5b0c2]">
+          اطلاعات دستگاه‌ها در دسترس نیست. برای دریافت دوباره تلاش کنید.
+          {onRetry && <button type="button" onClick={onRetry} className="ms-2 underline text-amber-600 dark:text-amber-400">تلاش مجدد</button>}
+        </div>
+      ) : machines.length === 0 ? (
         <div className="rounded-xl border border-slate-200 dark:border-[#252c38] bg-white dark:bg-[#141820]">
           <EmptyState
             icon={<Cpu className="w-5 h-5" />}
@@ -232,7 +248,7 @@ export function MachinesView({
       {/* Add/Edit Machine Modal */}
       <Modal
         open={formOpen}
-        onClose={() => setFormOpen(false)}
+        onClose={() => { if (!busy) setFormOpen(false); }}
         title={editing ? 'ویرایش پروفایل دستگاه' : 'افزودن دستگاه جدید'}
       >
         <form onSubmit={handleSubmit} className="space-y-4">
@@ -251,7 +267,7 @@ export function MachinesView({
             />
           </div>
 
-          <div className="grid grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
               <label className="block text-xs font-medium text-slate-700 dark:text-[#c5cede] mb-1.5">
                 عرض میز کار (cm)
@@ -297,7 +313,7 @@ export function MachinesView({
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <div className="flex items-center gap-1 mb-1.5">
                 <label className="text-xs font-medium text-slate-700 dark:text-[#c5cede]">
@@ -393,11 +409,9 @@ export function MachinesView({
       <ConfirmDialog
         open={Boolean(deleteTarget)}
         onClose={() => setDeleteTarget(null)}
-        onConfirm={() => {
-          if (deleteTarget) {
-            const id = deleteTarget.id;
-            void runAction(async () => { await onDeleteMachine(id); setDeleteTarget(null); });
-          }
+        onConfirm={async () => {
+          if (deleteTarget) await onDeleteMachine(deleteTarget.id);
+          setDeleteTarget(null);
         }}
         title="حذف دستگاه"
         message={

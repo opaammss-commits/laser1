@@ -16,13 +16,19 @@ import { Modal } from '../ui/Modal';
 interface CustomersViewProps {
   customers: Customer[];
   orders: Order[];
+  loading?: boolean;
+  error?: string | null;
+  onRetry?: () => void;
   onSaveCustomer: (customer: Omit<Customer, 'id' | 'createdAt'> & { id?: string }) => void;
-  onDeleteCustomer: (customerId: string) => void;
+  onDeleteCustomer: (customerId: string) => Promise<void>;
 }
 
 export function CustomersView({
   customers,
   orders,
+  loading = false,
+  error = null,
+  onRetry,
   onSaveCustomer,
   onDeleteCustomer,
 }: CustomersViewProps) {
@@ -129,8 +135,16 @@ export function CustomersView({
         </div>
       </div>
 
+      {loading && customerSummaries.length > 0 && <div role="status" aria-live="polite" className="rounded-lg border border-slate-200 dark:border-[#252c38] px-4 py-3 text-sm text-slate-500 dark:text-[#a5b0c2]">در حال به‌روزرسانی فهرست مشتریان…</div>}
+      {error && customerSummaries.length > 0 && <div role="alert" className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-lg border border-rose-300/70 bg-rose-50 px-4 py-3 text-sm text-rose-800 dark:border-rose-900/60 dark:bg-rose-950/30 dark:text-rose-300"><span className="min-w-0 break-words">{error}</span>{onRetry && <button type="button" onClick={onRetry} className="shrink-0 self-start sm:self-auto underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500">تلاش مجدد</button>}</div>}
       <div className="rounded-xl border border-slate-200 dark:border-[#252c38] bg-white dark:bg-[#141820] overflow-hidden">
-        {customerSummaries.length === 0 ? (
+        {loading && customerSummaries.length === 0 ? (
+          <div role="status" className="p-10 text-center text-sm text-slate-500 dark:text-[#a5b0c2]">در حال بارگذاری مشتریان…</div>
+        ) : error && customerSummaries.length === 0 ? (
+          <div className="p-8 text-center text-sm text-slate-500 dark:text-[#a5b0c2]">
+            فهرست مشتریان بارگذاری نشد. {onRetry && <button type="button" onClick={onRetry} className="underline text-amber-600 dark:text-amber-400">تلاش مجدد</button>}
+          </div>
+        ) : customerSummaries.length === 0 ? (
           <EmptyState
             icon={<Users className="w-5 h-5" />}
             title="مشتری پیدا نشد"
@@ -306,7 +320,7 @@ export function CustomersView({
       >
         {selectedCustomer && (
           <div className="space-y-6">
-            <div className="grid grid-cols-2 gap-3.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
               <div className="p-4 rounded-xl border border-slate-200 dark:border-[#252c38] bg-slate-50 dark:bg-[#0f131a]">
                 <div className="text-xs text-slate-500 dark:text-[#8b96aa]">مجموع خریدها</div>
                 <div className="mt-1.5 text-base font-bold tabular-nums text-slate-900 dark:text-[#edf0f5]">
@@ -379,8 +393,9 @@ export function CustomersView({
       <ConfirmDialog
         open={Boolean(deleteTarget)}
         onClose={() => setDeleteTarget(null)}
-        onConfirm={() => {
-          if (deleteTarget) onDeleteCustomer(deleteTarget.id);
+        onConfirm={async () => {
+          if (deleteTarget) await onDeleteCustomer(deleteTarget.id);
+          setDeleteTarget(null);
         }}
         title="حذف مشتری"
         message={
