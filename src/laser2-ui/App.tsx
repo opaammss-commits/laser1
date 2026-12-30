@@ -709,7 +709,7 @@ export default function App() {
           onQuickDxf={() => setActiveSection('dxf')}
         />
 
-        <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-[1440px] w-full mx-auto">
+        <main className="flex-1 min-w-0 w-full p-4 sm:p-6 lg:p-8 max-w-[1440px] mx-auto">
           {activeSection === 'dashboard' && (
             <DashboardView
               orders={persistentOrders}
