@@ -28,6 +28,8 @@ export function Modal({
     if (!open) return;
 
     const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
     const focusFrame = window.requestAnimationFrame(() => {
       const first = dialogRef.current?.querySelector<HTMLElement>(
         'button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
@@ -87,6 +89,7 @@ export function Modal({
       window.cancelAnimationFrame(focusFrame);
       document.removeEventListener('keydown', handleKeyDown);
       document.removeEventListener('focusin', handleFocusIn);
+      document.body.style.overflow = previousOverflow;
       previousFocus?.focus();
     };
   }, [open]);
