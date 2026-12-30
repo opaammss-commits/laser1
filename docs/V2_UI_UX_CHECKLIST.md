@@ -10,22 +10,22 @@ Scope owner: UI/UX workstream only. Backend, DXF engine, persistence, and releas
 - [x] Confirm the current navigation and route model.
 - [x] Confirm existing operational screens: dashboard, DXF, orders, products, machines, customers, inventory, finance.
 - [x] Confirm the current navigation has no Nesting or DENAVAND Connection destinations.
-- [ ] Verify all UI states against the latest successful CI run on the integration branch.
+- [ ] Verify all UI states against a successful CI run (not available yet; current CI only triggers on PRs targeting main).
 
 ## V2 UI/UX implementation
-- [ ] Add a dedicated Nesting workspace entry and screen, without faking engine execution.
+- [x] Add a dedicated Nesting workspace entry and honest unavailable screen.
 - [ ] Design Nesting import, sheet settings, rotation, spacing/margin, optimization status, live best-layout preview, validation, and per-sheet export states.
 - [ ] Wire Nesting controls to the real engine contract when its owner publishes the API; show an honest unavailable state until then.
-- [ ] Add a separate `اتصال به DENAVAND` navigation module.
+- [x] Add a separate `اتصال به DENAVAND` navigation module with honest disconnected state.
 - [ ] Design pairing, URL, connection/authorization health, sync dashboard, sync history, errors, retry, and device status.
 - [ ] Keep all connection states honest; never show mock success or pretend synchronization.
-- [ ] Preserve RTL, Persian copy, dark/light themes, keyboard access, responsive desktop layout, and existing navigation behavior.
+- [x] Preserve RTL, Persian copy, dark/light theme tokens, and existing navigation behavior in the new screens.
 - [ ] Review loading, empty, error, confirmation, and destructive-action states across existing screens.
 - [ ] Review visual consistency, spacing, typography, contrast, and keyboard focus across all screens.
 
 ## Verification
-- [ ] TypeScript/lint.
-- [ ] Frontend tests.
+- [ ] TypeScript/lint (not run: this environment cannot reach GitHub/npm registry).
+- [ ] Frontend tests (not run).
 - [ ] UI interaction tests for new navigation and workspaces.
 - [ ] Regression checks for existing navigation and theme behavior.
 - [ ] Review on Windows/WebView2 when a test environment is available.
@@ -37,5 +37,11 @@ Scope owner: UI/UX workstream only. Backend, DXF engine, persistence, and releas
 - `App` currently renders the existing eight workspaces only.
 - No real Nesting or DENAVAND API contract has yet been verified in this UI audit. The UI must not simulate successful engine or network operations.
 
+## Delivered in this UI stage
+- [x] Navigation types, Sidebar entries, Header titles, and App workspace mounting are implemented.
+- [x] All six integration files were re-fetched and the wiring was verified from the feature branch.
+- [x] Draft PR #20 opened against `integration/first-complete-release`; no merge to `main`.
+- [ ] Automated lint/build/tests remain pending; no CI success is claimed.
+
 ## Next actionable task
-Implement the two dedicated navigation destinations and their truthful initial workspace states, then connect them to verified backend contracts when available.
+Run TypeScript/build and regression tests in a connected CI environment. Then refine the two workspaces against the real Nesting and DENAVAND API contracts supplied by their owning workstreams.
