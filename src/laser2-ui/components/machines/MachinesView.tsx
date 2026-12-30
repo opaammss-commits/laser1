@@ -104,7 +104,7 @@ export function MachinesView({
 
   return (
     <div className="space-y-5">
-      {loadError && <div role="alert" className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-lg border border-rose-300/70 bg-rose-50 px-4 py-3 text-sm text-rose-800 dark:border-rose-900/60 dark:bg-rose-950/30 dark:text-rose-300"><span className="min-w-0 break-words">{loadError}</span>{onRetry && <button type="button" onClick={onRetry} className="shrink-0 self-start sm:self-auto underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500">تلاش مجدد</button>}</div>}
+      {loadError && machines.length > 0 && <div role="alert" className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-lg border border-rose-300/70 bg-rose-50 px-4 py-3 text-sm text-rose-800 dark:border-rose-900/60 dark:bg-rose-950/30 dark:text-rose-300"><span className="min-w-0 break-words">{loadError}</span>{onRetry && <button type="button" onClick={onRetry} className="shrink-0 self-start sm:self-auto underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500">تلاش مجدد</button>}</div>}
       {error && <p role="alert" className="rounded-lg border border-rose-300/60 bg-rose-50 px-3 py-2 text-sm text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/30 dark:text-rose-300">{error}</p>}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-slate-500 dark:text-[#8b96aa]">
