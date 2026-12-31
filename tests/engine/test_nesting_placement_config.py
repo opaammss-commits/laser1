@@ -12,6 +12,7 @@ from lasercalc_engine.nesting import (
     PlacementSettingsError,
     build_sheet_usable_bounds,
     generate_rotation_angles,
+    validate_part_spacing_mm,
 )
 
 
@@ -32,6 +33,15 @@ class NestingPlacementConfigTests(unittest.TestCase):
                     generate_rotation_angles(step)
         with self.assertRaisesRegex(PlacementSettingsError, "more than"):
             generate_rotation_angles(0.01)
+
+    def test_part_spacing_accepts_zero_and_configured_fractional_millimeters(self):
+        self.assertEqual(validate_part_spacing_mm(0), 0.0)
+        self.assertEqual(validate_part_spacing_mm(0.1), 0.1)
+        self.assertEqual(validate_part_spacing_mm(1), 1.0)
+        for spacing in (-0.1, float("nan"), float("inf"), True, "0.1"):
+            with self.subTest(spacing=spacing):
+                with self.assertRaises(PlacementSettingsError):
+                    validate_part_spacing_mm(spacing)
 
     def test_sheet_bounds_apply_symmetric_edge_margin(self):
         bounds = build_sheet_usable_bounds(600, 900, 5)
