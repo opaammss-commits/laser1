@@ -29,7 +29,20 @@ describe('LaserCalc Nesting V3 end-to-end workflow', () => {
     });
 
     await byTestId('nesting-job-name').setValue('nesting_e2e');
-    await byTestId('nesting-operation-mapping').setValue('{"CUT_A":"CUT","CUT_B":"CUT","ENGRAVE":"VECTOR_ENGRAVE","SCORE":"SCORE","GUIDE":"IGNORE"}');
+    await browser.waitUntil(async () => (await $$('[data-testid^="nesting-layer-operation-"]')).length === 5, {
+      timeout: 15000,
+      timeoutMsg: 'DXF layer inspector did not expose the five fixture layers',
+    });
+    const layerOperations = {
+      CUT_A: 'CUT',
+      CUT_B: 'CUT',
+      ENGRAVE: 'VECTOR_ENGRAVE',
+      SCORE: 'SCORE',
+      GUIDE: 'IGNORE',
+    };
+    for (const [layer, operation] of Object.entries(layerOperations)) {
+      await byTestId(`nesting-layer-operation-${layer}`).selectByAttribute('value', operation);
+    }
     await byTestId('nesting-start').click();
 
     await byTestId('nesting-result').waitForDisplayed({ timeout: 90000 });
@@ -78,7 +91,20 @@ describe('LaserCalc Nesting V3 end-to-end workflow', () => {
 
     await byTestId('nesting-setting-sheet_width_mm').setValue('100');
     await byTestId('nesting-setting-sheet_height_mm').setValue('100');
-    await byTestId('nesting-operation-mapping').setValue('{"CUT_A":"CUT","CUT_B":"CUT","ENGRAVE":"VECTOR_ENGRAVE","SCORE":"SCORE","GUIDE":"IGNORE"}');
+    await browser.waitUntil(async () => (await $$('[data-testid^="nesting-layer-operation-"]')).length === 5, {
+      timeout: 15000,
+      timeoutMsg: 'DXF layer inspector did not expose the five fixture layers',
+    });
+    const layerOperations = {
+      CUT_A: 'CUT',
+      CUT_B: 'CUT',
+      ENGRAVE: 'VECTOR_ENGRAVE',
+      SCORE: 'SCORE',
+      GUIDE: 'IGNORE',
+    };
+    for (const [layer, operation] of Object.entries(layerOperations)) {
+      await byTestId(`nesting-layer-operation-${layer}`).selectByAttribute('value', operation);
+    }
 
     const exportToggle = byTestId('nesting-export-enabled');
     if (await exportToggle.isSelected()) await exportToggle.click();

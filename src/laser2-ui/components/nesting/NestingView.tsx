@@ -16,6 +16,7 @@ import {
 import {
   cancelNestingJob,
   getNestingEvents,
+  inspectNestingFileLayers,
   pickNestingDxfFiles,
   pickNestingOutputDirectory,
   runNestingJob,
@@ -24,6 +25,7 @@ import {
   type NestingRunResult,
   type NestingSelectedDirectory,
   type NestingSelectedFile,
+  type NestingLayerInfo,
   type NestingSettings,
 } from '../../services/desktopApi';
 
@@ -132,7 +134,9 @@ export function NestingView() {
   const [settings, setSettings] = useState<NestingSettings>(defaultSettings);
   const [outputDirectory, setOutputDirectory] = useState<NestingSelectedDirectory | null>(null);
   const [exportEnabled, setExportEnabled] = useState(true);
-  const [operationMappingText, setOperationMappingText] = useState('{"CUT":"CUT"}');
+  const [layerMappings, setLayerMappings] = useState<Record<string, 'CUT' | 'VECTOR_ENGRAVE' | 'SCORE' | 'IGNORE' | ''>>({});
+  const [layerInfo, setLayerInfo] = useState<NestingLayerInfo[]>([]);
+  const [inspectingLayers, setInspectingLayers] = useState(false);
   const [jobName, setJobName] = useState('nesting_job');
   const [exportMode, setExportMode] = useState<'preserve_source_layers_colors' | 'standardized_layers'>('preserve_source_layers_colors');
   const [standardCutLayer, setStandardCutLayer] = useState('LASER_CUT');
@@ -212,17 +216,28 @@ export function NestingView() {
     try {
       const selected = await pickNestingDxfFiles();
       if (!selected.length) return;
-      setFiles((current) => {
-        const known = new Set(current.map((file) => file.fileToken));
-        return [
-          ...current,
-          ...selected
-            .filter((file) => !known.has(file.fileToken))
-            .map((file) => ({ ...file, quantity: 1 })),
-        ];
+      setInspectingLayers(true);
+      const existing = new Set(files.map((file) => file.fileName.toLocaleLowerCase()));
+      const fresh = selected.filter((file) => !existing.has(file.fileName.toLocaleLowerCase()));
+      const inspected = await Promise.all(fresh.map(async (file) => ({
+        file,
+        layers: await inspectNestingFileLayers(file.fileToken),
+      })));
+      setFiles((current) => [...current, ...inspected.map(({ file }) => ({ ...file, quantity: 1 }))]);
+      setLayerInfo((current) => {
+        const counts = new Map(current.map((item) => [item.layerName, item.entityCount]));
+        for (const { layers } of inspected) for (const item of layers) counts.set(item.layerName, (counts.get(item.layerName) ?? 0) + item.entityCount);
+        return [...counts].map(([layerName, entityCount]) => ({ layerName, entityCount })).sort((x, y) => x.layerName.localeCompare(y.layerName));
+      });
+      setLayerMappings((current) => {
+        const next = { ...current };
+        for (const { layers } of inspected) for (const item of layers) if (!(item.layerName in next)) next[item.layerName] = '';
+        return next;
       });
     } catch (eventError) {
       setError(eventError instanceof Error ? eventError.message : 'انتخاب فایل‌ها ناموفق بود.');
+    } finally {
+      setInspectingLayers(false);
     }
   }
 
@@ -248,15 +263,16 @@ export function NestingView() {
       setError('ابتدا حداقل یک فایل DXF انتخاب کنید.');
       return;
     }
-    let operationMapping: Record<string, 'CUT' | 'VECTOR_ENGRAVE' | 'SCORE' | 'IGNORE'>;
-    try {
-      const parsed: unknown = JSON.parse(operationMappingText);
-      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error();
-      operationMapping = parsed as Record<string, 'CUT' | 'VECTOR_ENGRAVE' | 'SCORE' | 'IGNORE'>;
-      const values = Object.values(operationMapping);
-      if (!Object.keys(operationMapping).length || values.some((value) => !['CUT', 'VECTOR_ENGRAVE', 'SCORE', 'IGNORE'].includes(value))) throw new Error();
-    } catch {
-      setError('نگاشت لایه‌ها معتبر نیست. یک شیء JSON با عملیات CUT، VECTOR_ENGRAVE، SCORE یا IGNORE وارد کنید.');
+    const operationMapping = Object.fromEntries(
+      Object.entries(layerMappings).filter(([, operation]) => operation !== ''),
+    ) as Record<string, 'CUT' | 'VECTOR_ENGRAVE' | 'SCORE' | 'IGNORE'>;
+    const unmappedLayers = layerInfo.filter((layer) => !operationMapping[layer.layerName]);
+    if (unmappedLayers.length) {
+      setError(`برای همه لایه‌ها عملیات تعیین کنید: ${unmappedLayers.map((layer) => layer.layerName).join('، ')}`);
+      return;
+    }
+    if (!Object.keys(operationMapping).length) {
+      setError('هیچ لایه‌ای برای چیدمان شناسایی نشده است.');
       return;
     }
     if (exportEnabled && !outputDirectory) {
@@ -424,22 +440,34 @@ export function NestingView() {
             <p className="mt-3 text-xs leading-5 text-slate-500 dark:text-[#7f8b9e]">
               تنظیمات فقط روی اجرای بعدی اثر دارند. چرخش با گام دلخواه انجام می‌شود؛ حفره‌ها فقط فضای خالی قطعه‌اند و محل مجاز چیدمان نیستند.
             </p>
-            <div className="mt-4 rounded-xl border border-sky-500/25 bg-sky-500/5 p-3">
-              <label htmlFor="nesting-operation-mapping" className="block text-xs font-semibold text-slate-700 dark:text-[#c5ccda]">
-                نگاشت صریح نام لایه‌ها به عملیات
-              </label>
-              <textarea
-                id="nesting-operation-mapping"
-                data-testid="nesting-operation-mapping"
-                className={fieldClass + " min-h-24 font-mono text-xs"}
-                value={operationMappingText}
-                disabled={isRunning}
-                spellCheck={false}
-                onChange={(event) => setOperationMappingText(event.target.value)}
-              />
-              <p className="mt-2 text-xs leading-5 text-slate-600 dark:text-[#a5b0c2]">
-                نام لایه‌ها باید دقیقاً مطابق DXF باشد. نمونه: {"{"}"CUT":"CUT","ENGRAVE":"VECTOR_ENGRAVE","MARK":"SCORE","GUIDE":"IGNORE"{"}"}. مسیرهای باز حکاکی و اسکور همراه قطعه منتقل می‌شوند؛ لایه IGNORE فقط با انتخاب صریح حذف و در گزارش ثبت می‌شود. هیچ عملیاتی از روی نام یا رنگ حدس زده نمی‌شود.
-              </p>
+            <div className="mt-4 rounded-xl border border-sky-500/25 bg-sky-500/5 p-3" data-testid="nesting-layer-mapping">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-xs font-semibold text-slate-700 dark:text-[#c5ccda]">تعیین عملیات هر لایه DXF</h3>
+                <span className="text-[11px] text-slate-500">{inspectingLayers ? 'در حال خواندن لایه‌ها…' : `${layerInfo.length.toLocaleString('fa-IR')} لایه شناسایی‌شده`}</span>
+              </div>
+              {layerInfo.length === 0 ? (
+                <p className="mt-2 text-xs text-slate-500">ابتدا فایل‌های DXF را اضافه کنید تا نام لایه‌ها به‌صورت خودکار خوانده شوند.</p>
+              ) : (
+                <div className="mt-3 space-y-2">
+                  {layerInfo.map((layer) => (
+                    <div key={layer.layerName} className="grid grid-cols-[minmax(0,1fr)_minmax(145px,0.8fr)] items-center gap-3 rounded-lg bg-white/70 p-2 dark:bg-[#171d27]">
+                      <div className="min-w-0">
+                        <p className="truncate text-xs font-semibold text-slate-800 dark:text-[#edf0f5]" title={layer.layerName}>{layer.layerName}</p>
+                        <p className="text-[10px] text-slate-500">{layer.entityCount.toLocaleString('fa-IR')} مسیر</p>
+                      </div>
+                      <select aria-label={`عملیات لایه ${layer.layerName}`} data-testid={`nesting-layer-operation-${layer.layerName}`} className={fieldClass} value={layerMappings[layer.layerName] ?? ''} disabled={isRunning || inspectingLayers}
+                        onChange={(event) => setLayerMappings((current) => ({ ...current, [layer.layerName]: event.target.value as 'CUT' | 'VECTOR_ENGRAVE' | 'SCORE' | 'IGNORE' | '' }))}>
+                        <option value="">انتخاب عملیات…</option>
+                        <option value="CUT">برش (CUT)</option>
+                        <option value="VECTOR_ENGRAVE">حکاکی برداری</option>
+                        <option value="SCORE">اسکور / خط‌زنی</option>
+                        <option value="IGNORE">نادیده گرفتن (IGNORE)</option>
+                      </select>
+                    </div>
+                  ))}
+                </div>
+              )}
+              <p className="mt-2 text-xs leading-5 text-slate-600 dark:text-[#a5b0c2]">عملیات از روی نام یا رنگ حدس زده نمی‌شود؛ برای اجرای چیدمان باید عملیات تمام لایه‌ها را خودت مشخص کنی. IGNORE فقط با انتخاب صریح اعمال و در گزارش ثبت می‌شود.</p>
             </div>
           </section>
         </div>

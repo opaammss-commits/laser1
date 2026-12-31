@@ -77,6 +77,7 @@ pub fn run() {
             commands::estimate_raster_time,
             commands::pick_dxf_file,
             commands::pick_nesting_dxf_files,
+            commands::inspect_nesting_file_layers,
             commands::pick_nesting_output_directory,
             commands::run_nesting_job,
             commands::cancel_nesting_job,
