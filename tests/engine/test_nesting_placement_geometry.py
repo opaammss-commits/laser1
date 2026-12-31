@@ -119,6 +119,20 @@ class NestingPlacementGeometryTests(unittest.TestCase):
         self.assertFalse(result.valid)
         self.assertIn("outside_sheet_bounds", {item.code for item in result.diagnostics})
 
+    def test_exact_edge_contact_is_allowed_when_spacing_is_zero(self):
+        first = transform_part_geometry(
+            square_part(5, 5, 15, 15), rotation_degrees=0,
+            offset_x_mm=0, offset_y_mm=0,
+        )
+        touching = transform_part_geometry(
+            square_part(15, 5, 25, 15), rotation_degrees=0,
+            offset_x_mm=0, offset_y_mm=0,
+        )
+        result = validate_placement_candidate(
+            touching, sheet_bounds=self.sheet, spacing_mm=0, placed_parts=(first,)
+        )
+        self.assertTrue(result.valid)
+
     def test_invalid_rotation_is_rejected(self):
         with self.assertRaises(PlacementGeometryError):
             transform_part_geometry(
