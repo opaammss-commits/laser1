@@ -122,8 +122,13 @@ jobs:
           Write-Host "Vite dev server is ready (PID $($server.Id))."
       - name: Build LaserCalc desktop app for WebView2 automation
         run: cargo build --locked --manifest-path apps/desktop/src-tauri/Cargo.toml
-      - name: Generate DXF fixture for WebView2 file-import flow
-        run: python tests/e2e/create_fixture.py
+      - name: Generate DXF fixtures for WebView2 and Nesting V3 flows
+        shell: pwsh
+        run: |
+          python tests/e2e/create_fixture.py
+          "LASERCALC_WDIO_E2E=true" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "LASERCALC_NESTING_E2E_FIXTURE_DIR=$((Resolve-Path tests/e2e/fixtures).Path)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "LASERCALC_NESTING_E2E_OUTPUT=$((Resolve-Path tests/e2e/fixtures/nesting-output).Path)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
       - name: Run interactive Windows WebView2 end-to-end tests
         shell: pwsh
         run: |
