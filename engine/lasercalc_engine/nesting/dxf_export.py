@@ -6,6 +6,7 @@ standardized cut-layer mapping. Source DXFs are never modified or overwritten.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -298,6 +299,7 @@ def export_nesting_result(
                 "sheet_index": sheet.sheet_index,
                 "file_name": target.name,
                 "entity_count": entity_count,
+                "sha256": hashlib.sha256(target.read_bytes()).hexdigest(),
                 "parts": manifest_parts,
             })
 
