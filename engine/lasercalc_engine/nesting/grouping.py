@@ -89,6 +89,10 @@ def group_closed_contours(
             ))
 
     parents: dict[int, int] = {}
+
+    # Diagnose pairwise duplicate, touching, or crossing boundaries regardless
+    # of relative area. In particular, equal-area overlapping contours must not
+    # escape validation merely because neither can be the other's parent.
     for left_index, (left_item, _left_contour, left_polygon) in enumerate(contours):
         for right_index in range(left_index + 1, len(contours)):
             right_item, _right_contour, right_polygon = contours[right_index]
@@ -98,25 +102,26 @@ def group_closed_contours(
                     "duplicate_contour",
                     "Duplicate closed contours describe the same boundary and must be resolved before nesting.",
                 ))
+            elif (
+                left_polygon.intersects(right_polygon)
+                and not left_polygon.contains(right_polygon)
+                and not right_polygon.contains(left_polygon)
+            ):
+                diagnostics.append(ContourGroupingDiagnostic(
+                    right_item.source_handle, left_item.source_handle,
+                    "touching_or_overlapping_contours",
+                    "Contours touch or overlap without a strict containment relationship; their part relationship is ambiguous.",
+                ))
 
-    for child_index, (child_item, _child, child_polygon) in enumerate(contours):
+    # A parent is strictly larger and fully contains the child. Geometric
+    # overlap diagnostics are handled separately above.
+    for child_index, (_child_item, _child, child_polygon) in enumerate(contours):
         containers: list[tuple[float, int]] = []
-        for parent_index, (parent_item, parent_contour, parent_polygon) in enumerate(contours):
+        for parent_index, (_parent_item, parent_contour, parent_polygon) in enumerate(contours):
             if parent_index == child_index:
                 continue
-            # Strict containment only; touching or overlapping outlines are not
-            # silently converted into a parent/void relationship.
-            if parent_contour.area_mm2 <= child_polygon.area:
-                continue
-            if parent_polygon.contains(child_polygon):
+            if parent_contour.area_mm2 > child_polygon.area and parent_polygon.contains(child_polygon):
                 containers.append((parent_contour.area_mm2, parent_index))
-            elif parent_polygon.intersects(child_polygon) and not parent_polygon.disjoint(child_polygon):
-                if parent_polygon.boundary.intersects(child_polygon.boundary):
-                    diagnostics.append(ContourGroupingDiagnostic(
-                        child_item.source_handle, parent_item.source_handle,
-                        "touching_or_overlapping_contours",
-                        "Contours touch or overlap; their part relationship is ambiguous.",
-                    ))
         if containers:
             containers.sort()
             parents[child_index] = containers[0][1]
