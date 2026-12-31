@@ -1,0 +1,42 @@
+# LaserCalc V3 Nesting — Phase 8 QA and Release Qualification
+
+- Status: Started in parallel with Phase 7; qualification gates are being built.
+- Work branch: `qa/nesting-v3-phase-8-qa-release` (to be created from the completed Phase 7 head).
+- Architecture source: ADR-010, Phase 8.
+- Scope: adversarial geometry, regression corpus, repeatability, performance, real workshop DXFs, Windows sidecar, installer, and user acceptance.
+
+## Product and safety invariants
+
+- No part-in-hole nesting; internal voids are occupied/forbidden placement regions.
+- No source DXF mutation and no output overwrite.
+- No silent loss of entities or operation paths.
+- Partial or invalid layouts are never exported as verified.
+- Deterministic results for a fixed input/settings/engine version.
+- Bounded search, bounded DXF intake, bounded preview payload, cooperative cancellation.
+- Native opaque file/directory tokens remain the only UI filesystem capability.
+- No financial calculations or SQLite ownership is moved into the Python geometry engine.
+
+## QA matrix
+
+1. [ ] DXF format/version and units: millimeters, inches, unitless override, unsupported units, corrupt/truncated files.
+2. [ ] Geometry: convex, concave, narrow necks, tiny features, repeated vertices, duplicate contours, self-intersections, touching/crossing contours, nested voids, deep islands, non-planar entities.
+3. [ ] Entity coverage: LINE, LWPOLYLINE, POLYLINE, ARC, CIRCLE, ELLIPSE, SPLINE, INSERT transforms, BYLAYER/BYBLOCK color inheritance, unsupported entities.
+4. [ ] Operation fidelity: explicit Cut / Vector Engrave / Score / Ignore mapping; open paths; closed engraving paths; unmapped and stale layers.
+5. [ ] Placement: sheet edges, spacing boundaries, rotations, locked orientation, oversized parts, quantities, multiple sheets, forbidden internal voids.
+6. [ ] Failure behavior: cancellation at import/placement/export, invalid RPC, oversized inputs, preview point cap, output collision, disk/write failures.
+7. [ ] Export: preserve-source and standardized layers, units, coordinates, colors, entity types, operation mapping, manifest provenance, re-import validation, source immutability.
+8. [ ] Determinism: repeated same-job runs, stable instance IDs, stable manifest ordering, no output name collisions.
+9. [ ] Performance: increasing entity counts, high-vertex contours, many parts, many sheets, candidate-budget exhaustion, memory ceiling.
+10. [ ] Desktop: Windows sidecar build, Tauri token boundary, WebView2 workflow, offline startup, runtime memory capture, installer launch/uninstall.
+11. [ ] Real-world qualification: CorelDRAW/RDWorks-produced workshop DXFs supplied by the product owner and checked against expected machine-side behavior.
+12. [ ] Release: clean CI matrix, dependency audit, installer hash/size, installation on a clean Windows account, smoke test and rollback notes.
+
+## Execution evidence
+
+- Generated deterministic fixtures and automated adversarial tests can be qualified in CI.
+- Real CorelDRAW workshop files and machine-side interpretation require actual representative files and operator acceptance; generated fixtures cannot substitute for those checks.
+- Phase 8 cannot be marked complete while required real-world files, Windows release qualification, or any blocking regression remains unresolved.
+
+## Review boundary
+
+Keep the Phase 8 branch and PR separate from Phase 7. No merge to `main` or `integration` without explicit user approval.
