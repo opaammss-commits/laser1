@@ -1,7 +1,8 @@
 """Deterministic multi-start nesting optimization."""
 from __future__ import annotations
 
-from math import hypot\nfrom typing import Callable, Sequence
+from math import hypot
+from typing import Callable, Sequence
 
 from lasercalc_engine.nesting.grouping import PartGeometry
 from lasercalc_engine.nesting.placement_engine import (
@@ -17,7 +18,9 @@ def _metrics(part: PartGeometry) -> tuple[float, float, float, float]:
     width = max(0.0, bounds[2] - bounds[0])
     height = max(0.0, bounds[3] - bounds[1])
     area = max(0.0, part.outer.area_mm2 - sum(v.area_mm2 for v in part.internal_voids))
-    points = part.outer.points\n    perimeter = sum(hypot(b.x_mm - a.x_mm, b.y_mm - a.y_mm) for a, b in zip(points, points[1:]))\n    return area, perimeter, max(width, height), max(width, height) / max(min(width, height), 1e-9)
+    points = part.outer.points
+    perimeter = sum(hypot(b.x_mm - a.x_mm, b.y_mm - a.y_mm) for a, b in zip(points, points[1:]))
+    return area, perimeter, max(width, height), max(width, height) / max(min(width, height), 1e-9)
 
 
 def _objective(result: NestingResult) -> tuple[float, ...]:
