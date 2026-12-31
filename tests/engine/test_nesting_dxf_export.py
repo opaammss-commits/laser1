@@ -230,12 +230,13 @@ class NestingDxfExportTests(unittest.TestCase):
                 [(5, 5), (10, 5), (10, 10), (5, 10)], close=True,
                 dxfattribs={"layer": "SCORE"},
             )
+            doc.modelspace().add_line((3, 3), (4, 4), dxfattribs={"layer": "GUIDE"})
             doc.saveas(source)
 
             imported = import_dxf_geometry(source, tolerance_mm=0.05)
             self.assertTrue(imported.ready_for_nesting)
             grouped = group_closed_contours(imported.paths, {
-                "CUT": "CUT", "ENGRAVE": "VECTOR_ENGRAVE", "SCORE": "SCORE",
+                "CUT": "CUT", "ENGRAVE": "VECTOR_ENGRAVE", "SCORE": "SCORE", "GUIDE": "IGNORE",
             })
             self.assertTrue(grouped.ready)
             self.assertEqual(len(grouped.parts), 1)
@@ -249,7 +250,14 @@ class NestingDxfExportTests(unittest.TestCase):
             )
             self.assertTrue(result.complete)
             self.assertEqual(len(result.sheets[0].placements[0].operation_paths), 2)
-            export = export_nesting_result(result, directory, job_name="mixed_operations")
+            self.assertEqual(len(grouped.ignored_paths), 1)
+            export = export_nesting_result(
+                result, directory, job_name="mixed_operations",
+                ignored_source_entities=[{
+                    "source_layer": item.source_layer, "source_handle": item.source_handle,
+                    "source_index": item.source_index, "entity_type": item.entity_type,
+                } for item in grouped.ignored_paths],
+            )
             self.assertTrue(export.sheets[0].verified)
             self.assertEqual(export.total_entities, 3)
             import ezdxf
@@ -259,6 +267,7 @@ class NestingDxfExportTests(unittest.TestCase):
             self.assertEqual([bool(entity.closed) for entity in entities], [True, False, True])
             manifest = json.loads((Path(directory) / export.manifest_file).read_text(encoding="utf-8"))
             self.assertEqual(manifest["sheets"][0]["parts"][0]["operation_path_count"], 2)
+            self.assertEqual(manifest["ignored_source_entities"][0]["source_layer"], "GUIDE")
 
 
     def test_reimport_validator_rejects_true_color_drift(self):
