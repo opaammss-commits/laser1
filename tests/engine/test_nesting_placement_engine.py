@@ -131,6 +131,17 @@ class NestingPlacementEngineTests(unittest.TestCase):
         self.assertLessEqual(len(optimized.unplaced_parts), len(baseline.unplaced_parts))
         self.assertLessEqual(len(optimized.sheets), len(baseline.sheets))
 
+    def test_optimizer_reports_total_work_within_aggregate_budget(self):
+        result = nest_parts_optimized(
+            [part(10, 10, "A"), part(8, 12, "B")],
+            sheet_width_mm=40, sheet_height_mm=40, edge_margin_mm=1,
+            spacing_mm=0.1, rotation_step_degrees=90,
+            max_optimization_strategies=5,
+            max_total_candidate_evaluations=20,
+            max_candidates_per_part=100,
+        )
+        self.assertLessEqual(result.candidate_evaluations, 20)
+
     def test_optimizer_rejects_an_aggregate_budget_below_minimum(self):
         with self.assertRaises(ValueError):
             nest_parts_optimized(
