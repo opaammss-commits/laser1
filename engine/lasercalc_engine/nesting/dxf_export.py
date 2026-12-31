@@ -11,6 +11,7 @@ import os
 import re
 import tempfile
 from dataclasses import dataclass
+from math import isfinite
 from pathlib import Path
 from typing import Mapping, Any
 
@@ -109,11 +110,21 @@ def verify_exported_sheet(
     sheet: SheetLayout,
     *,
     tolerance_mm: float = 1e-6,
+    mode: str = "preserve_source_layers_colors",
+    standard_layer_map: Mapping[str, Any] | None = None,
 ) -> int:
-    """Re-open an output DXF and validate units, closure, count, and coordinates."""
+    """Re-open an output DXF and verify units, topology, geometry, layers and colors."""
     path = Path(file_path)
-    if isinstance(tolerance_mm, bool) or not isinstance(tolerance_mm, (int, float)) or tolerance_mm <= 0:
+    if (
+        isinstance(tolerance_mm, bool)
+        or not isinstance(tolerance_mm, (int, float))
+        or not isfinite(float(tolerance_mm))
+        or tolerance_mm <= 0
+    ):
         raise DxfExportError("verification tolerance must be a positive finite number")
+    if mode not in {"preserve_source_layers_colors", "standardized_layers"}:
+        raise DxfExportError("Unsupported DXF verification mode")
+    standard = _validate_standard_mapping(standard_layer_map) if mode == "standardized_layers" else None
     try:
         doc = ezdxf.readfile(path)
         if int(doc.header.get("$INSUNITS", 0) or 0) != 4:
@@ -129,6 +140,18 @@ def verify_exported_sheet(
         for index, ((placement, contour_index, points), entity) in enumerate(zip(expected, entities)):
             if entity.dxftype() != "LWPOLYLINE" or not entity.closed:
                 raise DxfExportError(f"Re-imported entity {index} is not a closed LWPOLYLINE")
+            source_contours = (placement.source_part.outer, *placement.source_part.internal_voids)
+            expected_layer, expected_attrs = _layer_and_color(source_contours[contour_index], mode, standard)
+            if entity.dxf.layer != expected_layer:
+                raise DxfExportError(
+                    f"Re-imported entity {index} layer mismatch: expected {expected_layer!r}, found {entity.dxf.layer!r}"
+                )
+            expected_color = expected_attrs.get("color")
+            if expected_color is not None and int(entity.dxf.get("color", 256)) != expected_color:
+                raise DxfExportError(f"Re-imported entity {index} color index mismatch")
+            expected_true_color = expected_attrs.get("true_color")
+            if expected_true_color is not None and entity.dxf.get("true_color") != expected_true_color:
+                raise DxfExportError(f"Re-imported entity {index} true color mismatch")
             actual = list(entity.get_points("xy"))
             wanted = [(point.x_mm, point.y_mm) for point in points[:-1]]
             if len(actual) != len(wanted):
@@ -258,7 +281,12 @@ def export_nesting_result(
                 temp_path = Path(handle.name)
             try:
                 doc.saveas(temp_path)
-                verified_count = verify_exported_sheet(temp_path, sheet)
+                verified_count = verify_exported_sheet(
+                    temp_path,
+                    sheet,
+                    mode=mode,
+                    standard_layer_map=standard_layer_map,
+                )
                 if verified_count != entity_count:
                     raise DxfExportError("Verified entity count differs from exported entity count")
                 _publish_without_overwrite(temp_path, target)
