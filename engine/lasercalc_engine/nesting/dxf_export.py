@@ -236,6 +236,15 @@ def export_nesting_result(
                     "offset_x_mm": placement.offset_x_mm,
                     "offset_y_mm": placement.offset_y_mm,
                     "contour_count": len(contours),
+                    "contours": [
+                        {
+                            "source_entity_handle": contour.source_handle,
+                            "source_layer": contour.source_layer,
+                            "source_color_index": contour.source_color_index,
+                            "source_true_color": contour.source_true_color,
+                        }
+                        for contour in contours
+                    ],
                 })
 
             with tempfile.NamedTemporaryFile(prefix=f".{stem}_", suffix=".dxf", dir=out_dir, delete=False) as handle:
