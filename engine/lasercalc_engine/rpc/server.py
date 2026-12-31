@@ -434,13 +434,20 @@ class RpcServer:
 
     def _start_nesting_job(self, req_id: Any, params: dict[str, Any]) -> None:
         """Validate and run a versioned multi-file nesting job asynchronously."""
-        allowed = {"schema_version", "files", "settings", "export", "all_contours_are_cut"}
-        required = {"schema_version", "all_contours_are_cut", "files", "settings", "export"}
+        allowed = {"schema_version", "files", "settings", "export", "operation_mapping"}
+        required = {"schema_version", "operation_mapping", "files", "settings", "export"}
         if required - set(params) or set(params) - allowed or params.get("schema_version") != "nesting-rpc-v1":
             self._send_error(req_id, ERR_INVALID_PARAMS, "Unsupported, incomplete, or malformed nesting RPC schema")
             return
-        if params.get("all_contours_are_cut") is not True:
-            self._send_error(req_id, ERR_INVALID_PARAMS, "Explicit confirmation that every imported closed contour is a cut path is required")
+        operation_mapping = params.get("operation_mapping")
+        supported_operations = {"CUT", "VECTOR_ENGRAVE", "SCORE", "IGNORE"}
+        if (
+            not isinstance(operation_mapping, dict)
+            or not operation_mapping
+            or any(not isinstance(layer, str) or not layer.strip() or operation not in supported_operations
+                   for layer, operation in operation_mapping.items())
+        ):
+            self._send_error(req_id, ERR_INVALID_PARAMS, "operation_mapping must explicitly map every source layer to CUT, VECTOR_ENGRAVE, SCORE, or IGNORE")
             return
         files = params.get("files")
         settings = params.get("settings")
@@ -574,10 +581,20 @@ class RpcServer:
                             for item in report.rejected_entities
                         ],
                         "warnings": list(report.warnings),
+                        "ignored_entities": [
+                            {"source_index": item.source_index, "source_handle": item.source_handle,
+                             "entity_type": item.entity_type, "source_layer": item.source_layer}
+                            for item in grouped.ignored_paths
+                        ],
                     })
                     if not report.ready_for_nesting:
                         raise ValueError(f"{report.file_name}: DXF import contains unsupported or invalid entities")
-                    grouped = group_closed_contours(report.paths)
+                    missing_layers = sorted({item.layer for item in report.paths} - set(operation_mapping))
+                    if missing_layers:
+                        raise ValueError(
+                            f"{report.file_name}: operation mapping is missing layers: {', '.join(missing_layers)}"
+                        )
+                    grouped = group_closed_contours(report.paths, operation_mapping)
                     if not grouped.ready:
                         details = "; ".join(item.message for item in grouped.diagnostics[:8])
                         raise ValueError(f"{report.file_name}: contour grouping blocked nesting: {details}")
@@ -618,6 +635,7 @@ class RpcServer:
                     return
                 preview_point_count = sum(
                     len(placed.outer_points) + sum(len(void) for void in placed.internal_voids)
+                    + sum(len(operation.points) for operation in placed.operation_paths)
                     for sheet in result.sheets
                     for placed in sheet.placements
                 )
@@ -643,6 +661,12 @@ class RpcServer:
                             "internal_voids": [
                                 [{"x_mm": point.x_mm, "y_mm": point.y_mm} for point in contour]
                                 for contour in placed.internal_voids
+                            ],
+                            "operation_paths": [
+                                {"operation": operation.operation, "source_layer": operation.source_layer,
+                                 "source_entity_handle": operation.source_handle, "closed": operation.closed,
+                                 "points": [{"x_mm": point.x_mm, "y_mm": point.y_mm} for point in operation.points]}
+                                for operation in placed.operation_paths
                             ],
                         })
                     sheet_records.append({
