@@ -26,7 +26,8 @@
 4. [x] Re-import validation checks explicit ACI color and true-color values when present.
 5. [x] Standardized export verification uses the same explicit mapping as the writer; it does not guess a layer.
 6. [x] Regression tests cover layer drift, color drift, non-finite tolerance, and open operation paths being blocked rather than silently dropped.
-7. [x] Existing deterministic names, manifest provenance, no-overwrite publication, cancellation cleanup, and partial-layout rejection remain in force.
+7. [x] Each verified sheet now has a SHA-256 digest recorded in the manifest; a regression checks the digest against the actual DXF bytes.
+8. [x] Existing deterministic names, manifest provenance, no-overwrite publication, cancellation cleanup, and partial-layout rejection remain in force.
 
 ## Remaining Phase 7 acceptance blockers
 
