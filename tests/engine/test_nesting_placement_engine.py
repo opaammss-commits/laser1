@@ -10,7 +10,8 @@ sys.path.insert(0, str(ROOT / "engine"))
 
 from lasercalc_engine.nesting import (
     NestingCancelledError,
-    nest_parts_multi_sheet,\n    nest_parts_optimized,
+    nest_parts_multi_sheet,
+    nest_parts_optimized,
 )
 from lasercalc_engine.nesting.geometry import Point2D
 from lasercalc_engine.nesting.grouping import PartGeometry
@@ -100,7 +101,22 @@ class NestingPlacementEngineTests(unittest.TestCase):
         self.assertEqual(first, second)
         self.assertEqual(first.layout_diagnostics, ())
 
-    def test_multi_start_optimizer_is_deterministic_and_preserves_source_parts(self):\n        parts = [part(12, 10, "A"), part(8, 15, "B"), part(10, 10, "C")]\n        first = nest_parts_optimized(\n            parts, sheet_width_mm=40, sheet_height_mm=40, edge_margin_mm=1,\n            spacing_mm=0.1, rotation_step_degrees=90,\n        )\n        second = nest_parts_optimized(\n            parts, sheet_width_mm=40, sheet_height_mm=40, edge_margin_mm=1,\n            spacing_mm=0.1, rotation_step_degrees=90,\n        )\n        self.assertEqual(first, second)\n        self.assertTrue(first.complete)\n        handles = {placed.source_part.outer.source_handle for sheet in first.sheets for placed in sheet.placements}\n        self.assertEqual(handles, {"A", "B", "C"})\n\n    def test_progress_callback_reports_part_counts(self):
+    def test_multi_start_optimizer_is_deterministic_and_preserves_source_parts(self):
+        parts = [part(12, 10, "A"), part(8, 15, "B"), part(10, 10, "C")]
+        first = nest_parts_optimized(
+            parts, sheet_width_mm=40, sheet_height_mm=40, edge_margin_mm=1,
+            spacing_mm=0.1, rotation_step_degrees=90,
+        )
+        second = nest_parts_optimized(
+            parts, sheet_width_mm=40, sheet_height_mm=40, edge_margin_mm=1,
+            spacing_mm=0.1, rotation_step_degrees=90,
+        )
+        self.assertEqual(first, second)
+        self.assertTrue(first.complete)
+        handles = {placed.source_part.outer.source_handle for sheet in first.sheets for placed in sheet.placements}
+        self.assertEqual(handles, {"A", "B", "C"})
+
+    def test_progress_callback_reports_part_counts(self):
         progress = []
         result = nest_parts_multi_sheet(
             [part(10, 10, "A"), part(10, 10, "B")],
