@@ -272,7 +272,8 @@
                 "export",
                 "completed",
                 "cancelled",
-                "failed"
+                "failed",
+                "optimization"
               ]
             },
             "percent": {
