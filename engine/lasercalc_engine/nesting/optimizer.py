@@ -101,6 +101,7 @@ def nest_parts_optimized(
 
     best: NestingResult | None = None
     best_score: tuple[float, ...] | None = None
+    total_candidate_evaluations = 0
     total = max(len(parts), 1) * len(strategies)
 
     for strategy_index, (_name, order) in enumerate(strategies):
@@ -118,6 +119,7 @@ def nest_parts_optimized(
             progress_callback=report_progress,
             **placement_options,
         )
+        total_candidate_evaluations += result.candidate_evaluations
         result = NestingResult(
             sheets=result.sheets,
             unplaced_parts=tuple(
@@ -133,4 +135,9 @@ def nest_parts_optimized(
 
     if best is None:
         raise ValueError("No nesting optimization strategy was available")
-    return best
+    return NestingResult(
+        sheets=best.sheets,
+        unplaced_parts=best.unplaced_parts,
+        candidate_evaluations=total_candidate_evaluations,
+        layout_diagnostics=best.layout_diagnostics,
+    )
