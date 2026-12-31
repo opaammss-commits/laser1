@@ -31,6 +31,7 @@ class ValidatedContour:
     source_color_index: int | None = None
     source_true_color: int | None = None
     source_index: int | None = None
+    source_file_name: str | None = None
     instance_path: tuple[str, ...] = ()
 
 
