@@ -1,6 +1,6 @@
 # LaserCalc V3 Nesting — Phase 3 Export and Desktop Integration
 
-- Status: In progress
+- Status: Implementation complete; final Windows/WebView2 CI verification in progress
 - Base: `qa/nesting-v3-phase-2-placement-foundation`
 - Work branch: `qa/nesting-v3-phase-3-export-integration`
 - Scope: verified per-sheet DXF output, manifest/provenance, versioned sidecar RPC job, trusted Tauri file access, and a functional Nesting workspace.
@@ -28,11 +28,11 @@
 6. [x] Re-open every generated DXF and verify units, closed geometry, entity counts, coordinates, and bounds before publication.
 7. [x] Refuse partial layouts and refuse to overwrite existing deterministic output names.
 8. [x] Add export/re-import regression tests to CI.
-9. [ ] Add strict versioned `nesting.run` RPC request validation and structured result serialization.
-10. [ ] Add cooperative cancellation and stage progress notifications for nesting jobs.
-11. [ ] Add trusted Tauri file-token selection and output-directory selection; do not accept renderer-supplied paths.
-12. [ ] Connect the Nesting workspace to real file import, quantity editing, settings, run/cancel, progress, preview, per-sheet statistics, and export.
-13. [ ] Add end-to-end desktop tests that import multiple DXFs, execute the real engine, inspect sheets, export, and re-open output files.
+9. [x] Add strict versioned `nesting.run` RPC request validation, bounded inputs, and structured result serialization (`nesting-rpc-v1` / `nesting-result-v1`).
+10. [x] Add cooperative cancellation during placement, stage progress notifications, terminal job results, and Rust-side notification buffering.
+11. [x] Add trusted native multi-file and output-folder selection with opaque Rust-issued tokens; the renderer never sends filesystem paths. Debug-only E2E fixture injection is excluded from release builds.
+12. [x] Connect the Nesting workspace to real file import, per-file quantities/unit overrides, sheet settings, run/cancel, progress, SVG sheet previews, per-sheet statistics, and both export modes.
+13. [x] Add Python sidecar RPC integration tests and Windows WebView2 E2E coverage for multiple DXFs, quantity expansion, automatic multi-sheet allocation, live previews, one DXF per sheet, and manifest validation.
 
 ## Export implementation boundary
 
@@ -50,3 +50,10 @@
 - Full Windows WebView2 CI passes after RPC and UI wiring.
 - Output DXFs are independently reopened and verified before the UI enables the export-complete state.
 - No unverified result is represented as a completed job.
+
+## Final verification snapshot
+
+- Python sidecar RPC, DXF metadata, nesting placement, export/re-import, and frontend TypeScript build: passed in CI run `52977758654`.
+- Windows Rust compilation, bundled sidecar integration, security audit, and WebView2 UI workflow are still running in that CI run.
+- The E2E test uses debug-build-only fixture environment variables. Release builds always use the native Tauri file and folder dialogs.
+- Phase 3 must not be marked fully accepted until all Windows jobs, including the real multi-sheet WebView2 workflow and runtime metadata capture, pass.
