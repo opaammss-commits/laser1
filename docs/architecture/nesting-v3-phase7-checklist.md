@@ -1,6 +1,7 @@
 # LaserCalc V3 Nesting — Phase 7 DXF Export and Re-import Validation
 
-- Status: In progress — export verification hardened; mixed-operation export remains an acceptance blocker.
+- Status: Implementation updated; automated acceptance and Windows mixed-operation E2E are pending CI verification.
+- Current implementation head: operation mapping, path association, transform retention, mixed export/re-import, and ignore provenance are wired on this branch.
 - Work branch: `qa/nesting-v3-phase-7-dxf-export-validation`
 - Base: Phase 6 UI/RPC integration branch at `c56f3600a883ae0e1120666c633f503f2414997a`
 - Architecture source: ADR-010, Phase 7.
@@ -25,25 +26,24 @@
 3. [x] Re-import validation now also checks source layer identity in preserve-source mode.
 4. [x] Re-import validation checks explicit ACI color and true-color values when present.
 5. [x] Standardized export verification uses the same explicit mapping as the writer; it does not guess a layer.
-6. [x] Regression tests cover layer drift, color drift, non-finite tolerance, and open operation paths being blocked rather than silently dropped.
-7. [x] Each verified sheet now has a SHA-256 digest recorded in the manifest; a regression checks the digest against the actual DXF bytes.
-8. [x] Existing deterministic names, manifest provenance, no-overwrite publication, cancellation cleanup, and partial-layout rejection remain in force.
+6. [x] Regression tests cover layer drift, color drift, non-finite tolerance, and mixed open/closed operation paths.
+7. [x] Explicit source-layer mapping supports CUT / VECTOR_ENGRAVE / SCORE / IGNORE with no name/color inference.
+8. [x] Open and closed operation paths are associated with exactly one part and retained through rotation/translation and multi-sheet placement.
+9. [x] Export writes operation paths to their mapped layers and re-import validates operation type, layer, open/closed state, and all vertices.
+10. [x] Explicit IGNORE decisions are recorded in the export manifest.
+11. [x] Each verified sheet has a SHA-256 digest recorded in the manifest; regression checks it against actual DXF bytes.
+12. [x] Existing deterministic names, manifest provenance, no-overwrite publication, cancellation cleanup, and partial-layout rejection remain in force.
 
 ## Remaining Phase 7 acceptance blockers
 
-- [ ] Add an explicit per-source-layer operation mapping contract for Cut / Vector Engrave / Score / Ignore. No default inference.
-- [ ] Retain open and closed operation paths as part-associated geometry through quantity expansion, rotation, translation, and multi-sheet allocation.
-- [ ] Export each operation to its explicit mapped output layer in both preserve-source and standardized modes.
-- [ ] Make Ignore an explicit operator choice and report ignored source entities in the manifest; never silently omit them.
-- [ ] Extend the re-import verifier to validate operation counts, mapped layers/colors, open-vs-closed path state, transformed coordinates, and manifest-to-DXF identity.
-- [ ] Add UI controls for explicit mapping and clear blocking diagnostics for unmapped/stale layers.
-- [ ] Extend versioned RPC and generated TypeScript/schema contracts; remove the all-contours-are-cut shortcut only after the replacement is fully wired end-to-end.
-- [ ] Add Windows WebView2 E2E for mixed cut + engraving + score geometry and export-disabled behavior.
-- [ ] Run all CI jobs on the final Phase 7 implementation head.
+- [ ] Confirm standardized-layer export for mixed operations and verify all configured operation layers/colors.
+- [ ] Improve UI layer discovery/selection so operators can map actual source layers without manually typing JSON; current exact-name JSON mapping is explicit and safe but is a usability limitation.
+- [ ] Add Windows WebView2 E2E using a mixed CUT + VECTOR_ENGRAVE + SCORE fixture, including open and closed operation paths.
+- [ ] Run and pass the full CI matrix on the final Phase 7 implementation head.
 
 ## Current safe behavior
 
-The current contract requires explicit confirmation that every imported closed contour is a cut contour. Open paths produce a blocking grouping diagnostic. This is intentionally conservative: it prevents a DXF from being declared exported while engraving/score geometry has been omitted. This is not considered full Phase 7 completion.
+The current contract requires an explicit exact-name operation mapping for every imported layer. CUT must be closed; VECTOR_ENGRAVE and SCORE paths are associated with exactly one containing part and travel with that part. IGNORE is an explicit operator choice recorded in provenance. Unmapped layers and unassociated operation paths block the job. No operation is inferred from names or colors.
 
 ## Review boundary
 
