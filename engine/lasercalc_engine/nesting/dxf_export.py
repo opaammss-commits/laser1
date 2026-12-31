@@ -1,8 +1,8 @@
 """Deterministic per-sheet DXF export and re-import verification for Nesting V3.
 
-This first export gate writes validated cut contours only. It preserves source
-layer names and explicit entity colors where available, or uses an explicit
-standardized cut-layer mapping. Source DXFs are never modified or overwritten.
+The exporter writes validated CUT contours and explicitly mapped operation paths.
+It preserves source layer names/colors or uses explicit standardized mappings.
+Every output is reopened and checked for operation identity and open/closed state.
 """
 from __future__ import annotations
 
@@ -167,7 +167,8 @@ def verify_exported_sheet(
             if expected_true_color is not None and entity.dxf.get("true_color") != expected_true_color:
                 raise DxfExportError(f"Re-imported entity {index} true color mismatch")
             actual = list(entity.get_points("xy"))
-            wanted = [(point.x_mm, point.y_mm) for point in points[:-1]]
+            expected_points = points[:-1] if closed and points[0] == points[-1] else points
+            wanted = [(point.x_mm, point.y_mm) for point in expected_points]
             if len(actual) != len(wanted):
                 raise DxfExportError(f"Re-imported entity {index} vertex count mismatch")
             for vertex_index, (actual_point, expected_point) in enumerate(zip(actual, wanted)):
