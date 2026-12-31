@@ -45,6 +45,7 @@ ERR_INVALID_PARAMS = -32602
 ERR_INTERNAL = -32603
 ERR_SERVER_BUSY = -32000
 MAX_ACTIVE_JOBS = 8
+MAX_NESTING_PREVIEW_POINTS = 100_000
 
 CAPABILITIES = [
     "engine.ping",
@@ -606,6 +607,15 @@ class RpcServer:
                 if handle.is_cancelled():
                     finish_cancelled("Job cancelled after placement")
                     return
+                preview_point_count = sum(
+                    len(placed.outer_points) + sum(len(void) for void in placed.internal_voids)
+                    for sheet in result.sheets
+                    for placed in sheet.placements
+                )
+                if preview_point_count > MAX_NESTING_PREVIEW_POINTS:
+                    raise ValueError(
+                        f"Preview geometry exceeds the {MAX_NESTING_PREVIEW_POINTS} point RPC limit; increase curve tolerance and retry"
+                    )
                 placements = []
                 sheet_records = []
                 for sheet in result.sheets:
