@@ -432,9 +432,12 @@ class RpcServer:
 
     def _start_nesting_job(self, req_id: Any, params: dict[str, Any]) -> None:
         """Validate and run a versioned multi-file nesting job asynchronously."""
-        allowed = {"schema_version", "files", "settings", "export"}
+        allowed = {"schema_version", "files", "settings", "export", "all_contours_are_cut"}
         if set(params) - allowed or params.get("schema_version") != "nesting-rpc-v1":
             self._send_error(req_id, ERR_INVALID_PARAMS, "Unsupported nesting RPC schema or fields")
+            return
+        if params.get("all_contours_are_cut") is not True:
+            self._send_error(req_id, ERR_INVALID_PARAMS, "Explicit confirmation that every imported closed contour is a cut path is required")
             return
         files = params.get("files")
         settings = params.get("settings")
