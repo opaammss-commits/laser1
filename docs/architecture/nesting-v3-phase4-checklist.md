@@ -1,7 +1,7 @@
 # LaserCalc V3 Nesting — Phase 4 Optimization
 
 - Status: In progress
-- Base: `qa/nesting-v3-limitations-remediation`
+- Base: `qa/nesting-v3-phase-3-export-integration`
 - Work branch: `qa/nesting-v3-phase-4-optimization`
 - Scope: improve layout quality while preserving deterministic, bounded, independently validated geometry placement.
 
