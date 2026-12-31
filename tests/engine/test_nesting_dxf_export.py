@@ -1,6 +1,7 @@
 """Regression tests for per-sheet DXF export and re-import validation."""
 from __future__ import annotations
 
+import hashlib
 import json
 import sys
 import tempfile
