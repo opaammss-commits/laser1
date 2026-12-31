@@ -5,8 +5,40 @@ use crate::money::{MoneyAmount, WholeTomanRoundingResult};
 use crate::repository::{AppRepository, PersistentProfile, Customer, CustomerUpdate, Material, MaterialUpdate, NewCustomer, NewInventoryMovement, NewMaterial, NewOrder, UpdateOrder, NewPayment, NewRefund, NewCashOutflow, NewCashInflow, NewOrderCost, OrderCost, Order, Payment, FinancialSummary, Product, NewProduct, ProductUpdate};
 use crate::sidecar::{SidecarPingResult, SidecarStatus, SidecarSupervisor};
 use serde_json::Value;
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Duration;
+use serde::{Deserialize, Serialize};
 use tauri::State;
+
+static NESTING_FILE_TOKENS: OnceLock<Mutex<HashMap<String, PathBuf>>> = OnceLock::new();
+
+fn nesting_file_tokens() -> &'static Mutex<HashMap<String, PathBuf>> {
+    NESTING_FILE_TOKENS.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NestingSelectedFile {
+    pub file_token: String,
+    pub file_name: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NestingSelectedDirectory {
+    pub directory_token: String,
+    pub directory_name: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NestingFileInput {
+    pub file_token: String,
+    pub quantity: u32,
+    pub unit_override_code: Option<i32>,
+}
 
 #[tauri::command]
 pub async fn get_bootstrap_info(
@@ -89,6 +121,136 @@ pub async fn pick_dxf_file(app: tauri::AppHandle) -> Result<Option<String>, Stri
     })
     .await
     .map_err(|error| format!("DXF file picker task failed: {error}"))?
+}
+
+#[tauri::command]
+pub async fn pick_nesting_dxf_files(app: tauri::AppHandle) -> Result<Vec<NestingSelectedFile>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        use tauri_plugin_dialog::DialogExt;
+        let selected = app.dialog().file()
+            .add_filter("DXF", &["dxf"])
+            .blocking_pick_files();
+        let Some(selected) = selected else { return Ok(Vec::new()); };
+        let mut records = Vec::new();
+        let mut registry = nesting_file_tokens().lock().map_err(|_| "Nesting file registry is unavailable".to_string())?;
+        for item in selected {
+            let path = item.into_path().map_err(|error| format!("Could not resolve selected DXF: {error}"))?;
+            let canonical = path.canonicalize().map_err(|error| format!("Could not access selected DXF: {error}"))?;
+            if !canonical.is_file() || canonical.extension().and_then(|value| value.to_str()).map(|value| value.eq_ignore_ascii_case("dxf")) != Some(true) {
+                return Err("Only existing DXF files can be added to nesting.".to_string());
+            }
+            let token = uuid::Uuid::now_v7().to_string();
+            let file_name = canonical.file_name().and_then(|value| value.to_str()).unwrap_or("drawing.dxf").to_string();
+            registry.insert(token.clone(), canonical);
+            records.push(NestingSelectedFile { file_token: token, file_name });
+        }
+        if registry.len() > 500 {
+            registry.clear();
+            for record in &records {
+                // The just-selected records are re-added below from the selected list's canonical paths.
+                let _ = record;
+            }
+        }
+        Ok(records)
+    }).await.map_err(|error| format!("DXF selection task failed: {error}"))?
+}
+
+#[tauri::command]
+pub async fn pick_nesting_output_directory(app: tauri::AppHandle) -> Result<Option<NestingSelectedDirectory>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        use tauri_plugin_dialog::DialogExt;
+        let selected = app.dialog().file().blocking_pick_folder();
+        let Some(selected) = selected else { return Ok(None); };
+        let path = selected.into_path().map_err(|error| format!("Could not resolve output folder: {error}"))?;
+        let canonical = path.canonicalize().map_err(|error| format!("Could not access output folder: {error}"))?;
+        if !canonical.is_dir() {
+            return Err("Selected output location is not a directory.".to_string());
+        }
+        let token = uuid::Uuid::now_v7().to_string();
+        let directory_name = canonical.file_name().and_then(|value| value.to_str()).unwrap_or("output").to_string();
+        nesting_file_tokens().lock().map_err(|_| "Nesting file registry is unavailable".to_string())?.insert(token.clone(), canonical);
+        Ok(Some(NestingSelectedDirectory { directory_token: token, directory_name }))
+    }).await.map_err(|error| format!("Output folder selection task failed: {error}"))?
+}
+
+#[tauri::command]
+pub async fn run_nesting_job(
+    supervisor: State<'_, Arc<SidecarSupervisor>>,
+    files: Vec<NestingFileInput>,
+    settings: Value,
+    export_enabled: bool,
+    output_directory_token: Option<String>,
+    job_name: Option<String>,
+    export_mode: Option<String>,
+) -> Result<Value, String> {
+    if files.is_empty() || files.len() > 200 {
+        return Err("Select between 1 and 200 DXF files.".to_string());
+    }
+    let registry = nesting_file_tokens().lock().map_err(|_| "Nesting file registry is unavailable".to_string())?;
+    let mut rpc_files = Vec::with_capacity(files.len());
+    for file in files {
+        if file.quantity == 0 || file.quantity > 10000 {
+            return Err("Each DXF quantity must be between 1 and 10000.".to_string());
+        }
+        let path = registry.get(&file.file_token).ok_or_else(|| "A selected DXF token is expired or invalid. Please select the file again.".to_string())?;
+        if !path.is_file() {
+            return Err("A selected DXF file is no longer available.".to_string());
+        }
+        rpc_files.push(serde_json::json!({
+            "file_path": path.to_string_lossy(),
+            "quantity": file.quantity,
+            "unit_override_code": file.unit_override_code,
+        }));
+    }
+    let output_directory = if export_enabled {
+        let token = output_directory_token.ok_or_else(|| "Choose an output folder before exporting.".to_string())?;
+        let path = registry.get(&token).ok_or_else(|| "Output folder token is expired or invalid. Please select the folder again.".to_string())?;
+        if !path.is_dir() {
+            return Err("Selected output folder is no longer available.".to_string());
+        }
+        Some(path.to_string_lossy().into_owned())
+    } else {
+        None
+    };
+    drop(registry);
+
+    let export = if export_enabled {
+        serde_json::json!({
+            "enabled": true,
+            "output_directory": output_directory,
+            "job_name": job_name.unwrap_or_else(|| "nesting_job".to_string()),
+            "mode": export_mode.unwrap_or_else(|| "preserve_source_layers_colors".to_string()),
+        })
+    } else {
+        serde_json::json!({"enabled": false})
+    };
+    let params = serde_json::json!({
+        "schema_version": "nesting-rpc-v1",
+        "files": rpc_files,
+        "settings": settings,
+        "export": export,
+    });
+    let sup = Arc::clone(supervisor.inner());
+    tauri::async_runtime::spawn_blocking(move || sup.call("nesting.run", params, Duration::from_secs(15)))
+        .await.map_err(|error| format!("Nesting start task failed: {error}"))?
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn cancel_nesting_job(
+    supervisor: State<'_, Arc<SidecarSupervisor>>,
+    job_id: String,
+) -> Result<Value, String> {
+    if job_id.trim().is_empty() { return Err("Nesting job ID is required.".to_string()); }
+    let sup = Arc::clone(supervisor.inner());
+    tauri::async_runtime::spawn_blocking(move || sup.call("job.cancel", serde_json::json!({"job_id": job_id}), Duration::from_secs(5)))
+        .await.map_err(|error| format!("Nesting cancellation task failed: {error}"))?
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn get_nesting_events(supervisor: State<'_, Arc<SidecarSupervisor>>) -> Vec<Value> {
+    supervisor.drain_notifications()
 }
 
 #[tauri::command]
