@@ -154,6 +154,7 @@
         "source_files": { "type": "array", "items": { "type": "object" } },
         "sheets": { "type": "array", "items": { "type": "object" } },
         "export_skipped_reason": { "type": ["string", "null"] },
+        "export_error": { "type": ["string", "null"] },
         "export": { "oneOf": [{ "type": "null" }, { "type": "object" }] }
       }
     },
