@@ -16,7 +16,7 @@
 - [x] Add deterministic unit tests for LINE, CIRCLE, bulged LWPOLYLINE, unit scaling, planarity, tolerance, point limits, and extreme coordinates.
 - [x] Include the new tests in the repository CI Python test command.
 - [x] Validate closed contours independently using Shapely; expose only LaserCalc-owned result types.
-- [x] Reject open paths, degenerate rings, and self-intersecting contours with explicit diagnostics.
+- [x] Reject open paths, degenerate rings, and self-intersecting contours with explicit diagnostics.\n- [x] Test nested INSERT transform composition and source provenance.
 
 ## Explicitly not implemented in this first slice
 
@@ -60,5 +60,5 @@ These are not silently assumed to work. They remain separate Phase 1 tasks or la
 - Requires a supported `$INSUNITS` value or explicit unit override; never guesses scale.
 - Uses existing nested INSERT/MINSERT expansion and transform composition, retaining source index/handle, layer, and block instance path.
 - Reports unsupported entities as rejected diagnostics. Any rejected entity or traversal warning prevents `ready_for_nesting`.
-- Verifies the source DXF is not modified.
+- Verifies the source DXF is not modified.\n- Added a nested INSERT regression test with a 90-degree child transform to validate composed WCS coordinates and original source handle provenance.\n- CI exposed and fixed a missing `tempfile` test import; the amount assertions in the existing WebView2 workflow now normalize Persian/Arabic digits and thousands separators instead of assuming one locale-specific rendering.
 - Curve tolerance is validated even for empty DXF documents.
