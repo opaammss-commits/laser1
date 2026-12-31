@@ -56,7 +56,7 @@ while ([DateTime]::UtcNow -lt $deadline -and -not (Test-Path $StopFile)) {
   if ($root) {
     $rootPid = [int]$root.ProcessId
     $table = @{}
-    foreach ($proc in Get-CimInstance Win32_Process -ErrorAction SilentlyContinue) {
+    foreach ($proc in Get-CimInstance Win32_Process -Filter "Name='lasercalc-desktop.exe' OR Name='msedgewebview2.exe'" -ErrorAction SilentlyContinue) {
       $table[[int]$proc.ProcessId] = $proc
     }
     $descendants = @(Get-DescendantProcessIds -ParentId $rootPid -ProcessTable $table)
