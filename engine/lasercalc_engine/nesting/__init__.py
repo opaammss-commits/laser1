@@ -18,7 +18,18 @@ from lasercalc_engine.nesting.topology import (
     validate_closed_contour,
 )
 
+from lasercalc_engine.nesting.placement_config import (
+    PlacementSettingsError,
+    SheetUsableBounds,
+    build_sheet_usable_bounds,
+    generate_rotation_angles,
+)
+
 __all__ = [
+    "PlacementSettingsError",
+    "SheetUsableBounds",
+    "build_sheet_usable_bounds",
+    "generate_rotation_angles",
     "DxfGeometryImportReport",
     "ImportedGeometryPath",
     "RejectedGeometryEntity",
