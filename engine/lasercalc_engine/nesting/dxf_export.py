@@ -14,7 +14,7 @@ import tempfile
 from dataclasses import dataclass
 from math import isfinite
 from pathlib import Path
-from typing import Mapping, Any
+from typing import Mapping, Any, Sequence
 
 import ezdxf
 
@@ -218,6 +218,7 @@ def export_nesting_result(
     mode: str = "preserve_source_layers_colors",
     standard_layer_map: Mapping[str, Any] | None = None,
     cancel_check: Any | None = None,
+    ignored_source_entities: Sequence[Mapping[str, Any]] = (),
 ) -> DxfExportReport:
     """Export one verified DXF per sheet plus a deterministic source manifest.
 
@@ -341,6 +342,7 @@ def export_nesting_result(
             "job_name": stem,
             "units": "mm",
             "export_mode": mode,
+            "ignored_source_entities": [dict(item) for item in ignored_source_entities],
             "sheet_count": len(sheet_records),
             "sheets": manifest_sheets,
         }
