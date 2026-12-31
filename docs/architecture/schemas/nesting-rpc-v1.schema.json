@@ -25,9 +25,10 @@
     "runParams": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["schema_version", "files", "settings", "export"],
+      "required": ["schema_version", "all_contours_are_cut", "files", "settings", "export"],
       "properties": {
         "schema_version": { "const": "nesting-rpc-v1" },
+        "all_contours_are_cut": { "const": true, "description": "Explicit operator confirmation that every closed contour in the selected DXFs is a cut path; no layer-name inference is performed." },
         "files": {
           "type": "array",
           "minItems": 1,
