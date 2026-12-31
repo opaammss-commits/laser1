@@ -9,6 +9,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "engine"))
 
 from lasercalc_engine.nesting import (
+    nest_parts_multi_sheet,
     nest_parts_optimized,
     validate_placement_candidate,
 )
@@ -81,6 +82,48 @@ class NestingPhase8StressTests(unittest.TestCase):
         ), "every requested part must be placed or explicitly reported as unplaced")
         self.assertEqual(len(placed_handles), len(set(placed_handles)))
         self.assertGreaterEqual(len(first.sheets), 1)
+
+
+    def test_internal_void_is_never_used_as_available_sheet_area(self):
+        outer = ValidatedContour(
+            points=(
+                Point2D(0, 0), Point2D(40, 0), Point2D(40, 40),
+                Point2D(0, 40), Point2D(0, 0),
+            ),
+            area_mm2=1600.0,
+            bounds_mm=(0.0, 0.0, 40.0, 40.0),
+            source_entity_type="LWPOLYLINE",
+            source_handle="OWNER",
+        )
+        void = ValidatedContour(
+            points=(
+                Point2D(5, 5), Point2D(35, 5), Point2D(35, 35),
+                Point2D(5, 35), Point2D(5, 5),
+            ),
+            area_mm2=900.0,
+            bounds_mm=(5.0, 5.0, 35.0, 35.0),
+            source_entity_type="LWPOLYLINE",
+            source_handle="VOID",
+        )
+        owner = PartGeometry(outer=outer, internal_voids=(void,))
+        small = _part(5.0, 5.0, "MUST-NOT-ENTER-VOID")
+
+        result = nest_parts_multi_sheet(
+            [owner, small],
+            sheet_width_mm=42.0,
+            sheet_height_mm=42.0,
+            edge_margin_mm=1.0,
+            spacing_mm=0.0,
+            rotation_step_degrees=90.0,
+        )
+
+        self.assertFalse(result.complete)
+        self.assertEqual(len(result.sheets), 1)
+        self.assertEqual(len(result.sheets[0].placements), 1)
+        self.assertEqual(result.sheets[0].placements[0].source_part.outer.source_handle, "OWNER")
+        self.assertEqual(len(result.unplaced_parts), 1)
+        self.assertEqual(result.unplaced_parts[0].part_index, 1)
+        self.assertEqual(result.unplaced_parts[0].code, "part_does_not_fit")
 
 
 if __name__ == "__main__":
