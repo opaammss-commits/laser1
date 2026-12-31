@@ -545,6 +545,7 @@ class SidecarSubprocessTests(unittest.TestCase):
 
                 request = {
                     "schema_version": "nesting-rpc-v1",
+                    "all_contours_are_cut": True,
                     "files": [
                         {"file_path": str(first), "quantity": 2},
                         {"file_path": str(second), "quantity": 1},
