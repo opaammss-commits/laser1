@@ -34,6 +34,13 @@
 
 ## Execution evidence
 
+- [x] Added a deterministic bounded-load regression using 24 generated parts; every requested part must be either placed or explicitly reported as unplaced.
+- [x] Added an engine-level regression proving a part cannot use another part's internal void as sheet capacity.
+- [x] Added an end-to-end import → nest → export regression that compares the source DXF SHA-256 before and after.
+- [x] Added the stress test to the CI Python test matrix.
+- [ ] Final full CI matrix for the latest Phase 8 head is still running; do not treat earlier/cancelled runs as final evidence.
+- [ ] Offline Windows installer qualification is running on this QA branch.
+
 - Generated deterministic fixtures and automated adversarial tests can be qualified in CI.
 - Real CorelDRAW workshop files and machine-side interpretation require actual representative files and operator acceptance; generated fixtures cannot substitute for those checks.
 - Phase 8 cannot be marked complete while required real-world files, Windows release qualification, or any blocking regression remains unresolved.
