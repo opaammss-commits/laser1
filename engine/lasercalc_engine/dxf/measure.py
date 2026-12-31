@@ -314,6 +314,39 @@ def _measure_entity(
     return None, None, None, None
 
 
+def _effective_dxf_color(entity: Any, *, document: Any, effective_layer: str, inherited_color: int | None = None, inherited_true_color: int | None = None) -> tuple[int | None, int | None]:
+    """Resolve effective ACI/true color through BYLAYER and BYBLOCK."""
+    raw = entity.dxf.get("color", 256)
+    try:
+        raw = int(raw) if raw is not None else 256
+    except (TypeError, ValueError):
+        raw = 256
+    layer_color = None
+    layer_true_color = None
+    try:
+        layer = document.layers.get(effective_layer)
+        if layer is not None:
+            value = int(layer.dxf.color)
+            layer_color = abs(value) if value else None
+            if layer.dxf.hasattr("true_color"):
+                layer_true_color = int(layer.dxf.true_color)
+    except (AttributeError, TypeError, ValueError):
+        pass
+    if raw == 0:
+        color, true_color = inherited_color, inherited_true_color
+    elif raw == 256:
+        color, true_color = layer_color, layer_true_color
+    else:
+        color = abs(raw) if 1 <= abs(raw) <= 255 else layer_color
+        true_color = None
+    try:
+        explicit_true = entity.dxf.get("true_color")
+        if explicit_true is not None:
+            true_color = int(explicit_true)
+    except (TypeError, ValueError):
+        pass
+    return color, true_color
+
 def _expand_insert(
     insert: Any,
     *,
@@ -328,7 +361,11 @@ def _expand_insert(
     block_instance_count: list[int] | None = None,
     max_entities: int = MAX_ENTITIES_LIMIT,
     parent_matrix: Any = None,
-) -> Iterator[tuple[Any, int, str | None, str, tuple[str, ...]]]:
+    document: Any = None,
+    include_color_context: bool = False,
+    inherited_color: int | None = None,
+    inherited_true_color: int | None = None,
+) -> Iterator[tuple[Any, ...]]:
     """Expand blocks while composing transforms before touching leaf geometry.
 
     ezdxf virtual INSERT copies cannot always represent a parent non-uniform
@@ -361,6 +398,13 @@ def _expand_insert(
                         f"({max_entities}) while enumerating block instances"
                     )
             current_path = instance_path + (f"{block_name}[{instance_index}]",)
+            insert_layer = str(instance.dxf.get("layer", "0"))
+            effective_insert_layer = inherited_layer if insert_layer == "0" else insert_layer
+            insert_color, insert_true_color = (
+                _effective_dxf_color(instance, document=document, effective_layer=effective_insert_layer,
+                    inherited_color=inherited_color, inherited_true_color=inherited_true_color)
+                if document is not None else (inherited_color, inherited_true_color)
+            )
             try:
                 instance_matrix = instance.matrix44()
                 matrix = (
@@ -390,6 +434,7 @@ def _expand_insert(
                     has_lwpolyline
                     and not has_nested_insert
                     and parent_matrix is None
+                    and not include_color_context
                     and abs(x_scale - y_scale) <= 1e-9
                 ):
                     skipped: list[str] = []
@@ -433,6 +478,10 @@ def _expand_insert(
                             max_block_depth=max_block_depth,
                             warnings=warnings,
                             parent_matrix=matrix,
+                            document=document,
+                            include_color_context=include_color_context,
+                            inherited_color=insert_color,
+                            inherited_true_color=insert_true_color,
                             block_instance_count=block_instance_count,
                             max_entities=max_entities,
                         )
@@ -463,13 +512,15 @@ def _expand_insert(
                                 f"{child.dxftype()}: {entry.msg}"
                             )
                         for transformed in transformed_entities:
-                            yield (
-                                transformed,
-                                source_index,
-                                source_handle,
-                                effective_layer,
-                                current_path,
-                            )
+                            record = (transformed, source_index, source_handle, effective_layer, current_path)
+                            if include_color_context:
+                                color, true_color = _effective_dxf_color(
+                                    child, document=document, effective_layer=effective_layer,
+                                    inherited_color=insert_color, inherited_true_color=insert_true_color,
+                                )
+                                yield (*record, color, true_color)
+                            else:
+                                yield record
                     except (DxfImportError, MemoryError):
                         raise
                     except Exception as exc:
@@ -500,7 +551,8 @@ def _iter_modelspace_leaves(
     max_entities: int,
     max_block_depth: int,
     warnings: set[str],
-) -> Iterator[tuple[Any, int, str | None, str, tuple[str, ...]]]:
+    include_color_context: bool = False,
+) -> Iterator[tuple[Any, ...]]:
     source_count = 0
     expanded_count = 0
     block_instance_count = [0]
@@ -524,11 +576,17 @@ def _iter_modelspace_leaves(
                 depth=0,
                 max_block_depth=max_block_depth,
                 warnings=warnings,
+                document=document,
+                include_color_context=include_color_context,
                 block_instance_count=block_instance_count,
                 max_entities=max_entities,
             )
         else:
-            leaves = iter(((entity, source_index, source_handle, layer, ()),))
+            if include_color_context:
+                color, true_color = _effective_dxf_color(entity, document=document, effective_layer=layer)
+                leaves = iter(((entity, source_index, source_handle, layer, (), color, true_color),))
+            else:
+                leaves = iter(((entity, source_index, source_handle, layer, ()),))
         for leaf in leaves:
             expanded_count += 1
             if expanded_count > max_entities:

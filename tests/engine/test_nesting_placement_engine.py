@@ -11,6 +11,7 @@ sys.path.insert(0, str(ROOT / "engine"))
 from lasercalc_engine.nesting import (
     NestingCancelledError,
     nest_parts_multi_sheet,
+    nest_parts_optimized,
 )
 from lasercalc_engine.nesting.geometry import Point2D
 from lasercalc_engine.nesting.grouping import PartGeometry
@@ -99,6 +100,74 @@ class NestingPlacementEngineTests(unittest.TestCase):
         second = self.run_nesting(parts)
         self.assertEqual(first, second)
         self.assertEqual(first.layout_diagnostics, ())
+
+    def test_multi_start_optimizer_is_deterministic_and_preserves_source_parts(self):
+        parts = [part(12, 10, "A"), part(8, 15, "B"), part(10, 10, "C")]
+        first = nest_parts_optimized(
+            parts, sheet_width_mm=40, sheet_height_mm=40, edge_margin_mm=1,
+            spacing_mm=0.1, rotation_step_degrees=90,
+        )
+        second = nest_parts_optimized(
+            parts, sheet_width_mm=40, sheet_height_mm=40, edge_margin_mm=1,
+            spacing_mm=0.1, rotation_step_degrees=90,
+        )
+        self.assertEqual(first, second)
+        self.assertTrue(first.complete)
+        handles = {placed.source_part.outer.source_handle for sheet in first.sheets for placed in sheet.placements}
+        self.assertEqual(handles, {"A", "B", "C"})
+
+    def test_optimizer_is_never_worse_than_its_source_order_baseline(self):
+        parts = [
+            part(19, 7, "A"), part(8, 17, "B"), part(11, 9, "C"),
+            part(7, 13, "D"), part(10, 10, "E"),
+        ]
+        settings = {
+            "sheet_width_mm": 30, "sheet_height_mm": 30,
+            "edge_margin_mm": 1, "spacing_mm": 0.1,
+            "rotation_step_degrees": 90, "max_candidates_per_part": 5000,
+        }
+        baseline = nest_parts_multi_sheet(parts, **settings)
+        optimized = nest_parts_optimized(parts, **settings)
+        self.assertLessEqual(len(optimized.unplaced_parts), len(baseline.unplaced_parts))
+        self.assertLessEqual(len(optimized.sheets), len(baseline.sheets))
+
+    def test_adversarial_benchmark_multi_start_reduces_sheet_count(self):
+        # Source order places the three smaller shapes before the 11x12 piece.
+        # A largest-area start places the 11x12 first and fits all four on one sheet.
+        parts = [
+            part(11, 9, "A"), part(12, 8, "B"),
+            part(3, 9, "C"), part(11, 12, "D"),
+        ]
+        settings = {
+            "sheet_width_mm": 20, "sheet_height_mm": 20,
+            "edge_margin_mm": 0, "spacing_mm": 0,
+            "rotation_step_degrees": 90, "max_candidates_per_part": 5000,
+        }
+        baseline = nest_parts_multi_sheet(parts, **settings)
+        optimized = nest_parts_optimized(parts, **settings)
+        self.assertEqual(len(baseline.sheets), 2)
+        self.assertEqual(len(optimized.sheets), 1)
+        self.assertTrue(optimized.complete)
+        self.assertEqual(optimized.layout_diagnostics, ())
+    def test_optimizer_reports_total_work_within_aggregate_budget(self):
+        result = nest_parts_optimized(
+            [part(10, 10, "A"), part(8, 12, "B")],
+            sheet_width_mm=40, sheet_height_mm=40, edge_margin_mm=1,
+            spacing_mm=0.1, rotation_step_degrees=90,
+            max_optimization_strategies=5,
+            max_total_candidate_evaluations=20,
+            max_candidates_per_part=100,
+        )
+        self.assertLessEqual(result.candidate_evaluations, 20)
+
+    def test_optimizer_rejects_an_aggregate_budget_below_minimum(self):
+        with self.assertRaises(ValueError):
+            nest_parts_optimized(
+                [part(10, 10, "A"), part(8, 12, "B")],
+                sheet_width_mm=40, sheet_height_mm=40, edge_margin_mm=1,
+                spacing_mm=0.1, rotation_step_degrees=90,
+                max_total_candidate_evaluations=1,
+            )
 
     def test_progress_callback_reports_part_counts(self):
         progress = []

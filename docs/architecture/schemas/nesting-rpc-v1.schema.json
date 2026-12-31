@@ -4,31 +4,66 @@
   "title": "LaserCalc Nesting RPC v1",
   "description": "Versioned request, cancellation, progress and result contracts for the existing framed JSON-RPC 2.0 Python sidecar. Filesystem paths are resolved only by the trusted Tauri layer from opaque selection tokens.",
   "oneOf": [
-    { "$ref": "#/$defs/runRequest" },
-    { "$ref": "#/$defs/cancelRequest" },
-    { "$ref": "#/$defs/progressNotification" },
-    { "$ref": "#/$defs/resultNotification" },
-    { "$ref": "#/$defs/rpcError" }
+    {
+      "$ref": "#/$defs/runRequest"
+    },
+    {
+      "$ref": "#/$defs/cancelRequest"
+    },
+    {
+      "$ref": "#/$defs/progressNotification"
+    },
+    {
+      "$ref": "#/$defs/resultNotification"
+    },
+    {
+      "$ref": "#/$defs/rpcError"
+    }
   ],
   "$defs": {
     "runRequest": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["jsonrpc", "id", "method", "params"],
+      "required": [
+        "jsonrpc",
+        "id",
+        "method",
+        "params"
+      ],
       "properties": {
-        "jsonrpc": { "const": "2.0" },
-        "id": { "type": "integer", "minimum": 0 },
-        "method": { "const": "nesting.run" },
-        "params": { "$ref": "#/$defs/runParams" }
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "id": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "method": {
+          "const": "nesting.run"
+        },
+        "params": {
+          "$ref": "#/$defs/runParams"
+        }
       }
     },
     "runParams": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["schema_version", "all_contours_are_cut", "files", "settings", "export"],
+      "required": [
+        "schema_version",
+        "all_contours_are_cut",
+        "files",
+        "settings",
+        "export"
+      ],
       "properties": {
-        "schema_version": { "const": "nesting-rpc-v1" },
-        "all_contours_are_cut": { "const": true, "description": "Explicit operator confirmation that every closed contour in the selected DXFs is a cut path; no layer-name inference is performed." },
+        "schema_version": {
+          "const": "nesting-rpc-v1"
+        },
+        "all_contours_are_cut": {
+          "const": true,
+          "description": "Explicit operator confirmation that every closed contour in the selected DXFs is a cut path; no layer-name inference is performed."
+        },
         "files": {
           "type": "array",
           "minItems": 1,
@@ -36,43 +71,126 @@
           "items": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["file_path", "quantity"],
+            "required": [
+              "file_path",
+              "quantity"
+            ],
             "properties": {
-              "file_path": { "type": "string", "minLength": 1 },
-              "quantity": { "type": "integer", "minimum": 1, "maximum": 10000 },
-              "unit_override_code": { "type": ["integer", "null"] }
+              "file_path": {
+                "type": "string",
+                "minLength": 1
+              },
+              "quantity": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 10000
+              },
+              "unit_override_code": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
             }
           }
         },
         "settings": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["sheet_width_mm", "sheet_height_mm", "edge_margin_mm", "spacing_mm", "rotation_step_degrees", "tolerance_mm"],
+          "required": [
+            "sheet_width_mm",
+            "sheet_height_mm",
+            "edge_margin_mm",
+            "spacing_mm",
+            "rotation_step_degrees",
+            "tolerance_mm"
+          ],
           "properties": {
-            "sheet_width_mm": { "type": "number", "exclusiveMinimum": 0 },
-            "sheet_height_mm": { "type": "number", "exclusiveMinimum": 0 },
-            "edge_margin_mm": { "type": "number", "minimum": 0 },
-            "spacing_mm": { "type": "number", "minimum": 0 },
-            "rotation_step_degrees": { "type": "number", "exclusiveMinimum": 0, "maximum": 360 },
-            "tolerance_mm": { "type": "number", "exclusiveMinimum": 0 },
-            "max_candidates_per_part": { "type": "integer", "minimum": 1, "maximum": 100000 }
+            "sheet_width_mm": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "sheet_height_mm": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "edge_margin_mm": {
+              "type": "number",
+              "minimum": 0
+            },
+            "spacing_mm": {
+              "type": "number",
+              "minimum": 0
+            },
+            "rotation_step_degrees": {
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "maximum": 360
+            },
+            "tolerance_mm": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "max_candidates_per_part": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100000
+            },
+            "max_optimization_strategies": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 5,
+              "description": "Number of deterministic placement ordering heuristics to compare."
+            }
           }
         },
         "export": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["enabled"],
+          "required": [
+            "enabled"
+          ],
           "properties": {
-            "enabled": { "type": "boolean" },
-            "output_directory": { "type": "string", "minLength": 1 },
-            "job_name": { "type": "string", "minLength": 1, "maxLength": 80 },
-            "mode": { "enum": ["preserve_source_layers_colors", "standardized_layers"] },
-            "standard_layer_map": { "type": "object" }
+            "enabled": {
+              "type": "boolean"
+            },
+            "output_directory": {
+              "type": "string",
+              "minLength": 1
+            },
+            "job_name": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 80
+            },
+            "mode": {
+              "enum": [
+                "preserve_source_layers_colors",
+                "standardized_layers"
+              ]
+            },
+            "standard_layer_map": {
+              "type": "object"
+            }
           },
           "allOf": [
             {
-              "if": { "properties": { "enabled": { "const": true } }, "required": ["enabled"] },
-              "then": { "required": ["output_directory", "job_name"] }
+              "if": {
+                "properties": {
+                  "enabled": {
+                    "const": true
+                  }
+                },
+                "required": [
+                  "enabled"
+                ]
+              },
+              "then": {
+                "required": [
+                  "output_directory",
+                  "job_name"
+                ]
+              }
             }
           ]
         }
@@ -81,36 +199,100 @@
     "cancelRequest": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["jsonrpc", "id", "method", "params"],
+      "required": [
+        "jsonrpc",
+        "id",
+        "method",
+        "params"
+      ],
       "properties": {
-        "jsonrpc": { "const": "2.0" },
-        "id": { "type": "integer", "minimum": 0 },
-        "method": { "const": "job.cancel" },
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "id": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "method": {
+          "const": "job.cancel"
+        },
         "params": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["job_id"],
-          "properties": { "job_id": { "type": "string", "minLength": 1 } }
+          "required": [
+            "job_id"
+          ],
+          "properties": {
+            "job_id": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
         }
       }
     },
     "progressNotification": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["jsonrpc", "method", "params"],
+      "required": [
+        "jsonrpc",
+        "method",
+        "params"
+      ],
       "properties": {
-        "jsonrpc": { "const": "2.0" },
-        "method": { "const": "job.progress" },
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "method": {
+          "const": "job.progress"
+        },
         "params": {
           "type": "object",
-          "required": ["job_id", "job_type", "stage", "percent", "status", "message"],
+          "required": [
+            "job_id",
+            "job_type",
+            "stage",
+            "percent",
+            "status",
+            "message"
+          ],
           "properties": {
-            "job_id": { "type": "string", "minLength": 1 },
-            "job_type": { "const": "nesting" },
-            "stage": { "enum": ["import", "grouping", "placement", "export", "completed", "cancelled", "failed"] },
-            "percent": { "type": "integer", "minimum": 0, "maximum": 100 },
-            "status": { "enum": ["running", "completed", "incomplete", "cancelled", "failed"] },
-            "message": { "type": "string" }
+            "job_id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "job_type": {
+              "const": "nesting"
+            },
+            "stage": {
+              "enum": [
+                "import",
+                "grouping",
+                "placement",
+                "export",
+                "completed",
+                "cancelled",
+                "failed",
+                "optimization"
+              ]
+            },
+            "percent": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "status": {
+              "enum": [
+                "running",
+                "completed",
+                "incomplete",
+                "cancelled",
+                "failed"
+              ]
+            },
+            "message": {
+              "type": "string"
+            }
           }
         }
       }
@@ -118,23 +300,54 @@
     "resultNotification": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["jsonrpc", "method", "params"],
+      "required": [
+        "jsonrpc",
+        "method",
+        "params"
+      ],
       "properties": {
-        "jsonrpc": { "const": "2.0" },
-        "method": { "const": "job.result" },
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "method": {
+          "const": "job.result"
+        },
         "params": {
           "type": "object",
-          "required": ["job_id"],
+          "required": [
+            "job_id"
+          ],
           "properties": {
-            "job_id": { "type": "string", "minLength": 1 },
-            "status": { "const": "cancelled" },
-            "error": { "type": "string" },
-            "result": { "$ref": "#/$defs/runResult" }
+            "job_id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "status": {
+              "const": "cancelled"
+            },
+            "error": {
+              "type": "string"
+            },
+            "result": {
+              "$ref": "#/$defs/runResult"
+            }
           },
           "oneOf": [
-            { "required": ["result"] },
-            { "required": ["error"] },
-            { "required": ["status"] }
+            {
+              "required": [
+                "result"
+              ]
+            },
+            {
+              "required": [
+                "error"
+              ]
+            },
+            {
+              "required": [
+                "status"
+              ]
+            }
           ],
           "additionalProperties": false
         }
@@ -143,35 +356,118 @@
     "runResult": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["schema_version", "complete", "candidate_evaluations", "part_count", "placed_part_count", "unplaced_parts", "layout_diagnostics", "source_files", "sheets", "export"],
+      "required": [
+        "schema_version",
+        "complete",
+        "candidate_evaluations",
+        "part_count",
+        "placed_part_count",
+        "unplaced_parts",
+        "layout_diagnostics",
+        "source_files",
+        "sheets",
+        "export"
+      ],
       "properties": {
-        "schema_version": { "const": "nesting-result-v1" },
-        "complete": { "type": "boolean" },
-        "candidate_evaluations": { "type": "integer", "minimum": 0 },
-        "part_count": { "type": "integer", "minimum": 0 },
-        "placed_part_count": { "type": "integer", "minimum": 0 },
-        "unplaced_parts": { "type": "array", "items": { "type": "object" } },
-        "layout_diagnostics": { "type": "array", "items": { "type": "object" } },
-        "source_files": { "type": "array", "items": { "type": "object" } },
-        "sheets": { "type": "array", "items": { "type": "object" } },
-        "export_skipped_reason": { "type": ["string", "null"] },
-        "export_error": { "type": ["string", "null"] },
-        "export": { "oneOf": [{ "type": "null" }, { "type": "object" }] }
+        "schema_version": {
+          "const": "nesting-result-v1"
+        },
+        "complete": {
+          "type": "boolean"
+        },
+        "candidate_evaluations": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "part_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "placed_part_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "unplaced_parts": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "layout_diagnostics": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "source_files": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "sheets": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          }
+        },
+        "export_skipped_reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "export_error": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "export": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object"
+            }
+          ]
+        }
       }
     },
     "rpcError": {
       "type": "object",
-      "required": ["jsonrpc", "id", "error"],
+      "required": [
+        "jsonrpc",
+        "id",
+        "error"
+      ],
       "properties": {
-        "jsonrpc": { "const": "2.0" },
-        "id": { "type": ["integer", "null"] },
+        "jsonrpc": {
+          "const": "2.0"
+        },
+        "id": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "error": {
           "type": "object",
-          "required": ["code", "message"],
+          "required": [
+            "code",
+            "message"
+          ],
           "properties": {
-            "code": { "type": "integer" },
-            "message": { "type": "string" },
-            "data": { "type": "object" }
+            "code": {
+              "type": "integer"
+            },
+            "message": {
+              "type": "string"
+            },
+            "data": {
+              "type": "object"
+            }
           },
           "additionalProperties": false
         }

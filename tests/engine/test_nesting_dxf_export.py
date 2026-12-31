@@ -11,6 +11,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "engine"))
 
 from lasercalc_engine.nesting import nest_parts_multi_sheet
+from lasercalc_engine.nesting.dxf_import import import_dxf_geometry
 from lasercalc_engine.nesting.dxf_export import (
     DxfExportCancelledError,
     DxfExportError,
@@ -68,6 +69,22 @@ def sample_result():
 
 
 class NestingDxfExportTests(unittest.TestCase):
+    def test_nested_insert_byblock_color_is_inherited_from_top_level_insert(self):
+        import ezdxf
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "nested_byblock.dxf"
+            doc = ezdxf.new("R2010")
+            shape = doc.blocks.new("SHAPE")
+            shape.add_lwpolyline([(0, 0), (10, 0), (10, 10), (0, 10)], close=True, dxfattribs={"layer": "0", "color": 0})
+            part_block = doc.blocks.new("PART")
+            part_block.add_blockref("SHAPE", (0, 0), dxfattribs={"layer": "0", "color": 0})
+            doc.modelspace().add_blockref("PART", (0, 0), dxfattribs={"layer": "0", "color": 5})
+            doc.header["$INSUNITS"] = 4
+            doc.saveas(source)
+            report = import_dxf_geometry(source, tolerance_mm=0.05)
+            self.assertTrue(report.ready_for_nesting)
+            self.assertEqual(len(report.paths), 1)
+            self.assertEqual(report.paths[0].color_index, 5)
     def test_preserve_layers_colors_exports_one_verified_file_and_manifest(self):
         result = sample_result()
         self.assertTrue(result.complete)
