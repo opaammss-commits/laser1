@@ -512,6 +512,11 @@ export function NestingView() {
               </article>
             ))}
           </div>
+          {result.export_skipped_reason && (
+            <div className="rounded-xl border border-amber-500/25 bg-amber-500/5 p-4 text-sm text-amber-800 dark:text-amber-200" role="status">
+              {result.export_skipped_reason}
+            </div>
+          )}
           {result.export && (
             <div data-testid="nesting-export-success" className="flex items-start gap-2 rounded-xl border border-emerald-500/20 bg-emerald-500/5 p-4 text-sm text-emerald-700 dark:text-emerald-300">
               <ArrowDownToLine className="mt-0.5 h-4 w-4 shrink-0" />
