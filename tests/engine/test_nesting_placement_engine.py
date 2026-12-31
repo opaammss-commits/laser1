@@ -116,6 +116,21 @@ class NestingPlacementEngineTests(unittest.TestCase):
         handles = {placed.source_part.outer.source_handle for sheet in first.sheets for placed in sheet.placements}
         self.assertEqual(handles, {"A", "B", "C"})
 
+    def test_optimizer_is_never_worse_than_its_source_order_baseline(self):
+        parts = [
+            part(19, 7, "A"), part(8, 17, "B"), part(11, 9, "C"),
+            part(7, 13, "D"), part(10, 10, "E"),
+        ]
+        settings = {
+            "sheet_width_mm": 30, "sheet_height_mm": 30,
+            "edge_margin_mm": 1, "spacing_mm": 0.1,
+            "rotation_step_degrees": 90, "max_candidates_per_part": 5000,
+        }
+        baseline = nest_parts_multi_sheet(parts, **settings)
+        optimized = nest_parts_optimized(parts, **settings)
+        self.assertLessEqual(len(optimized.unplaced_parts), len(baseline.unplaced_parts))
+        self.assertLessEqual(len(optimized.sheets), len(baseline.sheets))
+
     def test_optimizer_rejects_an_aggregate_budget_below_minimum(self):
         with self.assertRaises(ValueError):
             nest_parts_optimized(
