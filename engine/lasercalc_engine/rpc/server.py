@@ -29,7 +29,8 @@ from pathlib import Path
 from lasercalc_engine.nesting import (
     import_dxf_geometry,
     group_closed_contours,
-    nest_parts_multi_sheet,\n    nest_parts_optimized,
+    nest_parts_multi_sheet,
+    nest_parts_optimized,
     export_nesting_result,
     DxfExportCancelledError,
 )
