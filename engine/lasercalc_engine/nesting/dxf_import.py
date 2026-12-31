@@ -147,6 +147,7 @@ def import_dxf_geometry(
                         if entity.dxf.get("true_color") is not None
                         else None
                     ),
+                    source_file_name=path.name,
                 )
             )
         except (GeometryNormalizationError, AttributeError, TypeError, ValueError) as exc:
