@@ -463,21 +463,13 @@ def _expand_insert(
                                 f"{child.dxftype()}: {entry.msg}"
                             )
                         for transformed in transformed_entities:
-                            record = (
+                            yield (
                                 transformed,
                                 source_index,
                                 source_handle,
                                 effective_layer,
                                 current_path,
                             )
-                            if include_color_context:
-                                effective_color, effective_true = _resolve_entity_color_context(
-                                    child, document=document, effective_layer=effective_layer,
-                                    inherited_color=insert_color, inherited_true_color=insert_true_color,
-                                )
-                                yield (*record, effective_color, effective_true)
-                            else:
-                                yield record
                     except (DxfImportError, MemoryError):
                         raise
                     except Exception as exc:
