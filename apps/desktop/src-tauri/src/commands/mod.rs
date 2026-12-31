@@ -133,6 +133,9 @@ pub async fn pick_nesting_dxf_files(app: tauri::AppHandle) -> Result<Vec<Nesting
         let Some(selected) = selected else { return Ok(Vec::new()); };
         let mut records = Vec::new();
         let mut registry = nesting_file_tokens().lock().map_err(|_| "Nesting file registry is unavailable".to_string())?;
+        if registry.len() > 500 {
+            registry.clear();
+        }
         for item in selected {
             let path = item.into_path().map_err(|error| format!("Could not resolve selected DXF: {error}"))?;
             let canonical = path.canonicalize().map_err(|error| format!("Could not access selected DXF: {error}"))?;
@@ -143,13 +146,6 @@ pub async fn pick_nesting_dxf_files(app: tauri::AppHandle) -> Result<Vec<Nesting
             let file_name = canonical.file_name().and_then(|value| value.to_str()).unwrap_or("drawing.dxf").to_string();
             registry.insert(token.clone(), canonical);
             records.push(NestingSelectedFile { file_token: token, file_name });
-        }
-        if registry.len() > 500 {
-            registry.clear();
-            for record in &records {
-                // The just-selected records are re-added below from the selected list's canonical paths.
-                let _ = record;
-            }
         }
         Ok(records)
     }).await.map_err(|error| format!("DXF selection task failed: {error}"))?
