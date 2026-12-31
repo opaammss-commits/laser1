@@ -29,10 +29,26 @@ for filename, width, height, layer in (
     doc = ezdxf.new("R2013")
     doc.header["$INSUNITS"] = 4
     doc.layers.new(layer, dxfattribs={"color": 3})
+    doc.layers.new("ENGRAVE", dxfattribs={"color": 5})
+    doc.layers.new("SCORE", dxfattribs={"color": 6})
+    doc.layers.new("GUIDE", dxfattribs={"color": 8})
     doc.modelspace().add_lwpolyline(
         [(0, 0), (width, 0), (width, height), (0, height)],
         close=True,
         dxfattribs={"layer": layer},
+    )
+    # Open vector engraving and a closed score contour must remain attached
+    # to the part and survive placement transforms and DXF export.
+    doc.modelspace().add_line(
+        (5, 5), (width - 5, 5), dxfattribs={"layer": "ENGRAVE"},
+    )
+    doc.modelspace().add_lwpolyline(
+        [(10, 10), (20, 10), (20, 20), (10, 20)],
+        close=True, dxfattribs={"layer": "SCORE"},
+    )
+    # This layer is intentionally ignored only because the UI mapping says so.
+    doc.modelspace().add_line(
+        (2, 2), (3, 3), dxfattribs={"layer": "GUIDE"},
     )
     output = root / filename
     doc.saveas(output)
