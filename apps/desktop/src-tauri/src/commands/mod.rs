@@ -227,33 +227,35 @@ pub async fn run_nesting_job(
     if files.is_empty() || files.len() > 200 {
         return Err("Select between 1 and 200 DXF files.".to_string());
     }
-    let registry = nesting_file_tokens().lock().map_err(|_| "Nesting file registry is unavailable".to_string())?;
-    let mut rpc_files = Vec::with_capacity(files.len());
-    for file in files {
-        if file.quantity == 0 || file.quantity > 10000 {
-            return Err("Each DXF quantity must be between 1 and 10000.".to_string());
+    let (rpc_files, output_directory) = {
+        let registry = nesting_file_tokens().lock().map_err(|_| "Nesting file registry is unavailable".to_string())?;
+        let mut rpc_files = Vec::with_capacity(files.len());
+        for file in files {
+            if file.quantity == 0 || file.quantity > 10000 {
+                return Err("Each DXF quantity must be between 1 and 10000.".to_string());
+            }
+            let path = registry.get(&file.file_token).ok_or_else(|| "A selected DXF token is expired or invalid. Please select the file again.".to_string())?;
+            if !path.is_file() {
+                return Err("A selected DXF file is no longer available.".to_string());
+            }
+            rpc_files.push(serde_json::json!({
+                "file_path": path.to_string_lossy(),
+                "quantity": file.quantity,
+                "unit_override_code": file.unit_override_code,
+            }));
         }
-        let path = registry.get(&file.file_token).ok_or_else(|| "A selected DXF token is expired or invalid. Please select the file again.".to_string())?;
-        if !path.is_file() {
-            return Err("A selected DXF file is no longer available.".to_string());
-        }
-        rpc_files.push(serde_json::json!({
-            "file_path": path.to_string_lossy(),
-            "quantity": file.quantity,
-            "unit_override_code": file.unit_override_code,
-        }));
-    }
-    let output_directory = if export_enabled {
-        let token = output_directory_token.ok_or_else(|| "Choose an output folder before exporting.".to_string())?;
-        let path = registry.get(&token).ok_or_else(|| "Output folder token is expired or invalid. Please select the folder again.".to_string())?;
-        if !path.is_dir() {
-            return Err("Selected output folder is no longer available.".to_string());
-        }
-        Some(path.to_string_lossy().into_owned())
-    } else {
-        None
+        let output_directory = if export_enabled {
+            let token = output_directory_token.as_deref().ok_or_else(|| "Choose an output folder before exporting.".to_string())?;
+            let path = registry.get(token).ok_or_else(|| "Output folder token is expired or invalid. Please select the folder again.".to_string())?;
+            if !path.is_dir() {
+                return Err("Selected output folder is no longer available.".to_string());
+            }
+            Some(path.to_string_lossy().into_owned())
+        } else {
+            None
+        };
+        (rpc_files, output_directory)
     };
-    drop(registry);
 
     let selected_mode = export_mode.unwrap_or_else(|| "preserve_source_layers_colors".to_string());
     let standard_layer_map = if selected_mode == "standardized_layers" {
