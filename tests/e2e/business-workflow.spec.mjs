@@ -7,6 +7,16 @@ const normalizeDisplayedAmount = (value) => value
   .replace(/[٠-٩]/g, (digit) => String("٠١٢٣٤٥٦٧٨٩".indexOf(digit)))
   .replace(/[,٬٫\s]/g, '');
 
+const waitForTransactionModalToClose = async () => {
+  await browser.waitUntil(async () => {
+    const dialog = $('div[role="dialog"]');
+    return !(await dialog.isExisting()) || !(await dialog.isDisplayed());
+  }, {
+    timeout: 15000,
+    timeoutMsg: 'Transaction modal did not close after saving',
+  });
+};
+
 describe('LaserCalc business workflow persistence', () => {
   it('persists customer, order costs, order payment, standalone income, and workshop expense through the UI', async () => {
     // The desktop sidebar is hidden below the lg breakpoint.
@@ -101,6 +111,7 @@ describe('LaserCalc business workflow persistence', () => {
     await byTestId('finance-amount').setValue('2500');
     await byTestId('finance-title').setValue(standaloneIncomeTitle);
     await $('//button[normalize-space(.)="ثبت تراکنش"]').click();
+    await waitForTransactionModalToClose();
 
     // Record a separate workshop expense in the financial ledger.
     await byTestId('finance-add-expense').click();
@@ -108,6 +119,7 @@ describe('LaserCalc business workflow persistence', () => {
     await byTestId('finance-title').setValue(expenseTitle);
     await byTestId('finance-expense-category').selectByAttribute('value', 'electricity');
     await $('//button[normalize-space(.)="ثبت تراکنش"]').click();
+    await waitForTransactionModalToClose();
 
     await $('//button[normalize-space(.)="تراکنش‌های درآمد و هزینه"]').click();
     await browser.waitUntil(async () => (await $('body').getText()).includes(expenseTitle), {
