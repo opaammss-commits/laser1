@@ -383,7 +383,7 @@ export function NestingView() {
             </p>
             <label className="mt-4 flex items-start gap-2 rounded-xl border border-amber-500/25 bg-amber-500/5 p-3 text-xs leading-5 text-amber-800 dark:text-amber-200">
               <input data-testid="nesting-confirm-cut-contours" className="mt-1" type="checkbox" checked={confirmAllContoursAreCut} disabled={isRunning} onChange={(event) => setConfirmAllContoursAreCut(event.target.checked)} />
-              <span>تأیید می‌کنم تمام کانتورهای بسته در فایل‌های انتخابی مسیر برش هستند. لایه‌های حکاکی و اسکور در این نسخه به‌صورت خودکار تشخیص داده یا از برش جدا نمی‌شوند؛ نام لایه‌ها مبنای حدس‌زدن عملیات نیست.</span>
+              <span>تأیید می‌کنم تمام کانتورهای بسته در فایل‌های انتخابی مسیر برش هستند. لایه‌های حکاکی و اسکور در این نسخه به‌صورت خودکار تشخیص داده یا از برش جدا نمی‌شوند؛ نام لایه‌ها مبنای حدس‌زدن عملیات نیست. مسیرهای باز نیز فعلاً باید از فایل جدا شوند، وگرنه اعتبارسنجی آن فایل را متوقف می‌کند.</span>
             </label>
           </section>
         </div>
