@@ -6,13 +6,13 @@ kept private; the public API exposes only LaserCalc-owned immutable dataclasses.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from math import cos, isfinite, radians, sin
 
 from shapely.affinity import rotate, translate
 from shapely.geometry import Polygon
 
-from lasercalc_engine.nesting.grouping import PartGeometry
+from lasercalc_engine.nesting.grouping import PartGeometry, PartOperationPath
 from lasercalc_engine.nesting.geometry import Point2D
 from lasercalc_engine.nesting.placement_config import (
     PlacementSettingsError,
@@ -35,6 +35,7 @@ class PlacedPartGeometry:
     offset_y_mm: float
     outer_points: tuple[Point2D, ...]
     internal_voids: tuple[tuple[Point2D, ...], ...]
+    operation_paths: tuple[PartOperationPath, ...]
     bounds_mm: tuple[float, float, float, float]
 
 
@@ -109,6 +110,10 @@ def transform_part_geometry(
         void_shape = _polygon(points)
         if not outer_shape.contains(void_shape):
             raise PlacementGeometryError("Internal void is not strictly contained by its owning part")
+    operation_paths = tuple(
+        replace(operation, points=_transform_points(operation.points, angle, x, y))
+        for operation in part.operation_paths
+    )
     bounds = tuple(float(value) for value in outer_shape.bounds)
     return PlacedPartGeometry(
         source_part=part,
@@ -117,6 +122,7 @@ def transform_part_geometry(
         offset_y_mm=y,
         outer_points=outer_points,
         internal_voids=void_points,
+        operation_paths=operation_paths,
         bounds_mm=(bounds[0], bounds[1], bounds[2], bounds[3]),
     )
 
