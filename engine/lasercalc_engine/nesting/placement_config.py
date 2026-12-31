@@ -52,6 +52,16 @@ def generate_rotation_angles(step_degrees: float) -> tuple[float, ...]:
     return tuple(angle for angle in angles if angle < 360.0)
 
 
+def validate_part_spacing_mm(spacing_mm: float) -> float:
+    """Validate the user-configured minimum gap between distinct parts."""
+    if isinstance(spacing_mm, bool) or not isinstance(spacing_mm, (int, float)):
+        raise PlacementSettingsError("Part spacing must be a finite non-negative number")
+    spacing = float(spacing_mm)
+    if not isfinite(spacing) or spacing < 0.0:
+        raise PlacementSettingsError("Part spacing must be a finite non-negative number")
+    return spacing
+
+
 def build_sheet_usable_bounds(
     width_mm: float,
     height_mm: float,
