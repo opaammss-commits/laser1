@@ -270,6 +270,71 @@ class NestingDxfExportTests(unittest.TestCase):
             self.assertEqual(manifest["ignored_source_entities"][0]["source_layer"], "GUIDE")
 
 
+    def test_mixed_operation_import_export_preserves_source_bytes_and_ignore_provenance(self):
+        import hashlib
+        import ezdxf
+        from lasercalc_engine.nesting import group_closed_contours, nest_parts_optimized
+
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "mixed-workshop-source.dxf"
+            doc = ezdxf.new("R2013")
+            doc.header["$INSUNITS"] = 4
+            for layer in ("CUT", "ENGRAVE", "SCORE", "GUIDE"):
+                doc.layers.new(layer)
+            doc.modelspace().add_lwpolyline(
+                [(0, 0), (30, 0), (30, 20), (0, 20)],
+                close=True, dxfattribs={"layer": "CUT"},
+            )
+            doc.modelspace().add_line((3, 3), (27, 3), dxfattribs={"layer": "ENGRAVE"})
+            doc.modelspace().add_lwpolyline(
+                [(8, 8), (14, 8), (14, 14), (8, 14)],
+                close=True, dxfattribs={"layer": "SCORE"},
+            )
+            doc.modelspace().add_line((1, 1), (2, 2), dxfattribs={"layer": "GUIDE"})
+            doc.saveas(source)
+            source_digest = hashlib.sha256(source.read_bytes()).hexdigest()
+
+            imported = import_dxf_geometry(source, tolerance_mm=0.05)
+            self.assertTrue(imported.ready_for_nesting)
+            mapping = {
+                "CUT": "CUT",
+                "ENGRAVE": "VECTOR_ENGRAVE",
+                "SCORE": "SCORE",
+                "GUIDE": "IGNORE",
+            }
+            grouped = group_closed_contours(imported.paths, mapping)
+            self.assertTrue(grouped.ready)
+            self.assertEqual(len(grouped.parts[0].operation_paths), 2)
+            self.assertEqual(len(grouped.ignored_paths), 1)
+
+            result = nest_parts_optimized(
+                grouped.parts,
+                sheet_width_mm=50,
+                sheet_height_mm=40,
+                edge_margin_mm=1,
+                spacing_mm=0.1,
+                rotation_step_degrees=90,
+            )
+            self.assertTrue(result.complete)
+            report = export_nesting_result(
+                result,
+                directory,
+                job_name="mixed_source_immutable",
+                ignored_source_entities=[{
+                    "source_layer": item.source_layer,
+                    "source_handle": item.source_handle,
+                    "source_index": item.source_index,
+                    "entity_type": item.entity_type,
+                } for item in grouped.ignored_paths],
+            )
+            self.assertTrue(all(sheet.verified for sheet in report.sheets))
+            self.assertEqual(hashlib.sha256(source.read_bytes()).hexdigest(), source_digest)
+            manifest = json.loads(
+                (Path(directory) / report.manifest_file).read_text(encoding="utf-8")
+            )
+            self.assertEqual(manifest["ignored_source_entities"][0]["source_layer"], "GUIDE")
+            self.assertEqual(manifest["sheets"][0]["parts"][0]["operation_path_count"], 2)
+
     def test_reimport_validator_rejects_true_color_drift(self):
         outer = contour(
             [(0, 0), (20, 0), (20, 20), (0, 20), (0, 0)],
