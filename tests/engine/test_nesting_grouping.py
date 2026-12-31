@@ -8,15 +8,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "engine"))
 
-try:
-    import ezdxf  # noqa: F401
-    import shapely  # noqa: F401
-except ImportError:
-    raise unittest.SkipTest("DXF and geometry test extras are not installed")
-
-from lasercalc_engine.nesting.dxf_import import ImportedGeometryPath
-from lasercalc_engine.nesting.geometry import normalize_dxf_entity
-from lasercalc_engine.nesting.grouping import group_closed_contours
+from lasercalc_engine.nesting import (
+    ImportedGeometryPath,
+    group_closed_contours,
+    normalize_dxf_entity,
+)
 
 
 def _imported(entity, *, source_index: int, instance_path: tuple[str, ...]):
@@ -30,8 +26,17 @@ def _imported(entity, *, source_index: int, instance_path: tuple[str, ...]):
 
 
 class NestingContourGroupingTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        try:
+            import ezdxf
+            import shapely  # noqa: F401
+        except ImportError:
+            raise unittest.SkipTest("DXF and geometry test extras are not installed")
+        cls.ezdxf = ezdxf
+
     def test_disjoint_contours_become_independent_parts(self):
-        doc = ezdxf.new("R2013")
+        doc = self.ezdxf.new("R2013")
         msp = doc.modelspace()
         first = msp.add_lwpolyline([(0, 0), (10, 0), (10, 10), (0, 10)], close=True)
         second = msp.add_lwpolyline([(20, 0), (30, 0), (30, 10), (20, 10)], close=True)
@@ -44,7 +49,7 @@ class NestingContourGroupingTests(unittest.TestCase):
         self.assertTrue(all(not part.internal_voids for part in result.parts))
 
     def test_nested_contours_from_same_insert_instance_form_void(self):
-        doc = ezdxf.new("R2013")
+        doc = self.ezdxf.new("R2013")
         msp = doc.modelspace()
         outer = msp.add_lwpolyline([(0, 0), (20, 0), (20, 20), (0, 20)], close=True)
         inner = msp.add_lwpolyline([(5, 5), (15, 5), (15, 15), (5, 15)], close=True)
@@ -60,7 +65,7 @@ class NestingContourGroupingTests(unittest.TestCase):
         self.assertAlmostEqual(result.parts[0].internal_voids[0].area_mm2, 100)
 
     def test_nested_unrelated_entities_are_ambiguous_not_guessed_as_holes(self):
-        doc = ezdxf.new("R2013")
+        doc = self.ezdxf.new("R2013")
         msp = doc.modelspace()
         outer = msp.add_lwpolyline([(0, 0), (20, 0), (20, 20), (0, 20)], close=True)
         inner = msp.add_lwpolyline([(5, 5), (15, 5), (15, 15), (5, 15)], close=True)
@@ -73,8 +78,20 @@ class NestingContourGroupingTests(unittest.TestCase):
         self.assertEqual(len(result.parts), 1)
         self.assertEqual(result.parts[0].internal_voids, ())
 
+    def test_duplicate_boundaries_block_grouping(self):
+        doc = self.ezdxf.new("R2013")
+        msp = doc.modelspace()
+        first = msp.add_lwpolyline([(0, 0), (10, 0), (10, 10), (0, 10)], close=True)
+        duplicate = msp.add_lwpolyline([(0, 0), (10, 0), (10, 10), (0, 10)], close=True)
+        result = group_closed_contours([
+            _imported(first, source_index=0, instance_path=()),
+            _imported(duplicate, source_index=1, instance_path=()),
+        ])
+        self.assertFalse(result.ready)
+        self.assertIn("duplicate_contour", {item.code for item in result.diagnostics})
+
     def test_open_path_blocks_part_grouping(self):
-        doc = ezdxf.new("R2013")
+        doc = self.ezdxf.new("R2013")
         line = doc.modelspace().add_line((0, 0), (10, 0))
         result = group_closed_contours([
             _imported(line, source_index=0, instance_path=()),
