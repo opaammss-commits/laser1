@@ -309,6 +309,7 @@ class SidecarSubprocessTests(unittest.TestCase):
             self.assertIn("dxf.analyze", ping["result"]["capabilities"])
             self.assertIn("dxf.preview", ping["result"]["capabilities"])
             self.assertIn("raster.estimate", ping["result"]["capabilities"])
+            self.assertIn("nesting.run", ping["result"]["capabilities"])
 
             # 2. DXF analysis returns a compact summary without per-entity payloads.
             import ezdxf
@@ -521,6 +522,143 @@ class SidecarSubprocessTests(unittest.TestCase):
                 if stream is not None and not stream.closed:
                     stream.close()
 
+
+    def test_nesting_rpc_runs_multiple_dxf_inputs_and_exports_verified_sheets(self) -> None:
+        proc = self._spawn()
+        try:
+            assert proc.stdin and proc.stdout
+            import ezdxf
+
+            with tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                first = root / "first.dxf"
+                second = root / "second.dxf"
+                for path, offset in ((first, 0), (second, 0)):
+                    drawing = ezdxf.new("R2013")
+                    drawing.header["$INSUNITS"] = 4
+                    drawing.modelspace().add_lwpolyline(
+                        [(offset, 0), (offset + 10, 0), (offset + 10, 10), (offset, 10)],
+                        close=True,
+                        dxfattribs={"layer": "CUT"},
+                    )
+                    drawing.saveas(path)
+
+                request = {
+                    "schema_version": "nesting-rpc-v1",
+                    "files": [
+                        {"file_path": str(first), "quantity": 2},
+                        {"file_path": str(second), "quantity": 1},
+                    ],
+                    "settings": {
+                        "sheet_width_mm": 30,
+                        "sheet_height_mm": 30,
+                        "edge_margin_mm": 1,
+                        "spacing_mm": 0.1,
+                        "rotation_step_degrees": 90,
+                        "tolerance_mm": 0.05,
+                    },
+                    "export": {
+                        "enabled": True,
+                        "output_directory": str(root / "out"),
+                        "job_name": "rpc_nesting",
+                        "mode": "preserve_source_layers_colors",
+                    },
+                }
+                write_frame(proc.stdin, {
+                    "jsonrpc": "2.0", "id": 201,
+                    "method": "nesting.run", "params": request,
+                })
+                accepted = read_frame(proc.stdout)
+                self.assertIsNotNone(accepted)
+                assert accepted is not None
+                self.assertEqual(accepted["id"], 201)
+                self.assertEqual(accepted["result"]["status"], "accepted")
+                job_id = accepted["result"]["job_id"]
+
+                result_frame = None
+                progress = []
+                while result_frame is None:
+                    frame = read_frame(proc.stdout)
+                    self.assertIsNotNone(frame)
+                    assert frame is not None
+                    if frame.get("method") == "job.progress" and frame.get("params", {}).get("job_id") == job_id:
+                        progress.append(frame["params"])
+                    if frame.get("method") == "job.result" and frame.get("params", {}).get("job_id") == job_id:
+                        result_frame = frame["params"]
+
+                self.assertNotIn("error", result_frame)
+                result = result_frame["result"]
+                self.assertEqual(result["schema_version"], "nesting-result-v1")
+                self.assertTrue(result["complete"])
+                self.assertEqual(result["part_count"], 3)
+                self.assertEqual(result["placed_part_count"], 3)
+                self.assertEqual(len(result["source_files"]), 2)
+                self.assertTrue(progress)
+                self.assertEqual(progress[-1]["status"], "completed")
+                export = result["export"]
+                self.assertEqual(len(export["sheets"]), 1)
+                self.assertTrue(export["sheets"][0]["verified"])
+                output = root / "out"
+                self.assertTrue((output / export["manifest_file"]).is_file())
+                self.assertTrue((output / export["sheets"][0]["file_name"]).is_file())
+
+                write_frame(proc.stdin, {
+                    "jsonrpc": "2.0", "id": 202,
+                    "method": "engine.shutdown", "params": {},
+                })
+                shutdown = read_frame(proc.stdout)
+                self.assertTrue(shutdown["result"]["shutting_down"])
+                proc.stdin.close()
+                self.assertEqual(proc.wait(timeout=5), 0)
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait(timeout=5)
+            for stream in (proc.stdin, proc.stdout, proc.stderr):
+                if stream is not None and not stream.closed:
+                    stream.close()
+
+    def test_nesting_rpc_rejects_unknown_schema_and_fields(self) -> None:
+        proc = self._spawn()
+        try:
+            assert proc.stdin and proc.stdout
+            invalid = (
+                {"schema_version": "nesting-rpc-v0", "files": [], "settings": {}},
+                {"schema_version": "nesting-rpc-v1", "files": [], "settings": {}, "unexpected": True},
+                {
+                    "schema_version": "nesting-rpc-v1",
+                    "files": [{"file_path": "x.dxf", "quantity": True}],
+                    "settings": {
+                        "sheet_width_mm": 600, "sheet_height_mm": 900,
+                        "edge_margin_mm": 1, "spacing_mm": 0.1,
+                        "rotation_step_degrees": 90, "tolerance_mm": 0.05,
+                    },
+                },
+            )
+            for request_id, params in enumerate(invalid, start=210):
+                write_frame(proc.stdin, {
+                    "jsonrpc": "2.0", "id": request_id,
+                    "method": "nesting.run", "params": params,
+                })
+                response = read_frame(proc.stdout)
+                self.assertIsNotNone(response)
+                assert response is not None
+                self.assertEqual(response["id"], request_id)
+                self.assertEqual(response["error"]["code"], -32602)
+            write_frame(proc.stdin, {
+                "jsonrpc": "2.0", "id": 220,
+                "method": "engine.shutdown", "params": {},
+            })
+            read_frame(proc.stdout)
+            proc.stdin.close()
+            self.assertEqual(proc.wait(timeout=5), 0)
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait(timeout=5)
+            for stream in (proc.stdin, proc.stdout, proc.stderr):
+                if stream is not None and not stream.closed:
+                    stream.close()
 
 if __name__ == "__main__":
     unittest.main()
