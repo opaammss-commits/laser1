@@ -32,6 +32,7 @@ from lasercalc_engine.nesting import (
     nest_parts_multi_sheet,
     export_nesting_result,
 )
+from lasercalc_engine.nesting.placement_engine import NestingCancelledError
 
 logger = logging.getLogger(__name__)
 
@@ -566,7 +567,17 @@ class RpcServer:
                 }
                 if "max_candidates_per_part" in settings:
                     kwargs["max_candidates_per_part"] = settings["max_candidates_per_part"]
-                result = nest_parts_multi_sheet(imported_parts, **kwargs)
+
+                def placement_progress(index: int, total: int) -> None:
+                    percent = 30 + int((index / max(total, 1)) * 50)
+                    notify("placement", percent, "running", f"Placed {index} of {total} parts")
+
+                result = nest_parts_multi_sheet(
+                    imported_parts,
+                    cancel_check=handle.is_cancelled,
+                    progress_callback=placement_progress,
+                    **kwargs,
+                )
                 if handle.is_cancelled():
                     notify("placement", 85, "cancelled", "Job cancelled after placement")
                     return
@@ -646,6 +657,9 @@ class RpcServer:
                 }
                 notify("completed", 100, "completed" if result.complete else "incomplete", "Nesting job finished")
                 self._send_notification("job.result", {"job_id": job_id, "result": payload})
+            except NestingCancelledError as exc:
+                notify("cancelled", 100, "cancelled", str(exc))
+                self._send_notification("job.result", {"job_id": job_id, "status": "cancelled"})
             except Exception as exc:
                 logger.exception("Nesting job %s failed", job_id)
                 notify("failed", 100, "failed", str(exc))
