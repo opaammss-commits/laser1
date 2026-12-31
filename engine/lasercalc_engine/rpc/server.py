@@ -497,7 +497,21 @@ class RpcServer:
             if unit_code is not None and (isinstance(unit_code, bool) or not isinstance(unit_code, int)):
                 self._send_error(req_id, ERR_INVALID_PARAMS, f"files[{index}].unit_override_code must be an integer")
                 return
+            try:
+                source_path = Path(file_path)
+                if not source_path.is_file():
+                    self._send_error(req_id, ERR_INVALID_PARAMS, f"files[{index}].file_path is not an existing file")
+                    return
+                if source_path.stat().st_size > 32 * 1024 * 1024:
+                    self._send_error(req_id, ERR_INVALID_PARAMS, f"files[{index}] exceeds the 32 MiB per-file limit")
+                    return
+            except OSError as exc:
+                self._send_error(req_id, ERR_INVALID_PARAMS, f"files[{index}] cannot be accessed: {exc}")
+                return
             normalized_files.append((file_path, quantity, unit_code))
+        if sum(Path(item[0]).stat().st_size for item in normalized_files) > 128 * 1024 * 1024:
+            self._send_error(req_id, ERR_INVALID_PARAMS, "Combined DXF input size cannot exceed 128 MiB")
+            return
         if self._jobs.active_count() >= MAX_ACTIVE_JOBS:
             self._send_error(req_id, ERR_SERVER_BUSY, f"Maximum number of active jobs reached ({MAX_ACTIVE_JOBS})")
             return
@@ -558,6 +572,8 @@ class RpcServer:
                         raise ValueError(f"{report.file_name}: no closed part contours were found")
                     for _ in range(quantity):
                         imported_parts.extend(grouped.parts)
+                    if len(imported_parts) > 10000:
+                        raise ValueError("Expanded part count cannot exceed 10000")
                 if handle.is_cancelled():
                     finish_cancelled("Job cancelled before placement")
                     return
