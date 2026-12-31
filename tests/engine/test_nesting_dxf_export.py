@@ -12,6 +12,7 @@ sys.path.insert(0, str(ROOT / "engine"))
 
 from lasercalc_engine.nesting import nest_parts_multi_sheet
 from lasercalc_engine.nesting.dxf_export import (
+    DxfExportCancelledError,
     DxfExportError,
     export_nesting_result,
     verify_exported_sheet,
@@ -127,6 +128,18 @@ class NestingDxfExportTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             with self.assertRaises(DxfExportError):
                 export_nesting_result(incomplete, directory, job_name="partial")
+
+    def test_export_cancellation_publishes_no_partial_files(self):
+        result = sample_result()
+        with tempfile.TemporaryDirectory() as directory:
+            with self.assertRaises(DxfExportCancelledError):
+                export_nesting_result(
+                    result,
+                    directory,
+                    job_name="cancelled",
+                    cancel_check=lambda: True,
+                )
+            self.assertEqual(list(Path(directory).iterdir()), [])
 
     def test_reimport_validator_rejects_corrupted_output(self):
         result = sample_result()
