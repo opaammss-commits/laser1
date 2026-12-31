@@ -29,6 +29,7 @@ describe('LaserCalc Nesting V3 end-to-end workflow', () => {
     });
 
     await byTestId('nesting-job-name').setValue('nesting_e2e');
+    await byTestId('nesting-confirm-cut-contours').click();
     await byTestId('nesting-start').click();
 
     await byTestId('nesting-result').waitForDisplayed({ timeout: 90000 });
