@@ -23,7 +23,7 @@ from lasercalc_engine.nesting.grouping import PartGeometry
 from lasercalc_engine.nesting.topology import ValidatedContour
 
 
-def contour(points, handle, layer, color):
+def contour(points, handle, layer, color, true_color=None):
     coordinates = tuple(Point2D(x, y) for x, y in points)
     area = 0.0
     for left, right in zip(coordinates, coordinates[1:]):
@@ -42,6 +42,7 @@ def contour(points, handle, layer, color):
         source_handle=handle,
         source_layer=layer,
         source_color_index=color,
+        source_true_color=true_color,
         source_file_name="sample_part.dxf",
         source_index=0,
         instance_path=("PART_BLOCK",),
@@ -271,6 +272,28 @@ class NestingDxfExportTests(unittest.TestCase):
             )
             self.assertEqual(manifest["sheet_count"], len(result.sheets))
             self.assertEqual(manifest["sheets"][0]["parts"][0]["source_file_name"], source.name)
+
+
+    def test_reimport_validator_rejects_true_color_drift(self):
+        outer = contour(
+            [(0, 0), (20, 0), (20, 20), (0, 20), (0, 0)],
+            "A1", "CUT_OUTER", 1, true_color=0x00FF00,
+        )
+        part = PartGeometry(outer=outer, internal_voids=())
+        result = nest_parts_multi_sheet(
+            [part], sheet_width_mm=40, sheet_height_mm=40,
+            edge_margin_mm=1, spacing_mm=0.1, rotation_step_degrees=90,
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            report = export_nesting_result(result, directory, job_name="true_color")
+            path = Path(directory) / report.sheets[0].file_name
+            import ezdxf
+            doc = ezdxf.readfile(path)
+            entity = list(doc.modelspace())[0]
+            entity.dxf.true_color = 0x0000FF
+            doc.saveas(path)
+            with self.assertRaisesRegex(DxfExportError, "true color mismatch"):
+                verify_exported_sheet(path, result.sheets[0])
 
 
 if __name__ == "__main__":
