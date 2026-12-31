@@ -89,6 +89,16 @@ def group_closed_contours(
             ))
 
     parents: dict[int, int] = {}
+    for left_index, (left_item, _left_contour, left_polygon) in enumerate(contours):
+        for right_index in range(left_index + 1, len(contours)):
+            right_item, _right_contour, right_polygon = contours[right_index]
+            if left_polygon.equals(right_polygon):
+                diagnostics.append(ContourGroupingDiagnostic(
+                    right_item.source_handle, left_item.source_handle,
+                    "duplicate_contour",
+                    "Duplicate closed contours describe the same boundary and must be resolved before nesting.",
+                ))
+
     for child_index, (child_item, _child, child_polygon) in enumerate(contours):
         containers: list[tuple[float, int]] = []
         for parent_index, (parent_item, parent_contour, parent_polygon) in enumerate(contours):
