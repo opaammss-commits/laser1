@@ -28,8 +28,9 @@
 8. [ ] Determinism: repeated same-job runs, stable instance IDs, stable manifest ordering, no output name collisions.
 9. [ ] Performance: increasing entity counts, high-vertex contours, many parts, many sheets, candidate-budget exhaustion, memory ceiling.
 10. [ ] Desktop: Windows sidecar build, Tauri token boundary, WebView2 workflow, offline startup, runtime memory capture, installer launch/uninstall.
-11. [ ] Real-world qualification: CorelDRAW/RDWorks-produced workshop DXFs supplied by the product owner and checked against expected machine-side behavior.
-12. [ ] Release: clean CI matrix, dependency audit, installer hash/size, installation on a clean Windows account, smoke test and rollback notes.
+11. [ ] Build the offline Windows sidecar/installer from this QA branch and verify artifact contents, PE imports, hashes, and installer launch on a clean Windows account.
+12. [ ] Real-world qualification: CorelDRAW/RDWorks-produced workshop DXFs supplied by the product owner and checked against expected machine-side behavior.
+13. [ ] Release: clean CI matrix, dependency audit, installer hash/size, installation on a clean Windows account, smoke test and rollback notes.
 
 ## Execution evidence
 
