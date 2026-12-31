@@ -786,6 +786,13 @@ export async function pickNestingDxfFiles(): Promise<NestingSelectedFile[]> {
   return invokeCommand<NestingSelectedFile[]>('pick_nesting_dxf_files');
 }
 
+export interface NestingLayerInfo { layerName: string; entityCount: number; }
+
+export async function inspectNestingFileLayers(fileToken: string): Promise<NestingLayerInfo[]> {
+  if (!fileToken.trim()) throw new Error('شناسه فایل DXF نامعتبر است.');
+  return invokeCommand<NestingLayerInfo[]>('inspect_nesting_file_layers', { fileToken });
+}
+
 export async function pickNestingOutputDirectory(): Promise<NestingSelectedDirectory | null> {
   return invokeCommand<NestingSelectedDirectory | null>('pick_nesting_output_directory');
 }
