@@ -1,7 +1,6 @@
 """Regression tests for per-sheet DXF export and re-import validation."""
 from __future__ import annotations
 
-import hashlib
 import json
 import sys
 import tempfile
@@ -234,6 +233,49 @@ class NestingDxfExportTests(unittest.TestCase):
             self.assertFalse(grouped.ready)
             self.assertTrue(any(item.code == "open_path" for item in grouped.diagnostics))
             self.assertEqual(len(grouped.parts), 1)
+
+
+    def test_full_import_nest_export_keeps_source_dxf_byte_for_byte_unchanged(self):
+        import hashlib
+        import ezdxf
+        from lasercalc_engine.nesting import group_closed_contours, nest_parts_optimized
+
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "workshop-source.dxf"
+            doc = ezdxf.new("R2013")
+            doc.header["$INSUNITS"] = 4
+            doc.layers.new("CUT_PROFILE", dxfattribs={"color": 1})
+            doc.modelspace().add_lwpolyline(
+                [(0, 0), (30, 0), (30, 20), (0, 20)],
+                close=True,
+                dxfattribs={"layer": "CUT_PROFILE"},
+            )
+            doc.saveas(source)
+            before = hashlib.sha256(source.read_bytes()).hexdigest()
+
+            imported = import_dxf_geometry(source, tolerance_mm=0.05)
+            self.assertTrue(imported.ready_for_nesting)
+            grouped = group_closed_contours(imported.paths)
+            self.assertTrue(grouped.ready)
+            result = nest_parts_optimized(
+                grouped.parts,
+                sheet_width_mm=50,
+                sheet_height_mm=40,
+                edge_margin_mm=1,
+                spacing_mm=0.1,
+                rotation_step_degrees=90,
+            )
+            self.assertTrue(result.complete)
+            report = export_nesting_result(result, directory, job_name="source_immutable")
+            self.assertTrue(all(item.verified for item in report.sheets))
+            after = hashlib.sha256(source.read_bytes()).hexdigest()
+
+            self.assertEqual(before, after)
+            manifest = json.loads(
+                (Path(directory) / report.manifest_file).read_text(encoding="utf-8")
+            )
+            self.assertEqual(manifest["sheet_count"], len(result.sheets))
+            self.assertEqual(manifest["sheets"][0]["parts"][0]["source_file_name"], source.name)
 
 
     def test_reimport_validator_rejects_true_color_drift(self):

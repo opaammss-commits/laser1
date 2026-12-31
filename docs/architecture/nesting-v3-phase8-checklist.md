@@ -28,10 +28,19 @@
 8. [ ] Determinism: repeated same-job runs, stable instance IDs, stable manifest ordering, no output name collisions.
 9. [ ] Performance: increasing entity counts, high-vertex contours, many parts, many sheets, candidate-budget exhaustion, memory ceiling.
 10. [ ] Desktop: Windows sidecar build, Tauri token boundary, WebView2 workflow, offline startup, runtime memory capture, installer launch/uninstall.
-11. [ ] Real-world qualification: CorelDRAW/RDWorks-produced workshop DXFs supplied by the product owner and checked against expected machine-side behavior.
-12. [ ] Release: clean CI matrix, dependency audit, installer hash/size, installation on a clean Windows account, smoke test and rollback notes.
+11. [ ] Build the offline Windows sidecar/installer from this QA branch and verify artifact contents, PE imports, hashes, and installer launch on a clean Windows account.
+12. [ ] Real-world qualification: CorelDRAW/RDWorks-produced workshop DXFs supplied by the product owner and checked against expected machine-side behavior.
+13. [ ] Release: clean CI matrix, dependency audit, installer hash/size, installation on a clean Windows account, smoke test and rollback notes.
 
 ## Execution evidence
+
+- [x] Added a deterministic bounded-load regression using 24 generated parts; every requested part must be either placed or explicitly reported as unplaced.
+- [x] Added an engine-level regression proving a part cannot use another part's internal void as sheet capacity.
+- [x] Added an end-to-end import → nest → export regression that compares the source DXF SHA-256 before and after.
+- [x] Added the stress test to the CI Python test matrix.
+- [ ] Final full CI matrix for the latest Phase 8 head is still running; do not treat earlier/cancelled runs as final evidence.
+- [x] First offline installer run built the Python sidecar and identified a PE-audit false negative for Shapely's package-registered `Shapely.libs` DLL directory; the audit now models that documented runtime search directory explicitly.
+- [ ] Re-run offline installer qualification after the PE-audit correction and complete installer artifact/clean-machine checks.
 
 - Generated deterministic fixtures and automated adversarial tests can be qualified in CI.
 - Real CorelDRAW workshop files and machine-side interpretation require actual representative files and operator acceptance; generated fixtures cannot substitute for those checks.
