@@ -50,14 +50,23 @@ class UnplacedPart:
 
 
 @dataclass(frozen=True, slots=True)
+class LayoutValidationDiagnostic:
+    sheet_index: int
+    placement_index: int
+    code: str
+    message: str
+
+
+@dataclass(frozen=True, slots=True)
 class NestingResult:
     sheets: tuple[SheetLayout, ...]
     unplaced_parts: tuple[UnplacedPart, ...]
     candidate_evaluations: int
+    layout_diagnostics: tuple[LayoutValidationDiagnostic, ...] = ()
 
     @property
     def complete(self) -> bool:
-        return not self.unplaced_parts
+        return not self.unplaced_parts and not self.layout_diagnostics
 
 
 @dataclass(frozen=True, slots=True)
@@ -230,8 +239,24 @@ def nest_parts_multi_sheet(
                 ))
 
     layouts: list[SheetLayout] = []
+    layout_diagnostics: list[LayoutValidationDiagnostic] = []
     usable_area = bounds.width_mm * bounds.height_mm
     for index, placements in enumerate(working_sheets):
+        # Independent final validation: re-check each placement against the
+        # complete set of its peers, not merely the incremental insertion order.
+        for placement_index, placement in enumerate(placements):
+            peers = tuple(
+                item for peer_index, item in enumerate(placements)
+                if peer_index != placement_index
+            )
+            final_check = validate_placement_candidate(
+                placement, sheet_bounds=bounds, spacing_mm=spacing,
+                placed_parts=peers,
+            )
+            for diagnostic in final_check.diagnostics:
+                layout_diagnostics.append(LayoutValidationDiagnostic(
+                    index, placement_index, diagnostic.code, diagnostic.message,
+                ))
         material_area = sum(_part_material_area(item.source_part) for item in placements)
         waste_area = max(0.0, usable_area - material_area)
         layouts.append(SheetLayout(
@@ -242,4 +267,7 @@ def nest_parts_multi_sheet(
             material_area_mm2=material_area,
             waste_area_mm2=waste_area,
         ))
-    return NestingResult(tuple(layouts), tuple(unplaced), total_evaluations)
+    return NestingResult(
+        tuple(layouts), tuple(unplaced), total_evaluations,
+        tuple(layout_diagnostics),
+    )
