@@ -280,7 +280,7 @@ export function NestingView() {
                 <h2 id="nesting-import-title" className="font-semibold text-slate-900 dark:text-[#edf0f5]">فایل‌های ورودی</h2>
                 <p className="mt-1 text-xs text-slate-500 dark:text-[#8b96aa]">انتخاب هم‌زمان چند فایل DXF و تعیین تعداد مستقل هر فایل</p>
               </div>
-              <button type="button" className={secondaryButton} onClick={() => void addFiles()} disabled={isRunning}>
+              <button type="button" data-testid="nesting-add-files" className={secondaryButton} onClick={() => void addFiles()} disabled={isRunning}>
                 <FileUp className="h-4 w-4" /> افزودن فایل DXF
               </button>
             </div>
@@ -290,7 +290,7 @@ export function NestingView() {
                 <FileUp className="h-7 w-7 text-slate-400" />
                 <p className="mt-3 text-sm font-medium text-slate-700 dark:text-[#c5ccda]">هنوز فایلی انتخاب نشده است</p>
                 <p className="mt-1 text-xs text-slate-500 dark:text-[#7f8b9e]">فایل‌های دارای واحد نامشخص به انتخاب واحد نیاز دارند.</p>
-                <button type="button" className={`${primaryButton} mt-4`} onClick={() => void addFiles()} disabled={isRunning}>
+                <button type="button" data-testid="nesting-add-files" className={`${primaryButton} mt-4`} onClick={() => void addFiles()} disabled={isRunning}>
                   <Plus className="h-4 w-4" /> انتخاب فایل‌ها
                 </button>
               </div>
@@ -304,13 +304,13 @@ export function NestingView() {
                     </div>
                     <label className="text-xs text-slate-600 dark:text-[#a5b0c2]">
                       تعداد
-                      <input className={fieldClass} type="number" min={1} max={10000} step={1} value={file.quantity}
+                      <input data-testid={`nesting-file-quantity-${index}`} className={fieldClass} type="number" min={1} max={10000} step={1} value={file.quantity}
                         disabled={isRunning}
                         onChange={(event) => setFiles((current) => current.map((item) => item.fileToken === file.fileToken ? { ...item, quantity: Math.max(1, Math.min(10000, Number(event.target.value) || 1)) } : item))} />
                     </label>
                     <label className="text-xs text-slate-600 dark:text-[#a5b0c2]">
                       واحد فایل
-                      <select className={fieldClass} value={file.unitOverrideCode ?? ''} disabled={isRunning}
+                      <select data-testid={`nesting-file-unit-${index}`} className={fieldClass} value={file.unitOverrideCode ?? ''} disabled={isRunning}
                         onChange={(event) => setFiles((current) => current.map((item) => item.fileToken === file.fileToken ? { ...item, unitOverrideCode: event.target.value === '' ? undefined : Number(event.target.value) } : item))}>
                         <option value="">واحد درج‌شده در DXF</option>
                         <option value="4">میلی‌متر</option>
@@ -349,7 +349,7 @@ export function NestingView() {
               ] as const).map(([key, label, min, max, step]) => (
                 <label key={key} className="text-xs font-medium text-slate-600 dark:text-[#a5b0c2]">
                   {label}
-                  <input className={fieldClass} type="number" min={min} max={max} step={step} value={settings[key]}
+                  <input data-testid={`nesting-setting-${key}`} className={fieldClass} type="number" min={min} max={max} step={step} value={settings[key]}
                     disabled={isRunning}
                     onChange={(event) => updateSetting(key, Number(event.target.value) as never)} />
                 </label>
@@ -373,7 +373,7 @@ export function NestingView() {
             </label>
             {exportEnabled && (
               <div className="mt-3 space-y-3">
-                <button type="button" className={secondaryButton} onClick={() => void chooseOutputDirectory()} disabled={isRunning}>
+                <button type="button" data-testid="nesting-output-folder" className={secondaryButton} onClick={() => void chooseOutputDirectory()} disabled={isRunning}>
                   <FolderOpen className="h-4 w-4" /> انتخاب پوشه خروجی
                 </button>
                 <p className="text-xs text-slate-500 dark:text-[#8b96aa]">
@@ -381,7 +381,7 @@ export function NestingView() {
                 </p>
                 <label className="block text-xs text-slate-600 dark:text-[#a5b0c2]">
                   نام پروژه خروجی
-                  <input className={fieldClass} value={jobName} maxLength={80} disabled={isRunning} onChange={(event) => setJobName(event.target.value)} />
+                  <input data-testid="nesting-job-name" className={fieldClass} value={jobName} maxLength={80} disabled={isRunning} onChange={(event) => setJobName(event.target.value)} />
                 </label>
                 <label className="block text-xs text-slate-600 dark:text-[#a5b0c2]">
                   روش نام‌گذاری لایه‌ها و رنگ‌ها
@@ -414,12 +414,12 @@ export function NestingView() {
                 </div>
               )}
               {!isRunning ? (
-                <button type="button" className={`${primaryButton} w-full`} onClick={() => void startNesting()} disabled={busy || !files.length}>
+                <button type="button" data-testid="nesting-start" className={`${primaryButton} w-full`} onClick={() => void startNesting()} disabled={busy || !files.length}>
                   {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <RotateCw className="h-4 w-4" />}
                   شروع چیدمان واقعی
                 </button>
               ) : (
-                <button type="button" className="inline-flex w-full items-center justify-center gap-2 rounded-lg border border-rose-500/30 px-4 py-2.5 text-sm font-semibold text-rose-600 hover:bg-rose-50 dark:text-rose-300 dark:hover:bg-rose-950/20" onClick={() => void cancelNesting()}>
+                <button type="button" data-testid="nesting-cancel" className="inline-flex w-full items-center justify-center gap-2 rounded-lg border border-rose-500/30 px-4 py-2.5 text-sm font-semibold text-rose-600 hover:bg-rose-50 dark:text-rose-300 dark:hover:bg-rose-950/20" onClick={() => void cancelNesting()}>
                   <XCircle className="h-4 w-4" /> لغو عملیات
                 </button>
               )}
@@ -429,7 +429,7 @@ export function NestingView() {
       </div>
 
       {result && (
-        <section className="space-y-4" aria-labelledby="nesting-result-title">
+        <section data-testid="nesting-result" className="space-y-4" aria-labelledby="nesting-result-title">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 id="nesting-result-title" className="text-lg font-bold text-slate-900 dark:text-[#edf0f5]">نتیجه چیدمان</h2>
@@ -469,12 +469,12 @@ export function NestingView() {
 
           <div className="grid gap-4 xl:grid-cols-2">
             {result.sheets.map((sheet) => (
-              <article key={sheet.sheet_index} className={panelClass}>
+              <article data-testid={`nesting-sheet-${sheet.sheet_index}`} key={sheet.sheet_index} className={panelClass}>
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h3 className="font-semibold text-slate-900 dark:text-[#edf0f5]">ورق {sheet.sheet_index + 1}</h3>
                   <span className="text-xs text-slate-500 dark:text-[#8b96aa]">{sheet.parts.length.toLocaleString('fa-IR')} قطعه · پرت {formatPercent(sheet.waste_percent)}</span>
                 </div>
-                <div className="mt-3 h-64">
+                <div data-testid={`nesting-sheet-preview-${sheet.sheet_index}`} className="mt-3 h-64">
                   <SheetPreview parts={sheet.parts} />
                 </div>
                 <div className="mt-3 grid grid-cols-2 gap-2 text-xs">
@@ -497,7 +497,7 @@ export function NestingView() {
             ))}
           </div>
           {result.export && (
-            <div className="flex items-start gap-2 rounded-xl border border-emerald-500/20 bg-emerald-500/5 p-4 text-sm text-emerald-700 dark:text-emerald-300">
+            <div data-testid="nesting-export-success" className="flex items-start gap-2 rounded-xl border border-emerald-500/20 bg-emerald-500/5 p-4 text-sm text-emerald-700 dark:text-emerald-300">
               <ArrowDownToLine className="mt-0.5 h-4 w-4 shrink-0" />
               {result.export.sheets.length.toLocaleString('fa-IR')} فایل DXF پس از بازخوانی و اعتبارسنجی مجدد ذخیره شد؛ فایل فهرست: {result.export.manifest_file}
             </div>
