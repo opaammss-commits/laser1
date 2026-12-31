@@ -208,6 +208,45 @@ pub async fn pick_nesting_output_directory(app: tauri::AppHandle) -> Result<Opti
     }).await.map_err(|error| format!("Output folder selection task failed: {error}"))?
 }
 
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NestingLayerInfo {
+    pub layer_name: String,
+    pub entity_count: usize,
+}
+
+#[tauri::command]
+pub async fn inspect_nesting_file_layers(
+    supervisor: State<'_, Arc<SidecarSupervisor>>,
+    file_token: String,
+) -> Result<Vec<NestingLayerInfo>, String> {
+    let path = {
+        let registry = nesting_file_tokens().lock().map_err(|_| "Nesting file registry is unavailable".to_string())?;
+        registry.get(&file_token).cloned().ok_or_else(|| "Selected DXF token is expired. Please select the file again.".to_string())?
+    };
+    if !path.is_file() || path.extension().and_then(|value| value.to_str()).map(|value| value.eq_ignore_ascii_case("dxf")) != Some(true) {
+        return Err("Selected DXF file is no longer available.".to_string());
+    }
+    let sup = Arc::clone(supervisor.inner());
+    let report = tauri::async_runtime::spawn_blocking(move || sup.preview_dxf(path.to_string_lossy().into_owned(), None))
+        .await.map_err(|error| format!("DXF layer inspection task failed: {error}"))?
+        .map_err(|error| error.to_string())?;
+    if report.get("truncated").and_then(Value::as_bool).unwrap_or(false) {
+        return Err("DXF is too complex for complete layer inspection. Split the file or reduce its entity count.".to_string());
+    }
+    let paths = report.get("paths").and_then(Value::as_array).ok_or_else(|| "DXF preview did not return layer data.".to_string())?;
+    let mut counts = HashMap::<String, usize>::new();
+    for item in paths {
+        if let Some(layer) = item.get("layer").and_then(Value::as_str) {
+            if !layer.trim().is_empty() { *counts.entry(layer.to_string()).or_default() += 1; }
+        }
+    }
+    let mut layers = counts.into_iter().map(|(layer_name, entity_count)| NestingLayerInfo { layer_name, entity_count }).collect::<Vec<_>>();
+    layers.sort_by(|a, b| a.layer_name.to_lowercase().cmp(&b.layer_name.to_lowercase()));
+    if layers.is_empty() { return Err("No supported DXF paths with layer names were found.".to_string()); }
+    Ok(layers)
+}
+
 #[tauri::command]
 pub async fn run_nesting_job(
     supervisor: State<'_, Arc<SidecarSupervisor>>,
