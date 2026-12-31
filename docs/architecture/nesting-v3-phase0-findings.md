@@ -71,3 +71,7 @@ This issue predates Nesting V3 work and is outside the Phase 0 Nesting source sc
 | -32018 | NESTING_EXPORT_VERIFICATION_FAILED | Export was written but re-import validation failed; mark output invalid and do not report success. |
 
 The numeric assignments are reserved for the Nesting V1 contract and must be treated as stable once the runtime API ships. JSON-RPC standard errors remain reserved for framing, malformed JSON, invalid requests, unknown methods, invalid top-level params, and internal failures.
+
+## QA branch lockfile automation
+
+The repository's `.github/workflows/lockfiles.yml` runs on every `qa/**` push and regenerates the Python and Rust lockfiles. The Phase 0 branch therefore received an automatic `Cargo.lock` refresh (64 changed lines across transitive dependency version/checksum references). No dependency manifest or application source was changed by this workstream. This generated lockfile refresh is disclosed in PR #21 and is not a Nesting dependency selection.
