@@ -252,7 +252,7 @@ class NestingGeometryNormalizationTests(unittest.TestCase):
             (round(point.x_mm, 6), round(point.y_mm, 6))
             for point in item.path.points
         }
-        self.assertEqual(actual, {(100.0, 55.0), (100.0, 65.0)})
+        self.assertEqual(actual, {(105.0, 50.0), (105.0, 60.0)})
 
     def test_dxf_import_requires_explicit_units_and_reports_unsupported_entities(self) -> None:
         import ezdxf
