@@ -35,7 +35,8 @@ class NestingGeometryNormalizationTests(unittest.TestCase):
         self.assertEqual(result.source_handle, line.dxf.handle)
         self.assertFalse(result.closed)
         self.assertEqual((result.points[0].x_mm, result.points[0].y_mm), (25.4, 50.8))
-        self.assertEqual((result.points[-1].x_mm, result.points[-1].y_mm), (101.6, 152.4))
+        self.assertAlmostEqual(result.points[-1].x_mm, 101.6)
+        self.assertAlmostEqual(result.points[-1].y_mm, 152.4)
 
     def test_circle_is_closed_and_tighter_tolerance_adds_detail(self) -> None:
         import ezdxf
