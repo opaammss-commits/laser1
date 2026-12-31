@@ -31,6 +31,7 @@ from lasercalc_engine.nesting import (
     group_closed_contours,
     nest_parts_multi_sheet,
     export_nesting_result,
+    DxfExportCancelledError,
 )
 from lasercalc_engine.nesting.placement_engine import NestingCancelledError
 
@@ -651,6 +652,7 @@ class RpcServer:
                             job_name=export_options["job_name"],
                             mode=export_options.get("mode", "preserve_source_layers_colors"),
                             standard_layer_map=export_options.get("standard_layer_map"),
+                            cancel_check=handle.is_cancelled,
                         )
                     except Exception as exc:
                         export_error = str(exc)
@@ -689,7 +691,7 @@ class RpcServer:
                 }
                 notify("completed", 100, "completed" if result.complete else "incomplete", "Nesting job finished")
                 self._send_notification("job.result", {"job_id": job_id, "result": payload})
-            except NestingCancelledError as exc:
+            except (NestingCancelledError, DxfExportCancelledError) as exc:
                 finish_cancelled(str(exc))
             except Exception as exc:
                 logger.exception("Nesting job %s failed", job_id)
