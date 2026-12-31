@@ -9,6 +9,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "engine"))
 
 from lasercalc_engine.nesting import (
+    NestingCancelledError,
     nest_parts_multi_sheet,
 )
 from lasercalc_engine.nesting.geometry import Point2D
@@ -98,6 +99,38 @@ class NestingPlacementEngineTests(unittest.TestCase):
         second = self.run_nesting(parts)
         self.assertEqual(first, second)
         self.assertEqual(first.layout_diagnostics, ())
+
+    def test_progress_callback_reports_part_counts(self):
+        progress = []
+        result = nest_parts_multi_sheet(
+            [part(10, 10, "A"), part(10, 10, "B")],
+            sheet_width_mm=40,
+            sheet_height_mm=40,
+            edge_margin_mm=1,
+            spacing_mm=0.1,
+            rotation_step_degrees=90,
+            progress_callback=lambda index, total: progress.append((index, total)),
+        )
+        self.assertTrue(result.complete)
+        self.assertEqual(progress, [(0, 2), (1, 2)])
+
+    def test_cancellation_is_checked_before_and_during_candidate_search(self):
+        checks = []
+        def cancel_after_first_check():
+            checks.append(True)
+            return len(checks) > 1
+
+        with self.assertRaises(NestingCancelledError):
+            nest_parts_multi_sheet(
+                [part(10, 10, "A")],
+                sheet_width_mm=40,
+                sheet_height_mm=40,
+                edge_margin_mm=1,
+                spacing_mm=0.1,
+                rotation_step_degrees=90,
+                cancel_check=cancel_after_first_check,
+            )
+        self.assertGreaterEqual(len(checks), 2)
 
     def test_invalid_part_inputs_and_candidate_budget_are_rejected(self):
         with self.assertRaises(ValueError):
