@@ -37,6 +37,8 @@ class ImportedGeometryPath:
     source_handle: str | None
     layer: str
     instance_path: tuple[str, ...]
+    color_index: int | None = None
+    true_color: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -135,6 +137,16 @@ def import_dxf_geometry(
                     source_handle=source_handle,
                     layer=layer,
                     instance_path=instance_path,
+                    color_index=(
+                        int(entity.dxf.get("color"))
+                        if entity.dxf.get("color") not in (None, 0, 256)
+                        else None
+                    ),
+                    true_color=(
+                        int(entity.dxf.get("true_color"))
+                        if entity.dxf.get("true_color") is not None
+                        else None
+                    ),
                 )
             )
         except (GeometryNormalizationError, AttributeError, TypeError, ValueError) as exc:
