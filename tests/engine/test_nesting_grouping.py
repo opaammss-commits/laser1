@@ -43,7 +43,7 @@ class NestingContourGroupingTests(unittest.TestCase):
         result = group_closed_contours([
             _imported(first, source_index=0, instance_path=()),
             _imported(second, source_index=1, instance_path=()),
-        ])
+        ], {"0": "CUT"})
         self.assertTrue(result.ready)
         self.assertEqual(len(result.parts), 2)
         self.assertTrue(all(not part.internal_voids for part in result.parts))
@@ -57,7 +57,7 @@ class NestingContourGroupingTests(unittest.TestCase):
         result = group_closed_contours([
             _imported(outer, source_index=0, instance_path=provenance[1]),
             _imported(inner, source_index=0, instance_path=provenance[1]),
-        ])
+        ], {"0": "CUT"})
         self.assertTrue(result.ready)
         self.assertEqual(len(result.parts), 1)
         self.assertEqual(len(result.parts[0].internal_voids), 1)
@@ -72,7 +72,7 @@ class NestingContourGroupingTests(unittest.TestCase):
         result = group_closed_contours([
             _imported(outer, source_index=0, instance_path=()),
             _imported(inner, source_index=1, instance_path=()),
-        ])
+        ], {"0": "CUT"})
         self.assertFalse(result.ready)
         self.assertIn("ambiguous_nested_contours", {item.code for item in result.diagnostics})
         self.assertEqual(len(result.parts), 1)
@@ -86,7 +86,7 @@ class NestingContourGroupingTests(unittest.TestCase):
         result = group_closed_contours([
             _imported(first, source_index=0, instance_path=()),
             _imported(duplicate, source_index=1, instance_path=()),
-        ])
+        ], {"0": "CUT"})
         self.assertFalse(result.ready)
         self.assertIn("duplicate_contour", {item.code for item in result.diagnostics})
 
@@ -105,7 +105,7 @@ class NestingContourGroupingTests(unittest.TestCase):
                 result = group_closed_contours([
                     _imported(first, source_index=0, instance_path=()),
                     _imported(second, source_index=1, instance_path=()),
-                ])
+                ], {"0": "CUT"})
                 self.assertFalse(result.ready)
                 self.assertIn(
                     "touching_or_overlapping_contours",
@@ -117,9 +117,9 @@ class NestingContourGroupingTests(unittest.TestCase):
         line = doc.modelspace().add_line((0, 0), (10, 0))
         result = group_closed_contours([
             _imported(line, source_index=0, instance_path=()),
-        ])
+        ], {"0": "CUT"})
         self.assertFalse(result.ready)
-        self.assertIn("open_path", {item.code for item in result.diagnostics})
+        self.assertIn("open_cut_path", {item.code for item in result.diagnostics})
         self.assertEqual(result.parts, ())
 
 
