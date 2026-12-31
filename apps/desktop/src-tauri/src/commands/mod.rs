@@ -214,6 +214,8 @@ pub async fn run_nesting_job(
     output_directory_token: Option<String>,
     job_name: Option<String>,
     export_mode: Option<String>,
+    standard_cut_layer: Option<String>,
+    standard_cut_color_index: Option<u16>,
 ) -> Result<Value, String> {
     if files.is_empty() || files.len() > 200 {
         return Err("Select between 1 and 200 DXF files.".to_string());
@@ -246,12 +248,24 @@ pub async fn run_nesting_job(
     };
     drop(registry);
 
+    let selected_mode = export_mode.unwrap_or_else(|| "preserve_source_layers_colors".to_string());
+    let standard_layer_map = if selected_mode == "standardized_layers" {
+        let layer = standard_cut_layer.unwrap_or_else(|| "LASER_CUT".to_string());
+        let color = standard_cut_color_index.unwrap_or(1);
+        if layer.trim().is_empty() || layer.len() > 255 || !(1..=255).contains(&color) {
+            return Err("Standard cut layer and color are invalid.".to_string());
+        }
+        Some(serde_json::json!({"cut": {"layer": layer, "color_index": color}}))
+    } else {
+        None
+    };
     let export = if export_enabled {
         serde_json::json!({
             "enabled": true,
             "output_directory": output_directory,
             "job_name": job_name.unwrap_or_else(|| "nesting_job".to_string()),
-            "mode": export_mode.unwrap_or_else(|| "preserve_source_layers_colors".to_string()),
+            "mode": selected_mode,
+            "standard_layer_map": standard_layer_map,
         })
     } else {
         serde_json::json!({"enabled": false})
