@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowDownToLine,
@@ -132,6 +132,18 @@ export function NestingView() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const activeJobIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    activeJobIdRef.current = jobId;
+  }, [jobId]);
+
+  useEffect(() => () => {
+    const activeJobId = activeJobIdRef.current;
+    if (activeJobId) {
+      void cancelNestingJob(activeJobId).catch(() => undefined);
+    }
+  }, []);
 
   const isRunning = Boolean(jobId);
   const requestedPartCount = useMemo(
