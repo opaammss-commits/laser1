@@ -23,6 +23,7 @@ from lasercalc_engine.nesting.placement_config import (
     SheetUsableBounds,
     build_sheet_usable_bounds,
     generate_rotation_angles,
+    validate_part_spacing_mm,
 )
 
 __all__ = [
@@ -30,6 +31,7 @@ __all__ = [
     "SheetUsableBounds",
     "build_sheet_usable_bounds",
     "generate_rotation_angles",
+    "validate_part_spacing_mm",
     "DxfGeometryImportReport",
     "ImportedGeometryPath",
     "RejectedGeometryEntity",
