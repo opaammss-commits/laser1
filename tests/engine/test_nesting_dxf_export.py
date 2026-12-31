@@ -211,7 +211,7 @@ class NestingDxfExportTests(unittest.TestCase):
                     verify_exported_sheet(path, result.sheets[0], tolerance_mm=tolerance)
 
 
-    def test_open_operation_paths_are_blocked_instead_of_silently_dropped(self):
+    def test_mixed_open_and_closed_operations_survive_transform_export_and_reimport(self):
         import ezdxf
         from lasercalc_engine.nesting import group_closed_contours
 
@@ -226,16 +226,39 @@ class NestingDxfExportTests(unittest.TestCase):
                 dxfattribs={"layer": "CUT"},
             )
             doc.modelspace().add_line((2, 2), (18, 2), dxfattribs={"layer": "ENGRAVE"})
+            doc.modelspace().add_lwpolyline(
+                [(5, 5), (10, 5), (10, 10), (5, 10)], close=True,
+                dxfattribs={"layer": "SCORE"},
+            )
             doc.saveas(source)
 
             imported = import_dxf_geometry(source, tolerance_mm=0.05)
             self.assertTrue(imported.ready_for_nesting)
-            grouped = group_closed_contours(imported.paths, {"CUT": "CUT", "ENGRAVE": "VECTOR_ENGRAVE"})
+            grouped = group_closed_contours(imported.paths, {
+                "CUT": "CUT", "ENGRAVE": "VECTOR_ENGRAVE", "SCORE": "SCORE",
+            })
             self.assertTrue(grouped.ready)
             self.assertEqual(len(grouped.parts), 1)
-            self.assertEqual(len(grouped.parts[0].operation_paths), 1)
-            self.assertEqual(grouped.parts[0].operation_paths[0].operation, "VECTOR_ENGRAVE")
-            self.assertFalse(grouped.parts[0].operation_paths[0].closed)
+            self.assertEqual(
+                [(item.operation, item.closed) for item in grouped.parts[0].operation_paths],
+                [("VECTOR_ENGRAVE", False), ("SCORE", True)],
+            )
+            result = nest_parts_multi_sheet(
+                grouped.parts, sheet_width_mm=40, sheet_height_mm=40,
+                edge_margin_mm=1, spacing_mm=0.1, rotation_step_degrees=90,
+            )
+            self.assertTrue(result.complete)
+            self.assertEqual(len(result.sheets[0].placements[0].operation_paths), 2)
+            export = export_nesting_result(result, directory, job_name="mixed_operations")
+            self.assertTrue(export.sheets[0].verified)
+            self.assertEqual(export.total_entities, 3)
+            import ezdxf
+            output = ezdxf.readfile(Path(directory) / export.sheets[0].file_name)
+            entities = list(output.modelspace())
+            self.assertEqual([entity.dxf.layer for entity in entities], ["CUT", "ENGRAVE", "SCORE"])
+            self.assertEqual([bool(entity.closed) for entity in entities], [True, False, True])
+            manifest = json.loads((Path(directory) / export.manifest_file).read_text(encoding="utf-8"))
+            self.assertEqual(manifest["sheets"][0]["parts"][0]["operation_path_count"], 2)
 
 
     def test_reimport_validator_rejects_true_color_drift(self):
