@@ -1,0 +1,245 @@
+"""Deterministic bounded greedy multi-sheet placement for Nesting V3.
+
+This is a first complete placement baseline, not a claim of globally optimal
+nesting. It searches stable edge-aligned candidate positions, validates every
+candidate independently, and allocates another sheet only when existing sheets
+cannot accept the next part within the configured search budget.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from math import isfinite
+
+from shapely.geometry import Polygon
+
+from lasercalc_engine.nesting.grouping import PartGeometry
+from lasercalc_engine.nesting.placement_config import (
+    PlacementSettingsError,
+    SheetUsableBounds,
+    build_sheet_usable_bounds,
+    generate_rotation_angles,
+    validate_part_spacing_mm,
+)
+from lasercalc_engine.nesting.placement_geometry import (
+    PlacementGeometryError,
+    PlacedPartGeometry,
+    transform_part_geometry,
+    validate_placement_candidate,
+)
+
+
+DEFAULT_MAX_CANDIDATES_PER_PART = 20_000
+MAX_CANDIDATES_PER_PART = 100_000
+
+
+@dataclass(frozen=True, slots=True)
+class SheetLayout:
+    sheet_index: int
+    usable_bounds: SheetUsableBounds
+    placements: tuple[PlacedPartGeometry, ...]
+    usable_area_mm2: float
+    material_area_mm2: float
+    waste_area_mm2: float
+
+
+@dataclass(frozen=True, slots=True)
+class UnplacedPart:
+    part_index: int
+    code: str
+    message: str
+
+
+@dataclass(frozen=True, slots=True)
+class NestingResult:
+    sheets: tuple[SheetLayout, ...]
+    unplaced_parts: tuple[UnplacedPart, ...]
+    candidate_evaluations: int
+
+    @property
+    def complete(self) -> bool:
+        return not self.unplaced_parts
+
+
+@dataclass(frozen=True, slots=True)
+class _Candidate:
+    placement: PlacedPartGeometry
+    score: tuple[float, float, float, float, float]
+
+
+def _outer_polygon(placement: PlacedPartGeometry) -> Polygon:
+    return Polygon([(point.x_mm, point.y_mm) for point in placement.outer_points])
+
+
+def _part_material_area(part: PartGeometry) -> float:
+    return max(0.0, part.outer.area_mm2 - sum(void.area_mm2 for void in part.internal_voids))
+
+
+def _candidate_origins(
+    bounds: SheetUsableBounds,
+    placed: tuple[PlacedPartGeometry, ...],
+    candidate_width: float,
+    candidate_height: float,
+    spacing: float,
+) -> tuple[tuple[float, float], ...]:
+    xs = {bounds.min_x_mm}
+    ys = {bounds.min_y_mm}
+    for item in placed:
+        min_x, min_y, max_x, max_y = item.bounds_mm
+        xs.add(max_x + spacing)
+        xs.add(min_x - candidate_width - spacing)
+        ys.add(max_y + spacing)
+        ys.add(min_y - candidate_height - spacing)
+    return tuple(sorted(
+        ((x, y) for x in xs for y in ys),
+        key=lambda point: (point[1], point[0]),
+    ))
+
+
+def _find_best_candidate(
+    part: PartGeometry,
+    *,
+    bounds: SheetUsableBounds,
+    placed: tuple[PlacedPartGeometry, ...],
+    angles: tuple[float, ...],
+    spacing: float,
+    max_candidates: int,
+) -> tuple[PlacedPartGeometry | None, int, bool]:
+    best: _Candidate | None = None
+    evaluated = 0
+    for angle in angles:
+        rotated = transform_part_geometry(
+            part, rotation_degrees=angle, offset_x_mm=0.0, offset_y_mm=0.0
+        )
+        min_x, min_y, max_x, max_y = rotated.bounds_mm
+        width, height = max_x - min_x, max_y - min_y
+        origins = _candidate_origins(bounds, placed, width, height, spacing)
+        for anchor_x, anchor_y in origins:
+            if evaluated >= max_candidates:
+                return (best.placement if best else None), evaluated, True
+            evaluated += 1
+            candidate = transform_part_geometry(
+                part,
+                rotation_degrees=angle,
+                offset_x_mm=anchor_x - min_x,
+                offset_y_mm=anchor_y - min_y,
+            )
+            validation = validate_placement_candidate(
+                candidate,
+                sheet_bounds=bounds,
+                spacing_mm=spacing,
+                placed_parts=placed,
+            )
+            if not validation.valid:
+                continue
+            bx1, by1, bx2, by2 = candidate.bounds_mm
+            # Compact toward the bottom-left, then use rotation as a stable tie-break.
+            score = (by2, bx2, by1, bx1, angle)
+            if best is None or score < best.score:
+                best = _Candidate(candidate, score)
+    return (best.placement if best else None), evaluated, False
+
+
+def nest_parts_multi_sheet(
+    parts: tuple[PartGeometry, ...] | list[PartGeometry],
+    *,
+    sheet_width_mm: float,
+    sheet_height_mm: float,
+    edge_margin_mm: float,
+    spacing_mm: float,
+    rotation_step_degrees: float,
+    max_candidates_per_part: int = DEFAULT_MAX_CANDIDATES_PER_PART,
+) -> NestingResult:
+    """Place parts in deterministic order across as many sheets as required.
+
+    Parts are never placed in another part's void. The search is bounded per
+    input part, and every accepted placement passes the same independent
+    collision and sheet-boundary validator exposed by the geometry layer.
+    """
+    if not isinstance(parts, (tuple, list)):
+        raise PlacementGeometryError("parts must be a tuple or list of PartGeometry values")
+    if any(not isinstance(part, PartGeometry) for part in parts):
+        raise PlacementGeometryError("Every input must be a validated PartGeometry")
+    if isinstance(max_candidates_per_part, bool) or not isinstance(max_candidates_per_part, int):
+        raise PlacementGeometryError("max_candidates_per_part must be an integer")
+    if not 1 <= max_candidates_per_part <= MAX_CANDIDATES_PER_PART:
+        raise PlacementGeometryError(
+            f"max_candidates_per_part must be between 1 and {MAX_CANDIDATES_PER_PART}"
+        )
+    try:
+        bounds = build_sheet_usable_bounds(sheet_width_mm, sheet_height_mm, edge_margin_mm)
+        spacing = validate_part_spacing_mm(spacing_mm)
+        angles = generate_rotation_angles(rotation_step_degrees)
+    except PlacementSettingsError as exc:
+        raise PlacementGeometryError(str(exc)) from exc
+
+    working_sheets: list[list[PlacedPartGeometry]] = []
+    unplaced: list[UnplacedPart] = []
+    total_evaluations = 0
+
+    for part_index, part in enumerate(parts):
+        part_start_evaluations = total_evaluations
+        chosen: tuple[int, PlacedPartGeometry] | None = None
+        exhausted = False
+        for sheet_index, sheet_placements in enumerate(working_sheets):
+            placement, evaluated, budget_exhausted = _find_best_candidate(
+                part,
+                bounds=bounds,
+                placed=tuple(sheet_placements),
+                angles=angles,
+                spacing=spacing,
+                max_candidates=max_candidates_per_part - (total_evaluations - part_start_evaluations),
+            )
+            total_evaluations += evaluated
+            if placement is not None:
+                chosen = (sheet_index, placement)
+                break
+            if budget_exhausted:
+                exhausted = True
+                break
+
+        if chosen is None and not exhausted:
+            placement, evaluated, budget_exhausted = _find_best_candidate(
+                part,
+                bounds=bounds,
+                placed=(),
+                angles=angles,
+                spacing=spacing,
+                max_candidates=max_candidates_per_part - (total_evaluations - part_start_evaluations),
+            )
+            total_evaluations += evaluated
+            if placement is not None:
+                working_sheets.append([placement])
+                chosen = (len(working_sheets) - 1, placement)
+            elif budget_exhausted:
+                exhausted = True
+
+        if chosen is not None:
+            sheet_index, placement = chosen
+            if sheet_index < len(working_sheets) and placement not in working_sheets[sheet_index]:
+                working_sheets[sheet_index].append(placement)
+        else:
+            if exhausted:
+                unplaced.append(UnplacedPart(
+                    part_index, "search_budget_exhausted",
+                    "Candidate search reached the configured per-part evaluation limit.",
+                ))
+            else:
+                unplaced.append(UnplacedPart(
+                    part_index, "part_does_not_fit",
+                    "Part cannot fit within the usable sheet bounds at any permitted rotation.",
+                ))
+
+    layouts: list[SheetLayout] = []
+    usable_area = bounds.width_mm * bounds.height_mm
+    for index, placements in enumerate(working_sheets):
+        material_area = sum(_part_material_area(item.source_part) for item in placements)
+        waste_area = max(0.0, usable_area - material_area)
+        layouts.append(SheetLayout(
+            sheet_index=index,
+            usable_bounds=bounds,
+            placements=tuple(placements),
+            usable_area_mm2=usable_area,
+            material_area_mm2=material_area,
+            waste_area_mm2=waste_area,
+        ))
+    return NestingResult(tuple(layouts), tuple(unplaced), total_evaluations)
