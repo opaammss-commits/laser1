@@ -8,7 +8,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "engine"))
 
-from lasercalc_engine.nesting.placement_config import (
+from lasercalc_engine.nesting import (
     PlacementSettingsError,
     build_sheet_usable_bounds,
     generate_rotation_angles,
