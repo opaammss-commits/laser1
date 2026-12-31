@@ -135,11 +135,13 @@ jobs:
             "-OutputPath", "test-results/windows-runtime-metadata.json",
             "-StopFile", "test-results/stop-runtime-sampler",
             "-DurationSeconds", "180"
-          ) -PassThru -WindowStyle Hidden
+          ) -PassThru -WindowStyle Hidden `
+            -RedirectStandardOutput "test-results/runtime-sampler.stdout.log" `
+            -RedirectStandardError "test-results/runtime-sampler.stderr.log"
           npx wdio run wdio.conf.mjs 2>&1 | Tee-Object -FilePath test-results/webview2-e2e.log
           $testExit = $LASTEXITCODE
           New-Item -ItemType File -Force -Path test-results/stop-runtime-sampler | Out-Null
-          try { Wait-Process -Id $sampler.Id -Timeout 20 -ErrorAction Stop } catch {
+          try { Wait-Process -Id $sampler.Id -Timeout 60 -ErrorAction Stop } catch {
             Stop-Process -Id $sampler.Id -Force -ErrorAction SilentlyContinue
           }
           if ($testExit -ne 0) { exit $testExit }
@@ -167,6 +169,8 @@ jobs:
           path: |
             test-results/webview2-e2e.log
             test-results/windows-runtime-metadata.json
+            test-results/runtime-sampler.stdout.log
+            test-results/runtime-sampler.stderr.log
           if-no-files-found: error
           retention-days: 14
   contracts-frontend-python:
