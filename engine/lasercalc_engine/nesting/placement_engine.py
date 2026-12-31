@@ -8,10 +8,6 @@ cannot accept the next part within the configured search budget.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from math import isfinite
-
-from shapely.geometry import Polygon
-
 from lasercalc_engine.nesting.grouping import PartGeometry
 from lasercalc_engine.nesting.placement_config import (
     PlacementSettingsError,
