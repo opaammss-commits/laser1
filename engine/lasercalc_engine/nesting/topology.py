@@ -27,6 +27,11 @@ class ValidatedContour:
     bounds_mm: tuple[float, float, float, float]
     source_entity_type: str
     source_handle: str | None
+    source_layer: str = "0"
+    source_color_index: int | None = None
+    source_true_color: int | None = None
+    source_index: int | None = None
+    instance_path: tuple[str, ...] = ()
 
 
 def validate_closed_contour(path: NormalizedPath) -> ValidatedContour:
