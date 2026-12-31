@@ -220,6 +220,8 @@ pub async fn run_nesting_job(
     export_mode: Option<String>,
     standard_cut_layer: Option<String>,
     standard_cut_color_index: Option<u16>,
+    standard_engrave_layer: Option<String>,
+    standard_score_layer: Option<String>,
 ) -> Result<Value, String> {
     if operation_mapping.is_empty()
         || operation_mapping.iter().any(|(layer, operation)| {
@@ -266,13 +268,17 @@ pub async fn run_nesting_job(
     let standard_layer_map = if selected_mode == "standardized_layers" {
         let layer = standard_cut_layer.unwrap_or_else(|| "LASER_CUT".to_string());
         let color = standard_cut_color_index.unwrap_or(1);
-        if layer.trim().is_empty() || layer.len() > 255 || !(1..=255).contains(&color) {
+        let engrave_layer = standard_engrave_layer.unwrap_or_else(|| "LASER_ENGRAVE".to_string());
+        let score_layer = standard_score_layer.unwrap_or_else(|| "LASER_SCORE".to_string());
+        if layer.trim().is_empty() || layer.len() > 255 || engrave_layer.trim().is_empty()
+            || engrave_layer.len() > 255 || score_layer.trim().is_empty() || score_layer.len() > 255
+            || !(1..=255).contains(&color) {
             return Err("Standard cut layer and color are invalid.".to_string());
         }
         Some(serde_json::json!({
             "cut": {"layer": layer, "color_index": color},
-            "vector_engrave": {"layer": "LASER_ENGRAVE", "color_index": 3},
-            "score": {"layer": "LASER_SCORE", "color_index": 5}
+            "vector_engrave": {"layer": engrave_layer, "color_index": 3},
+            "score": {"layer": score_layer, "color_index": 5}
         }))
     } else {
         None
