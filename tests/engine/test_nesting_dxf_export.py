@@ -88,6 +88,10 @@ class NestingDxfExportTests(unittest.TestCase):
             self.assertEqual(manifest["sheet_count"], 1)
             self.assertEqual(manifest["sheets"][0]["parts"][0]["source_file_name"], "sample_part.dxf")
             self.assertEqual(manifest["sheets"][0]["parts"][0]["contour_count"], 2)
+            self.assertEqual(
+                [item["source_layer"] for item in manifest["sheets"][0]["parts"][0]["contours"]],
+                ["CUT_OUTER", "CUT_HOLES"],
+            )
 
     def test_standardized_layer_mode_requires_explicit_mapping(self):
         result = sample_result()
