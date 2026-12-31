@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import sys
+from dataclasses import replace
 import unittest
 from pathlib import Path
 
@@ -132,6 +133,18 @@ class NestingPlacementGeometryTests(unittest.TestCase):
             touching, sheet_bounds=self.sheet, spacing_mm=0, placed_parts=(first,)
         )
         self.assertTrue(result.valid)
+
+    def test_validator_recomputes_bounds_instead_of_trusting_metadata(self):
+        candidate = transform_part_geometry(
+            square_part(0, 0, 10, 10), rotation_degrees=0,
+            offset_x_mm=0, offset_y_mm=0,
+        )
+        forged = replace(candidate, bounds_mm=(2.0, 2.0, 12.0, 12.0))
+        result = validate_placement_candidate(
+            forged, sheet_bounds=self.sheet, spacing_mm=0
+        )
+        self.assertFalse(result.valid)
+        self.assertIn("outside_sheet_bounds", {item.code for item in result.diagnostics})
 
     def test_invalid_rotation_is_rejected(self):
         with self.assertRaises(PlacementGeometryError):
