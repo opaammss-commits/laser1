@@ -8,12 +8,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "engine"))
 
-try:
-    import ezdxf  # noqa: F401
-    import shapely  # noqa: F401
-except ImportError:
-    raise unittest.SkipTest("DXF and geometry test extras are not installed")
-
 from lasercalc_engine.nesting.dxf_import import ImportedGeometryPath
 from lasercalc_engine.nesting.geometry import normalize_dxf_entity
 from lasercalc_engine.nesting.grouping import group_closed_contours
@@ -30,8 +24,17 @@ def _imported(entity, *, source_index: int, instance_path: tuple[str, ...]):
 
 
 class NestingContourGroupingTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        try:
+            import ezdxf
+            import shapely  # noqa: F401
+        except ImportError:
+            raise unittest.SkipTest("DXF and geometry test extras are not installed")
+        cls.ezdxf = ezdxf
+
     def test_disjoint_contours_become_independent_parts(self):
-        doc = ezdxf.new("R2013")
+        doc = self.ezdxf.new("R2013")
         msp = doc.modelspace()
         first = msp.add_lwpolyline([(0, 0), (10, 0), (10, 10), (0, 10)], close=True)
         second = msp.add_lwpolyline([(20, 0), (30, 0), (30, 10), (20, 10)], close=True)
