@@ -545,7 +545,7 @@ class SidecarSubprocessTests(unittest.TestCase):
 
                 request = {
                     "schema_version": "nesting-rpc-v1",
-                    "all_contours_are_cut": True,
+                    "operation_mapping": {"CUT": "CUT"},
                     "files": [
                         {"file_path": str(first), "quantity": 2},
                         {"file_path": str(second), "quantity": 1},
@@ -638,7 +638,7 @@ class SidecarSubprocessTests(unittest.TestCase):
                 },
                 {
                     "schema_version": "nesting-rpc-v1",
-                    "all_contours_are_cut": False,
+                    "operation_mapping": {},
                     "files": [{"file_path": "x.dxf", "quantity": 1}],
                     "settings": {
                         "sheet_width_mm": 600, "sheet_height_mm": 900,
@@ -649,7 +649,7 @@ class SidecarSubprocessTests(unittest.TestCase):
                 },
                 {
                     "schema_version": "nesting-rpc-v1",
-                    "all_contours_are_cut": True,
+                    "operation_mapping": {"CUT": "CUT"},
                     "files": [{"file_path": "x.dxf", "quantity": 1}],
                     "settings": {
                         "sheet_width_mm": True, "sheet_height_mm": 900,
