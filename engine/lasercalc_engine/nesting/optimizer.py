@@ -7,7 +7,10 @@ from typing import Callable, Sequence
 from lasercalc_engine.nesting.grouping import PartGeometry
 from lasercalc_engine.nesting.placement_engine import (
     DEFAULT_MAX_CANDIDATES_PER_PART,
-    NestingCancelledError, NestingResult, UnplacedPart, nest_parts_multi_sheet,
+    NestingCancelledError,
+    NestingResult,
+    UnplacedPart,
+    nest_parts_multi_sheet,
 )
 
 DEFAULT_OPTIMIZATION_STRATEGIES = 5
@@ -22,14 +25,26 @@ def _metrics(part: PartGeometry) -> tuple[float, float, float, float]:
     height = max(0.0, bounds[3] - bounds[1])
     area = max(0.0, part.outer.area_mm2 - sum(v.area_mm2 for v in part.internal_voids))
     points = part.outer.points
-    perimeter = sum(hypot(b.x_mm - a.x_mm, b.y_mm - a.y_mm) for a, b in zip(points, points[1:]))
+    perimeter = sum(
+        hypot(b.x_mm - a.x_mm, b.y_mm - a.y_mm)
+        for a, b in zip(points, points[1:])
+    )
     return area, perimeter, max(width, height), max(width, height) / max(min(width, height), 1e-9)
 
 
 def _objective(result: NestingResult) -> tuple[float, ...]:
     waste = sum(sheet.waste_area_mm2 for sheet in result.sheets)
-    height = sum(max((p.bounds_mm[3] - sheet.usable_bounds.min_y_mm for p in sheet.placements), default=0.0) for sheet in result.sheets)
-    return (float(len(result.unplaced_parts)), float(len(result.sheets)), waste, height, float(result.candidate_evaluations))
+    height = sum(
+        max((placed.bounds_mm[3] - sheet.usable_bounds.min_y_mm for placed in sheet.placements), default=0.0)
+        for sheet in result.sheets
+    )
+    return (
+        float(len(result.unplaced_parts)),
+        float(len(result.sheets)),
+        waste,
+        height,
+        float(result.candidate_evaluations),
+    )
 
 
 def _strategies(parts: Sequence[PartGeometry]) -> tuple[tuple[str, tuple[int, ...]], ...]:
@@ -43,24 +58,25 @@ def _strategies(parts: Sequence[PartGeometry]) -> tuple[tuple[str, tuple[int, ..
         ("compactness", tuple(sorted(indices, key=lambda i: (metrics[i][3], -metrics[i][0], i)))),
     )
     seen: set[tuple[int, ...]] = set()
-    result = []
+    unique = []
     for name, order in candidates:
         if order not in seen:
             seen.add(order)
-            result.append((name, order))
-    return tuple(result)
+            unique.append((name, order))
+    return tuple(unique)
 
 
 def nest_parts_optimized(
     parts: tuple[PartGeometry, ...] | list[PartGeometry],
     *,
     max_optimization_strategies: int = DEFAULT_OPTIMIZATION_STRATEGIES,
+    max_total_candidate_evaluations: int = DEFAULT_MAX_TOTAL_CANDIDATE_EVALUATIONS,
     cancel_check: Callable[[], bool] | None = None,
     progress_callback: Callable[[int, int], None] | None = None,
     **placement_options: object,
 ) -> NestingResult:
-    """Compare deterministic ordering heuristics under bounded per-run budgets."""
-    if not isinstance(parts, (tuple, list)) or any(not isinstance(p, PartGeometry) for p in parts):
+    """Compare deterministic ordering heuristics under one aggregate search budget."""
+    if not isinstance(parts, (tuple, list)) or any(not isinstance(part, PartGeometry) for part in parts):
         raise ValueError("parts must contain only validated PartGeometry values")
     if isinstance(max_optimization_strategies, bool) or not isinstance(max_optimization_strategies, int):
         raise ValueError("max_optimization_strategies must be an integer")
@@ -68,6 +84,21 @@ def nest_parts_optimized(
         raise ValueError(f"max_optimization_strategies must be in [1, {MAX_OPTIMIZATION_STRATEGIES}]")
 
     strategies = _strategies(parts)[:max_optimization_strategies]
+    if isinstance(max_total_candidate_evaluations, bool) or not isinstance(max_total_candidate_evaluations, int):
+        raise ValueError("max_total_candidate_evaluations must be an integer")
+    minimum_budget = max(len(parts), 1) * len(strategies)
+    if not minimum_budget <= max_total_candidate_evaluations <= MAX_TOTAL_CANDIDATE_EVALUATIONS:
+        raise ValueError(
+            f"max_total_candidate_evaluations must be between {minimum_budget} and "
+            f"{MAX_TOTAL_CANDIDATE_EVALUATIONS}"
+        )
+
+    per_part_budget = max_total_candidate_evaluations // len(strategies) // max(len(parts), 1)
+    requested_budget = placement_options.get("max_candidates_per_part", DEFAULT_MAX_CANDIDATES_PER_PART)
+    if isinstance(requested_budget, bool) or not isinstance(requested_budget, int) or requested_budget < 1:
+        raise ValueError("max_candidates_per_part must be a positive integer")
+    placement_options["max_candidates_per_part"] = min(requested_budget, per_part_budget)
+
     best: NestingResult | None = None
     best_score: tuple[float, ...] | None = None
     total = max(len(parts), 1) * len(strategies)
@@ -75,15 +106,17 @@ def nest_parts_optimized(
     for strategy_index, (_name, order) in enumerate(strategies):
         if cancel_check is not None and cancel_check():
             raise NestingCancelledError("Nesting optimization cancelled between strategies")
-        ordered = tuple(parts[index] for index in order)
+        ordered_parts = tuple(parts[index] for index in order)
 
         def report_progress(index: int, count: int) -> None:
             if progress_callback is not None:
                 progress_callback(strategy_index * max(count, 1) + index, total)
 
         result = nest_parts_multi_sheet(
-            ordered, cancel_check=cancel_check,
-            progress_callback=report_progress, **placement_options,
+            ordered_parts,
+            cancel_check=cancel_check,
+            progress_callback=report_progress,
+            **placement_options,
         )
         result = NestingResult(
             sheets=result.sheets,
