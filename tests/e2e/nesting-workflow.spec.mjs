@@ -29,7 +29,7 @@ describe('LaserCalc Nesting V3 end-to-end workflow', () => {
     });
 
     await byTestId('nesting-job-name').setValue('nesting_e2e');
-    await byTestId('nesting-operation-mapping').setValue('{"CUT":"CUT"}');
+    await byTestId('nesting-operation-mapping').setValue('{"CUT_A":"CUT","CUT_B":"CUT","ENGRAVE":"VECTOR_ENGRAVE","SCORE":"SCORE","GUIDE":"IGNORE"}');
     await byTestId('nesting-start').click();
 
     await byTestId('nesting-result').waitForDisplayed({ timeout: 90000 });
@@ -55,6 +55,13 @@ describe('LaserCalc Nesting V3 end-to-end workflow', () => {
     assert.equal(manifest.sheets.length, 2);
     assert.deepEqual(manifest.sheets.map((sheet) => sheet.file_name).sort(), exportedDxfs.sort());
     assert.equal(manifest.sheets.reduce((sum, sheet) => sum + sheet.parts.length, 0), 3);
+    const manifestParts = manifest.sheets.flatMap((sheet) => sheet.parts);
+    assert.ok(manifestParts.every((part) => part.operation_path_count === 2),
+      'each part must retain both the open engraving path and closed score path');
+    assert.ok(manifestParts.every((part) => part.operations.some((operation) => operation.operation === 'VECTOR_ENGRAVE' && operation.closed === false)));
+    assert.ok(manifestParts.every((part) => part.operations.some((operation) => operation.operation === 'SCORE' && operation.closed === true)));
+    assert.equal(manifest.ignored_source_entities.length, 2,
+      'explicitly ignored source entities must be recorded in the manifest');
   });
 
   it('runs the verified UI/RPC workflow with DXF export disabled', async () => {
@@ -71,7 +78,7 @@ describe('LaserCalc Nesting V3 end-to-end workflow', () => {
 
     await byTestId('nesting-setting-sheet_width_mm').setValue('100');
     await byTestId('nesting-setting-sheet_height_mm').setValue('100');
-    await byTestId('nesting-operation-mapping').setValue('{"CUT":"CUT"}');
+    await byTestId('nesting-operation-mapping').setValue('{"CUT_A":"CUT","CUT_B":"CUT","ENGRAVE":"VECTOR_ENGRAVE","SCORE":"SCORE","GUIDE":"IGNORE"}');
 
     const exportToggle = byTestId('nesting-export-enabled');
     if (await exportToggle.isSelected()) await exportToggle.click();
