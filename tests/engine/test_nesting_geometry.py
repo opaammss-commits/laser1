@@ -134,5 +134,71 @@ class NestingGeometryNormalizationTests(unittest.TestCase):
             )
 
 
+    def test_valid_closed_contour_returns_area_bounds_and_provenance(self) -> None:
+        import ezdxf
+        from lasercalc_engine.nesting.geometry import normalize_dxf_entity
+        from lasercalc_engine.nesting.topology import validate_closed_contour
+
+        doc = ezdxf.new("R2013")
+        entity = doc.modelspace().add_lwpolyline(
+            [(0, 0), (10, 0), (10, 5), (0, 5)],
+            close=True,
+            dxfattribs={"layer": "CUT"},
+        )
+        normalized = normalize_dxf_entity(
+            entity, millimeters_per_unit=1, tolerance_mm=0.1
+        )
+        contour = validate_closed_contour(normalized)
+        self.assertAlmostEqual(contour.area_mm2, 50.0)
+        self.assertEqual(contour.bounds_mm, (0.0, 0.0, 10.0, 5.0))
+        self.assertEqual(contour.source_entity_type, "LWPOLYLINE")
+        self.assertEqual(contour.source_handle, entity.dxf.handle)
+
+    def test_open_and_degenerate_paths_are_rejected_as_contours(self) -> None:
+        import ezdxf
+        from lasercalc_engine.nesting.geometry import normalize_dxf_entity
+        from lasercalc_engine.nesting.topology import (
+            GeometryTopologyError,
+            validate_closed_contour,
+        )
+
+        doc = ezdxf.new("R2013")
+        msp = doc.modelspace()
+        open_line = msp.add_line((0, 0), (10, 0))
+        flat_loop = msp.add_lwpolyline(
+            [(0, 0), (5, 0), (10, 0)], close=True
+        )
+        open_path = normalize_dxf_entity(
+            open_line, millimeters_per_unit=1, tolerance_mm=0.1
+        )
+        degenerate_path = normalize_dxf_entity(
+            flat_loop, millimeters_per_unit=1, tolerance_mm=0.1
+        )
+        with self.assertRaisesRegex(GeometryTopologyError, "Open paths"):
+            validate_closed_contour(open_path)
+        with self.assertRaises(GeometryTopologyError):
+            validate_closed_contour(degenerate_path)
+
+    def test_self_intersecting_bow_tie_is_rejected(self) -> None:
+        import ezdxf
+        from lasercalc_engine.nesting.geometry import normalize_dxf_entity
+        from lasercalc_engine.nesting.topology import (
+            GeometryTopologyError,
+            validate_closed_contour,
+        )
+
+        doc = ezdxf.new("R2013")
+        entity = doc.modelspace().add_lwpolyline(
+            [(0, 0), (10, 10), (0, 10), (10, 0)],
+            close=True,
+        )
+        normalized = normalize_dxf_entity(
+            entity, millimeters_per_unit=1, tolerance_mm=0.1
+        )
+        with self.assertRaisesRegex(GeometryTopologyError, "Invalid contour topology"):
+            validate_closed_contour(normalized)
+
+
+
 if __name__ == "__main__":
     unittest.main()
