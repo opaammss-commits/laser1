@@ -29,7 +29,7 @@ describe('LaserCalc Nesting V3 end-to-end workflow', () => {
     });
 
     await byTestId('nesting-job-name').setValue('nesting_e2e');
-    await byTestId('nesting-confirm-cut-contours').click();
+    await byTestId('nesting-operation-mapping').setValue('{"CUT":"CUT"}');
     await byTestId('nesting-start').click();
 
     await byTestId('nesting-result').waitForDisplayed({ timeout: 90000 });
@@ -71,7 +71,7 @@ describe('LaserCalc Nesting V3 end-to-end workflow', () => {
 
     await byTestId('nesting-setting-sheet_width_mm').setValue('100');
     await byTestId('nesting-setting-sheet_height_mm').setValue('100');
-    await byTestId('nesting-confirm-cut-contours').click();
+    await byTestId('nesting-operation-mapping').setValue('{"CUT":"CUT"}');
 
     const exportToggle = byTestId('nesting-export-enabled');
     if (await exportToggle.isSelected()) await exportToggle.click();
