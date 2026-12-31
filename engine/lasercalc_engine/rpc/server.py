@@ -605,7 +605,7 @@ class RpcServer:
 
                 def placement_progress(index: int, total: int) -> None:
                     percent = 30 + int((index / max(total, 1)) * 50)
-                    notify("placement", percent, "running", f"Placed {index} of {total} parts")
+                    notify("optimization", percent, "running", f"Comparing layout strategies: {index} of {total} part evaluations")
 
                 result = nest_parts_optimized(
                     imported_parts,
