@@ -84,3 +84,17 @@ The first placement implementation is blocked until Phase 1 grouping and its Win
 - Added regression tests for rotation, void preservation, forbidden hole nesting, configured spacing, valid clearance, and sheet-edge margin.
 - The new placement geometry test module is included in the Python CI command.
 - This slice still does not search for or choose placements. Candidate generation, scoring, bounded optimization, and multi-sheet allocation remain open.
+
+
+## Third implementation slice — deterministic multi-sheet engine
+
+- Added `nest_parts_multi_sheet` as a LaserCalc-owned baseline engine.
+- Uses deterministic rotation candidates and stable edge-aligned placement candidates.
+- Searches existing sheets first and allocates a new sheet only when no valid candidate is found on current sheets.
+- Candidate evaluation is bounded per part (default 20,000; hard maximum 100,000) to prevent unbounded work.
+- Candidate scoring compacts layouts toward the bottom-left by minimizing the resulting top edge, then right edge, then stable coordinate/angle tie-breaks.
+- Every candidate passes the shared sheet-boundary, part-overlap, and configured-clearance validator.
+- A separate final validation pass checks each completed sheet against all peer placements.
+- Results report per-sheet usable area, material area, waste area, candidate evaluations, unplaced parts, and final validation diagnostics.
+- Added regression coverage for single-sheet placement, multi-sheet allocation, oversized parts, bounded search, and deterministic repeatability.
+- The algorithm is a deterministic greedy baseline, not a global optimum guarantee. Advanced backtracking, heuristic comparison, DXF export, and UI integration remain later-phase work.
