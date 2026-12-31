@@ -64,27 +64,37 @@ def _validate_layer_name(value: Any) -> str:
     return value
 
 
-def _validate_standard_mapping(mapping: Mapping[str, Any] | None) -> tuple[str, int]:
-    if not isinstance(mapping, Mapping) or "cut" not in mapping:
+def _validate_standard_mapping(mapping: Mapping[str, Any] | None) -> dict[str, tuple[str, int]]:
+    if not isinstance(mapping, Mapping):
+        raise DxfExportError("standardized export requires explicit operation layer mappings")
+    result: dict[str, tuple[str, int]] = {}
+    for operation in ("cut", "vector_engrave", "score"):
+        item = mapping.get(operation)
+        if item is None:
+            continue
+        if not isinstance(item, Mapping):
+            raise DxfExportError(f"standardized {operation} mapping must be an object")
+        layer = _validate_layer_name(item.get("layer"))
+        color = item.get("color_index")
+        if isinstance(color, bool) or not isinstance(color, int) or not 1 <= color <= 255:
+            raise DxfExportError(f"standardized {operation} color_index must be an integer in [1, 255]")
+        result[operation.upper()] = (layer, color)
+    if "CUT" not in result:
         raise DxfExportError("standardized export requires an explicit 'cut' layer mapping")
-    item = mapping["cut"]
-    if not isinstance(item, Mapping):
-        raise DxfExportError("standardized 'cut' mapping must be an object")
-    layer = _validate_layer_name(item.get("layer"))
-    color = item.get("color_index")
-    if isinstance(color, bool) or not isinstance(color, int) or not 1 <= color <= 255:
-        raise DxfExportError("standardized cut color_index must be an integer in [1, 255]")
-    return layer, color
+    return result
 
 
 def _all_contours(placement: PlacedPartGeometry) -> tuple[tuple[Point2D, ...], ...]:
     return (placement.outer_points, *placement.internal_voids)
 
 
-def _layer_and_color(contour: Any, mode: str, standard: tuple[str, int] | None) -> tuple[str, dict[str, Any]]:
+def _layer_and_color(contour: Any, mode: str, standard: Mapping[str, tuple[str, int]] | None, operation: str = "CUT") -> tuple[str, dict[str, Any]]:
     if mode == "standardized_layers":
         assert standard is not None
-        return standard[0], {"color": standard[1]}
+        mapped = standard.get(operation)
+        if mapped is None:
+            raise DxfExportError(f"standardized export is missing an explicit {operation} layer mapping")
+        return mapped[0], {"color": mapped[1]}
     if mode != "preserve_source_layers_colors":
         raise DxfExportError("mode must be preserve_source_layers_colors or standardized_layers")
     layer = _validate_layer_name(getattr(contour, "source_layer", "0") or "0")
@@ -98,11 +108,15 @@ def _layer_and_color(contour: Any, mode: str, standard: tuple[str, int] | None) 
     return layer, attrs
 
 
-def _expected_contours(sheet: SheetLayout) -> tuple[tuple[PlacedPartGeometry, int, tuple[Point2D, ...]], ...]:
+def _expected_contours(sheet: SheetLayout) -> tuple[tuple[PlacedPartGeometry, Any, tuple[Point2D, ...], bool, str], ...]:
     expected = []
-    for placement_index, placement in enumerate(sheet.placements):
-        for contour_index, points in enumerate(_all_contours(placement)):
-            expected.append((placement, contour_index, points))
+    for placement in sheet.placements:
+        source_contours = (placement.source_part.outer, *placement.source_part.internal_voids)
+        transformed_contours = _all_contours(placement)
+        for source, points in zip(source_contours, transformed_contours):
+            expected.append((placement, source, points, True, "CUT"))
+        for operation in placement.operation_paths:
+            expected.append((placement, operation, operation.points, operation.closed, operation.operation))
     return tuple(expected)
 
 
@@ -138,11 +152,10 @@ def verify_exported_sheet(
             )
         all_expected_x: list[float] = []
         all_expected_y: list[float] = []
-        for index, ((placement, contour_index, points), entity) in enumerate(zip(expected, entities)):
-            if entity.dxftype() != "LWPOLYLINE" or not entity.closed:
-                raise DxfExportError(f"Re-imported entity {index} is not a closed LWPOLYLINE")
-            source_contours = (placement.source_part.outer, *placement.source_part.internal_voids)
-            expected_layer, expected_attrs = _layer_and_color(source_contours[contour_index], mode, standard)
+        for index, ((placement, source_contour, points, closed, operation), entity) in enumerate(zip(expected, entities)):
+            if entity.dxftype() != "LWPOLYLINE" or bool(entity.closed) != closed:
+                raise DxfExportError(f"Re-imported entity {index} has an unexpected entity type or open/closed state")
+            expected_layer, expected_attrs = _layer_and_color(source_contour, mode, standard, operation)
             if entity.dxf.layer != expected_layer:
                 raise DxfExportError(
                     f"Re-imported entity {index} layer mismatch: expected {expected_layer!r}, found {entity.dxf.layer!r}"
@@ -245,15 +258,25 @@ def export_nesting_result(
                 part = placement.source_part
                 contours = (part.outer, *part.internal_voids)
                 transformed = _all_contours(placement)
-                for contour_index, (source_contour, points) in enumerate(zip(contours, transformed)):
-                    layer, color_attrs = _layer_and_color(source_contour, mode, standard)
+                for source_contour, points in zip(contours, transformed):
+                    layer, color_attrs = _layer_and_color(source_contour, mode, standard, "CUT")
                     if layer not in doc.layers:
                         doc.layers.new(layer, dxfattribs={"color": color_attrs.get("color", 7)})
-                    attrs = {"layer": layer, **color_attrs}
                     doc.modelspace().add_lwpolyline(
                         [(point.x_mm, point.y_mm) for point in points[:-1]],
                         close=True,
-                        dxfattribs=attrs,
+                        dxfattribs={"layer": layer, **color_attrs},
+                    )
+                    entity_count += 1
+                for operation in placement.operation_paths:
+                    layer, color_attrs = _layer_and_color(operation, mode, standard, operation.operation)
+                    if layer not in doc.layers:
+                        doc.layers.new(layer, dxfattribs={"color": color_attrs.get("color", 7)})
+                    operation_points = operation.points[:-1] if operation.closed and operation.points[0] == operation.points[-1] else operation.points
+                    doc.modelspace().add_lwpolyline(
+                        [(point.x_mm, point.y_mm) for point in operation_points],
+                        close=operation.closed,
+                        dxfattribs={"layer": layer, **color_attrs},
                     )
                     entity_count += 1
                 manifest_parts.append({
@@ -267,6 +290,13 @@ def export_nesting_result(
                     "offset_x_mm": placement.offset_x_mm,
                     "offset_y_mm": placement.offset_y_mm,
                     "contour_count": len(contours),
+                    "operation_path_count": len(placement.operation_paths),
+                    "operations": [
+                        {"operation": operation.operation, "source_entity_handle": operation.source_handle,
+                         "source_layer": operation.source_layer, "closed": operation.closed,
+                         "vertex_count": len(operation.points)}
+                        for operation in placement.operation_paths
+                    ],
                     "contours": [
                         {
                             "source_entity_handle": contour.source_handle,
