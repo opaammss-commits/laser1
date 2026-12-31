@@ -39,6 +39,7 @@ from lasercalc_engine.nesting.placement_geometry import (
     validate_placement_candidate,
 )
 from lasercalc_engine.nesting.dxf_export import (
+    DxfExportCancelledError,
     DxfExportError,
     DxfExportReport,
     ExportedSheet,
@@ -57,6 +58,7 @@ from lasercalc_engine.nesting.placement_engine import (
 )
 
 __all__ = [
+    "DxfExportCancelledError",
     "DxfExportError",
     "DxfExportReport",
     "ExportedSheet",
