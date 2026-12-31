@@ -384,7 +384,14 @@ def _expand_insert(
                 has_lwpolyline = any(child.dxftype() == "LWPOLYLINE" for child in block_layout)
                 x_scale = abs(float(instance.dxf.get("xscale", 1.0)))
                 y_scale = abs(float(instance.dxf.get("yscale", 1.0)))
-                if has_lwpolyline and not has_nested_insert and abs(x_scale - y_scale) <= 1e-9:
+                # virtual_entities() applies only this INSERT's matrix. When a parent INSERT
+                # exists, use the already-composed matrix path below instead.
+                if (
+                    has_lwpolyline
+                    and not has_nested_insert
+                    and parent_matrix is None
+                    and abs(x_scale - y_scale) <= 1e-9
+                ):
                     skipped: list[str] = []
 
                     def on_skipped(entity: Any, reason: str) -> None:
