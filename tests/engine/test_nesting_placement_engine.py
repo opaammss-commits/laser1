@@ -131,6 +131,24 @@ class NestingPlacementEngineTests(unittest.TestCase):
         self.assertLessEqual(len(optimized.unplaced_parts), len(baseline.unplaced_parts))
         self.assertLessEqual(len(optimized.sheets), len(baseline.sheets))
 
+    def test_adversarial_benchmark_multi_start_reduces_sheet_count(self):
+        # Source order places the three smaller shapes before the 11x12 piece.
+        # A largest-area start places the 11x12 first and fits all four on one sheet.
+        parts = [
+            part(11, 9, "A"), part(12, 8, "B"),
+            part(3, 9, "C"), part(11, 12, "D"),
+        ]
+        settings = {
+            "sheet_width_mm": 20, "sheet_height_mm": 20,
+            "edge_margin_mm": 0, "spacing_mm": 0,
+            "rotation_step_degrees": 90, "max_candidates_per_part": 5000,
+        }
+        baseline = nest_parts_multi_sheet(parts, **settings)
+        optimized = nest_parts_optimized(parts, **settings)
+        self.assertEqual(len(baseline.sheets), 2)
+        self.assertEqual(len(optimized.sheets), 1)
+        self.assertTrue(optimized.complete)
+        self.assertEqual(optimized.layout_diagnostics, ())
     def test_optimizer_reports_total_work_within_aggregate_budget(self):
         result = nest_parts_optimized(
             [part(10, 10, "A"), part(8, 12, "B")],
