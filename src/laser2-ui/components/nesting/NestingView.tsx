@@ -58,16 +58,19 @@ function formatPercent(value: number): string {
   return `${new Intl.NumberFormat('fa-IR', { maximumFractionDigits: 2 }).format(value)}٪`;
 }
 
-function SheetPreview({ parts }: { parts: NestingPlacedPart[] }) {
-  const bounds = parts.reduce(
-    (current, part) => ({
-      minX: Math.min(current.minX, part.bounds_mm[0]),
-      minY: Math.min(current.minY, part.bounds_mm[1]),
-      maxX: Math.max(current.maxX, part.bounds_mm[2]),
-      maxY: Math.max(current.maxY, part.bounds_mm[3]),
-    }),
-    { minX: 0, minY: 0, maxX: 1, maxY: 1 },
-  );
+function SheetPreview({
+  parts,
+  sheetBounds,
+}: {
+  parts: NestingPlacedPart[];
+  sheetBounds: { min_x_mm: number; min_y_mm: number; max_x_mm: number; max_y_mm: number };
+}) {
+  const bounds = {
+    minX: sheetBounds.min_x_mm,
+    minY: sheetBounds.min_y_mm,
+    maxX: sheetBounds.max_x_mm,
+    maxY: sheetBounds.max_y_mm,
+  };
   const width = Math.max(bounds.maxX - bounds.minX, 1);
   const height = Math.max(bounds.maxY - bounds.minY, 1);
   const colors = ['#d97706', '#0d9488', '#6366f1', '#db2777', '#0891b2', '#65a30d'];
@@ -79,6 +82,16 @@ function SheetPreview({ parts }: { parts: NestingPlacedPart[] }) {
       role="img"
       aria-label="پیش‌نمایش واقعی قطعات چیده‌شده"
     >
+      <rect
+        x={bounds.minX}
+        y={-bounds.maxY}
+        width={width}
+        height={height}
+        fill="none"
+        stroke="#94a3b8"
+        strokeDasharray={`${Math.max(width, height) / 80} ${Math.max(width, height) / 120}`}
+        strokeWidth={Math.max(width, height) / 500}
+      />
       {parts.map((part, index) => {
         const color = colors[index % colors.length];
         const points = part.outer_points.map((point) => `${point.x_mm},${-point.y_mm}`).join(' ');
@@ -501,7 +514,7 @@ export function NestingView() {
                   <span className="text-xs text-slate-500 dark:text-[#8b96aa]">{sheet.parts.length.toLocaleString('fa-IR')} قطعه · پرت {formatPercent(sheet.waste_percent)}</span>
                 </div>
                 <div data-testid={`nesting-sheet-preview-${sheet.sheet_index}`} className="mt-3 h-64">
-                  <SheetPreview parts={sheet.parts} />
+                  <SheetPreview parts={sheet.parts} sheetBounds={sheet.usable_bounds} />
                 </div>
                 <div className="mt-3 grid grid-cols-2 gap-2 text-xs">
                   <div className="rounded-lg bg-slate-50 p-3 dark:bg-[#171d27]">
