@@ -7,7 +7,7 @@ Internal voids are retained for collision checks and are never placement areas.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Sequence
 
 from shapely.geometry import Polygon
@@ -82,6 +82,14 @@ def group_closed_contours(
             continue
         try:
             contour = validate_closed_contour(item.path)
+            contour = replace(
+                contour,
+                source_layer=item.layer or "0",
+                source_color_index=item.color_index,
+                source_true_color=item.true_color,
+                source_index=item.source_index,
+                instance_path=item.instance_path,
+            )
             contours.append((item, contour, _polygon(contour)))
         except GeometryTopologyError as exc:
             diagnostics.append(ContourGroupingDiagnostic(
