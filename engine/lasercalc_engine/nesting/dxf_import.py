@@ -7,8 +7,8 @@ blocking diagnostics; this module never treats a partial import as nestable.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from math import isfinite
 from pathlib import Path
-from typing import Any
 
 from lasercalc_engine.dxf.measure import (
     DEFAULT_MAX_BLOCK_DEPTH,
@@ -83,6 +83,11 @@ def import_dxf_geometry(
         isinstance(unit_override_code, bool) or not isinstance(unit_override_code, int)
     ):
         raise ValueError("unit_override_code must be an integer when provided")
+    if isinstance(tolerance_mm, bool) or not isinstance(tolerance_mm, (int, float)):
+        raise ValueError("tolerance_mm must be a finite positive number")
+    tolerance_mm = float(tolerance_mm)
+    if not isfinite(tolerance_mm) or tolerance_mm <= 0.0:
+        raise ValueError("tolerance_mm must be a finite positive number")
     if isinstance(max_entities, bool) or not isinstance(max_entities, int):
         raise ValueError("max_entities must be an integer")
     if not 1 <= max_entities <= MAX_ENTITIES_LIMIT:
