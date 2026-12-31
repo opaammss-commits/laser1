@@ -107,7 +107,7 @@ class NestingDxfExportTests(unittest.TestCase):
             self.assertEqual(manifest["sheet_count"], 1)
             self.assertEqual(
                 manifest["sheets"][0]["sha256"],
-                __import__("hashlib").sha256((Path(directory) / report.sheets[0].file_name).read_bytes()).hexdigest(),
+                hashlib.sha256((Path(directory) / report.sheets[0].file_name).read_bytes()).hexdigest(),
             )
             self.assertEqual(manifest["sheets"][0]["parts"][0]["source_file_name"], "sample_part.dxf")
             self.assertEqual(manifest["sheets"][0]["parts"][0]["contour_count"], 2)
