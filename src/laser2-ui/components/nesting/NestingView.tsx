@@ -294,7 +294,7 @@ export function NestingView() {
                 <FileUp className="h-7 w-7 text-slate-400" />
                 <p className="mt-3 text-sm font-medium text-slate-700 dark:text-[#c5ccda]">هنوز فایلی انتخاب نشده است</p>
                 <p className="mt-1 text-xs text-slate-500 dark:text-[#7f8b9e]">فایل‌های دارای واحد نامشخص به انتخاب واحد نیاز دارند.</p>
-                <button type="button" data-testid="nesting-add-files" className={`${primaryButton} mt-4`} onClick={() => void addFiles()} disabled={isRunning}>
+                <button type="button" data-testid="nesting-add-files-empty" className={`${primaryButton} mt-4`} onClick={() => void addFiles()} disabled={isRunning}>
                   <Plus className="h-4 w-4" /> انتخاب فایل‌ها
                 </button>
               </div>
