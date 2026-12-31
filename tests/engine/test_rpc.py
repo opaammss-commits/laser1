@@ -550,8 +550,8 @@ class SidecarSubprocessTests(unittest.TestCase):
                         {"file_path": str(second), "quantity": 1},
                     ],
                     "settings": {
-                        "sheet_width_mm": 30,
-                        "sheet_height_mm": 30,
+                        "sheet_width_mm": 12,
+                        "sheet_height_mm": 12,
                         "edge_margin_mm": 1,
                         "spacing_mm": 0.1,
                         "rotation_step_degrees": 90,
@@ -596,11 +596,12 @@ class SidecarSubprocessTests(unittest.TestCase):
                 self.assertTrue(progress)
                 self.assertEqual(progress[-1]["status"], "completed")
                 export = result["export"]
-                self.assertEqual(len(export["sheets"]), 1)
-                self.assertTrue(export["sheets"][0]["verified"])
+                self.assertEqual(len(export["sheets"]), 3)
+                self.assertTrue(all(sheet["verified"] for sheet in export["sheets"]))
                 output = root / "out"
                 self.assertTrue((output / export["manifest_file"]).is_file())
-                self.assertTrue((output / export["sheets"][0]["file_name"]).is_file())
+                self.assertEqual(len(list(output.glob("*.dxf"))), 3)
+                self.assertTrue(all((output / sheet["file_name"]).is_file() for sheet in export["sheets"]))
 
                 write_frame(proc.stdin, {
                     "jsonrpc": "2.0", "id": 202,
