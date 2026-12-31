@@ -127,6 +127,31 @@ pub async fn pick_dxf_file(app: tauri::AppHandle) -> Result<Option<String>, Stri
 pub async fn pick_nesting_dxf_files(app: tauri::AppHandle) -> Result<Vec<NestingSelectedFile>, String> {
     tauri::async_runtime::spawn_blocking(move || {
         use tauri_plugin_dialog::DialogExt;
+        #[cfg(debug_assertions)]
+        if let Some(fixture_dir) = std::env::var_os("LASERCALC_NESTING_E2E_FIXTURE_DIR") {
+            let fixture_dir = PathBuf::from(fixture_dir);
+            let mut paths = std::fs::read_dir(&fixture_dir)
+                .map_err(|error| format!("Could not read nesting E2E fixtures: {error}"))?
+                .filter_map(Result::ok)
+                .map(|entry| entry.path())
+                .filter(|path| path.is_file() && path.extension().and_then(|value| value.to_str()).map(|value| value.eq_ignore_ascii_case("dxf")) == Some(true))
+                .collect::<Vec<_>>();
+            paths.sort();
+            paths.retain(|path| path.file_name().and_then(|name| name.to_str()).map(|name| name.starts_with("nesting-smoke-")).unwrap_or(false));
+            if !paths.is_empty() {
+                let mut registry = nesting_file_tokens().lock().map_err(|_| "Nesting file registry is unavailable".to_string())?;
+                if registry.len() > 500 { registry.clear(); }
+                let mut records = Vec::new();
+                for path in paths {
+                    let canonical = path.canonicalize().map_err(|error| format!("Could not access E2E DXF fixture: {error}"))?;
+                    let token = uuid::Uuid::now_v7().to_string();
+                    let file_name = canonical.file_name().and_then(|value| value.to_str()).unwrap_or("fixture.dxf").to_string();
+                    registry.insert(token.clone(), canonical);
+                    records.push(NestingSelectedFile { file_token: token, file_name });
+                }
+                return Ok(records);
+            }
+        }
         let selected = app.dialog().file()
             .add_filter("DXF", &["dxf"])
             .blocking_pick_files();
@@ -155,6 +180,17 @@ pub async fn pick_nesting_dxf_files(app: tauri::AppHandle) -> Result<Vec<Nesting
 pub async fn pick_nesting_output_directory(app: tauri::AppHandle) -> Result<Option<NestingSelectedDirectory>, String> {
     tauri::async_runtime::spawn_blocking(move || {
         use tauri_plugin_dialog::DialogExt;
+        #[cfg(debug_assertions)]
+        if let Some(output_dir) = std::env::var_os("LASERCALC_NESTING_E2E_OUTPUT") {
+            let canonical = PathBuf::from(output_dir).canonicalize()
+                .map_err(|error| format!("Could not access E2E nesting output folder: {error}"))?;
+            if canonical.is_dir() {
+                let token = uuid::Uuid::now_v7().to_string();
+                let directory_name = canonical.file_name().and_then(|value| value.to_str()).unwrap_or("output").to_string();
+                nesting_file_tokens().lock().map_err(|_| "Nesting file registry is unavailable".to_string())?.insert(token.clone(), canonical);
+                return Ok(Some(NestingSelectedDirectory { directory_token: token, directory_name }));
+            }
+        }
         let selected = app.dialog().file().blocking_pick_folder();
         let Some(selected) = selected else { return Ok(None); };
         let path = selected.into_path().map_err(|error| format!("Could not resolve output folder: {error}"))?;
