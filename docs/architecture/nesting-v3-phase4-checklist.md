@@ -23,8 +23,8 @@
 5. [x] Route the Nesting RPC through the optimizer while retaining the existing validated placement engine.
 6. [x] Add deterministic optimizer regression coverage to the existing placement-engine test module.
 7. [ ] Add adversarial benchmark fixtures that demonstrate measurable improvement over source-order greedy placement.
-8. [ ] Expose optimization effort and strategy selection in the Nesting workspace with safe defaults.
-9. [ ] Add optimizer-specific progress detail, cancellation and RPC schema validation.
+8. [x] Expose optimization effort in the Nesting workspace (1, 3, or 5 deterministic strategies) with a five-strategy default.
+9. [x] Wire optimizer effort through strict RPC validation and the versioned schema; retain progress reporting and cooperative cancellation across each strategy.
 10. [ ] Run full Linux, Windows, WebView2, sidecar packaging, and dependency audit CI; resolve every regression.
 11. [ ] Complete remaining import/export fidelity remediation: explicit operation mapping for open paths and correct BYBLOCK color inheritance.
 12. [ ] Add round-trip DXF tests for mixed cut/engrave/score entities and nested block color inheritance.
