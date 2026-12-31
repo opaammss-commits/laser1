@@ -784,6 +784,7 @@ export async function pickNestingOutputDirectory(): Promise<NestingSelectedDirec
 export async function runNestingJob(input: {
   files: NestingFileInput[];
   settings: NestingSettings;
+  confirmAllContoursAreCut: boolean;
   exportEnabled: boolean;
   outputDirectoryToken?: string;
   jobName?: string;
@@ -795,6 +796,7 @@ export async function runNestingJob(input: {
   return invokeCommand<NestingRunAccepted>('run_nesting_job', {
     files: input.files,
     settings: input.settings,
+    confirmAllContoursAreCut: input.confirmAllContoursAreCut,
     exportEnabled: input.exportEnabled,
     outputDirectoryToken: input.outputDirectoryToken ?? null,
     jobName: input.jobName ?? 'nesting_job',
