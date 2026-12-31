@@ -18,12 +18,16 @@
 - [x] Validate closed contours independently using Shapely; expose only LaserCalc-owned result types.
 - [x] Reject open paths, degenerate rings, and self-intersecting contours with explicit diagnostics.
 - [x] Test nested INSERT transform composition and source provenance, including nested LWPOLYLINE parent/child transforms.
+- [x] Group disjoint closed contours as independent parts; recognize internal voids only when shared INSERT provenance proves the relationship.
+- [x] Block readiness for nested contours from unrelated entities; never expose void rings as placement regions.
 
 ## Explicitly not implemented in this first slice
 
-- Part/contour recognition and grouping across multiple source rings (intentionally not inferred yet).
-- Outer-boundary versus internal-void topology.
-- Cross-ring part grouping and inner/outer contour semantics (not inferred yet).
+- [x] Add provenance-aware grouping for disjoint closed contours and same-INSERT outer/void rings.
+- [x] Keep internal void rings attached to their part as non-placeable geometry.
+- [x] Reject ambiguous nested rings from unrelated source entities instead of guessing.
+- Part/contour grouping for ambiguous multi-ring drawings beyond the supported provenance contract.
+- Deeper nested-island semantics and advanced multi-ring topology.
 - Self-intersection, duplicate contour, degeneracy, and polygon validity checks.
 - Engraving-to-part association.
 - Grain/direction constraints.
@@ -65,3 +69,15 @@ These are not silently assumed to work. They remain separate Phase 1 tasks or la
 - Added nested INSERT regression tests with 90-degree child transforms to validate composed WCS coordinates, original source handle provenance, and nested LWPOLYLINE transforms. The inherited virtual-entity fast path is now restricted to top-level INSERTs because it does not apply a parent INSERT matrix.
 - CI exposed and fixed a missing `tempfile` test import; the amount assertions in the existing WebView2 workflow now normalize Persian/Arabic digits and thousands separators instead of assuming one locale-specific rendering.
 - Curve tolerance is validated even for empty DXF documents.
+
+
+## Provenance-aware contour grouping follow-up
+
+- Added `group_closed_contours` in `nesting/grouping.py`.
+- Disjoint closed contours are independent part outlines.
+- A contained ring is an internal void only when both rings share the same expanded INSERT source index and instance path.
+- Nested rings from unrelated modelspace entities produce an explicit ambiguity diagnostic; the importer does not guess.
+- Internal voids remain attached to `PartGeometry.internal_voids` for collision geometry. The API exposes no placement region inside a void.
+- Open paths and invalid contours block grouping readiness.
+- Added dedicated tests for disjoint parts, proven internal voids, ambiguous nested entities, and open paths.
+- CI must pass the new grouping tests before this slice is accepted.
