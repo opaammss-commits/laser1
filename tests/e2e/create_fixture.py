@@ -19,3 +19,25 @@ for filename, width, height in (
     output = root / filename
     doc.saveas(output)
     print(f"Created WebView2 DXF fixture: {output.resolve()}")
+
+
+# Nesting V3 fixtures use closed contours and explicit millimeter units.
+for filename, width, height, layer in (
+    ("nesting-smoke-a.dxf", 80, 45, "CUT_A"),
+    ("nesting-smoke-b.dxf", 65, 55, "CUT_B"),
+):
+    doc = ezdxf.new("R2013")
+    doc.header["$INSUNITS"] = 4
+    doc.layers.new(layer, dxfattribs={"color": 3})
+    doc.modelspace().add_lwpolyline(
+        [(0, 0), (width, 0), (width, height), (0, height)],
+        close=True,
+        dxfattribs={"layer": layer},
+    )
+    output = root / filename
+    doc.saveas(output)
+    print(f"Created closed Nesting V3 fixture: {output.resolve()}")
+
+nesting_output = root / "nesting-output"
+nesting_output.mkdir(parents=True, exist_ok=True)
+print(f"Created Nesting V3 output directory: {nesting_output.resolve()}")
