@@ -230,10 +230,12 @@ class NestingDxfExportTests(unittest.TestCase):
 
             imported = import_dxf_geometry(source, tolerance_mm=0.05)
             self.assertTrue(imported.ready_for_nesting)
-            grouped = group_closed_contours(imported.paths)
-            self.assertFalse(grouped.ready)
-            self.assertTrue(any(item.code == "open_path" for item in grouped.diagnostics))
+            grouped = group_closed_contours(imported.paths, {"CUT": "CUT", "ENGRAVE": "VECTOR_ENGRAVE"})
+            self.assertTrue(grouped.ready)
             self.assertEqual(len(grouped.parts), 1)
+            self.assertEqual(len(grouped.parts[0].operation_paths), 1)
+            self.assertEqual(grouped.parts[0].operation_paths[0].operation, "VECTOR_ENGRAVE")
+            self.assertFalse(grouped.parts[0].operation_paths[0].closed)
 
 
     def test_reimport_validator_rejects_true_color_drift(self):
