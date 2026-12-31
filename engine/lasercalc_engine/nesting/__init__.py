@@ -40,6 +40,7 @@ from lasercalc_engine.nesting.placement_geometry import (
 )
 from lasercalc_engine.nesting.placement_engine import (
     DEFAULT_MAX_CANDIDATES_PER_PART,
+    LayoutValidationDiagnostic,
     MAX_CANDIDATES_PER_PART,
     NestingResult,
     SheetLayout,
@@ -64,6 +65,7 @@ __all__ = [
     "transform_part_geometry",
     "validate_placement_candidate",
     "DEFAULT_MAX_CANDIDATES_PER_PART",
+    "LayoutValidationDiagnostic",
     "MAX_CANDIDATES_PER_PART",
     "NestingResult",
     "SheetLayout",
