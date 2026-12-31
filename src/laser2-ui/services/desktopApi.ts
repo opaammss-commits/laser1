@@ -674,3 +674,142 @@ export async function previewDxf(
     ...(unitOverrideCode === undefined ? {} : { unitOverrideCode }),
   });
 }
+
+
+export interface NestingSelectedFile {
+  fileToken: string;
+  fileName: string;
+}
+
+export interface NestingSelectedDirectory {
+  directoryToken: string;
+  directoryName: string;
+}
+
+export interface NestingFileInput {
+  fileToken: string;
+  quantity: number;
+  unitOverrideCode?: number;
+}
+
+export interface NestingSettings {
+  sheet_width_mm: number;
+  sheet_height_mm: number;
+  edge_margin_mm: number;
+  spacing_mm: number;
+  rotation_step_degrees: number;
+  tolerance_mm: number;
+  max_candidates_per_part?: number;
+}
+
+export interface NestingRunAccepted {
+  job_id: string;
+  status: 'accepted';
+  schema_version: 'nesting-result-v1';
+}
+
+export interface NestingProgressEvent {
+  job_id: string;
+  job_type?: string;
+  stage: string;
+  percent: number;
+  status: string;
+  message?: string;
+}
+
+export interface NestingPlacedPart {
+  source_file_name: string | null;
+  source_entity_handle: string | null;
+  source_layer: string;
+  source_index: number | null;
+  rotation_degrees: number;
+  offset_x_mm: number;
+  offset_y_mm: number;
+  bounds_mm: [number, number, number, number];
+  outer_points: Array<{ x_mm: number; y_mm: number }>;
+  internal_voids: Array<Array<{ x_mm: number; y_mm: number }>>;
+}
+
+export interface NestingSheetResult {
+  sheet_index: number;
+  usable_bounds: { min_x_mm: number; min_y_mm: number; max_x_mm: number; max_y_mm: number };
+  usable_area_mm2: number;
+  material_area_mm2: number;
+  waste_area_mm2: number;
+  waste_percent: number;
+  parts: NestingPlacedPart[];
+}
+
+export interface NestingRunResult {
+  schema_version: 'nesting-result-v1';
+  complete: boolean;
+  candidate_evaluations: number;
+  part_count: number;
+  placed_part_count: number;
+  unplaced_parts: Array<{ part_index: number; code: string; message: string }>;
+  layout_diagnostics: Array<{ sheet_index: number; placement_index: number; code: string; message: string }>;
+  source_files: Array<{
+    file_name: string;
+    unit_code: number;
+    unit_name: string;
+    source_entity_count: number;
+    expanded_entity_count: number;
+    rejected_entities: Array<Record<string, unknown>>;
+    warnings: string[];
+  }>;
+  sheets: NestingSheetResult[];
+  export_skipped_reason?: string | null;
+  export_error?: string | null;
+  export: null | {
+    output_directory: string;
+    manifest_file: string;
+    total_entities: number;
+    sheets: Array<{ sheet_index: number; file_name: string; entity_count: number; verified: boolean }>;
+  };
+}
+
+export type NestingRpcEvent =
+  | { method: 'job.progress'; params: NestingProgressEvent }
+  | { method: 'job.result'; params: { job_id: string; result?: NestingRunResult; error?: string; status?: string } }
+  | { method: string; params: Record<string, unknown> };
+
+export async function pickNestingDxfFiles(): Promise<NestingSelectedFile[]> {
+  return invokeCommand<NestingSelectedFile[]>('pick_nesting_dxf_files');
+}
+
+export async function pickNestingOutputDirectory(): Promise<NestingSelectedDirectory | null> {
+  return invokeCommand<NestingSelectedDirectory | null>('pick_nesting_output_directory');
+}
+
+export async function runNestingJob(input: {
+  files: NestingFileInput[];
+  settings: NestingSettings;
+  confirmAllContoursAreCut: boolean;
+  exportEnabled: boolean;
+  outputDirectoryToken?: string;
+  jobName?: string;
+  exportMode?: 'preserve_source_layers_colors' | 'standardized_layers';
+  standardCutLayer?: string;
+  standardCutColorIndex?: number;
+}): Promise<NestingRunAccepted> {
+  if (!input.files.length) throw new Error('حداقل یک فایل DXF انتخاب کنید.');
+  return invokeCommand<NestingRunAccepted>('run_nesting_job', {
+    files: input.files,
+    settings: input.settings,
+    confirmAllContoursAreCut: input.confirmAllContoursAreCut,
+    exportEnabled: input.exportEnabled,
+    outputDirectoryToken: input.outputDirectoryToken ?? null,
+    jobName: input.jobName ?? 'nesting_job',
+    exportMode: input.exportMode ?? 'preserve_source_layers_colors',
+    standardCutLayer: input.standardCutLayer ?? 'LASER_CUT',
+    standardCutColorIndex: input.standardCutColorIndex ?? 1,
+  });
+}
+
+export async function cancelNestingJob(jobId: string): Promise<{ job_id: string; cancelled: boolean }> {
+  return invokeCommand('cancel_nesting_job', { jobId });
+}
+
+export async function getNestingEvents(): Promise<NestingRpcEvent[]> {
+  return invokeCommand<NestingRpcEvent[]>('get_nesting_events');
+}

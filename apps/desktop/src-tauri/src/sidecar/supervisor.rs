@@ -422,6 +422,7 @@ struct ActiveSidecar {
     #[cfg(windows)]
     job: Mutex<Option<super::windows_job::KillOnCloseJob>>,
     pending: Arc<Mutex<PendingState>>,
+    notifications: Arc<Mutex<VecDeque<Value>>>,
     stderr_lines: Arc<Mutex<VecDeque<String>>>,
     alive: Arc<AtomicBool>,
     faulted: Arc<AtomicBool>,
@@ -514,6 +515,7 @@ impl ActiveSidecar {
 
         let pid = child.id();
         let pending = Arc::new(Mutex::new(PendingState::new()));
+        let notifications = Arc::new(Mutex::new(VecDeque::with_capacity(512)));
         let stderr_lines = Arc::new(Mutex::new(VecDeque::with_capacity(MAX_STDERR_LINES)));
         let alive = Arc::new(AtomicBool::new(true));
         let faulted = Arc::new(AtomicBool::new(false));
@@ -522,6 +524,7 @@ impl ActiveSidecar {
             let pending = Arc::clone(&pending);
             let alive = Arc::clone(&alive);
             let faulted = Arc::clone(&faulted);
+            let notifications = Arc::clone(&notifications);
             thread::Builder::new()
                 .name("lasercalc-sidecar-stdout".to_string())
                 .spawn(move || {
@@ -550,8 +553,13 @@ impl ActiveSidecar {
                                         }));
                                     }
                                 }
-                                ParsedRpcResponse::Notification { .. } => {
-                                    // Notifications are safely ignored in Phase 0 ping RPC flow.
+                                ParsedRpcResponse::Notification { method, params } => {
+                                    if let Ok(mut queue) = notifications.lock() {
+                                        if queue.len() >= 512 {
+                                            queue.pop_front();
+                                        }
+                                        queue.push_back(json!({"method": method, "params": params}));
+                                    }
                                 }
                                 ParsedRpcResponse::IgnoredId => {
                                     // Unknown/duplicate/non-u64 id; ignore without breaking active calls.
@@ -633,6 +641,7 @@ impl ActiveSidecar {
             #[cfg(windows)]
             job: Mutex::new(job),
             pending,
+            notifications,
             stderr_lines,
             alive,
             faulted,
@@ -662,6 +671,13 @@ impl ActiveSidecar {
             },
             None => false,
         }
+    }
+
+    fn drain_notifications(&self) -> Vec<Value> {
+        self.notifications
+            .lock()
+            .map(|mut queue| queue.drain(..).collect())
+            .unwrap_or_default()
     }
 
     fn recent_stderr(&self) -> Vec<String> {
@@ -909,6 +925,15 @@ impl SidecarSupervisor {
             }
         }
         res
+    }
+
+    /// Drain bounded asynchronous sidecar notifications (nesting progress/results).
+    pub fn drain_notifications(&self) -> Vec<Value> {
+        self.active
+            .lock()
+            .ok()
+            .and_then(|guard| guard.as_ref().map(|active| active.drain_notifications()))
+            .unwrap_or_default()
     }
 
     /// Invoke `engine.ping` and verify Rust's single financial-authority invariant.

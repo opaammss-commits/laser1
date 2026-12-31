@@ -1,21 +1,291 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowDownToLine,
+  CheckCircle2,
   FileUp,
-  Info,
+  FolderOpen,
   Layers3,
+  Loader2,
+  Plus,
   RotateCw,
-  Ruler,
   Settings2,
+  Trash2,
+  XCircle,
 } from 'lucide-react';
-
-const disabledControlClass =
-  'mt-1.5 w-full rounded-lg border border-slate-200 bg-slate-100 px-3 py-2.5 text-sm text-slate-500 outline-none dark:border-[#2b3442] dark:bg-[#171d27] dark:text-[#7f8b9e] disabled:cursor-not-allowed';
+import {
+  cancelNestingJob,
+  getNestingEvents,
+  pickNestingDxfFiles,
+  pickNestingOutputDirectory,
+  runNestingJob,
+  type NestingPlacedPart,
+  type NestingProgressEvent,
+  type NestingRunResult,
+  type NestingSelectedDirectory,
+  type NestingSelectedFile,
+  type NestingSettings,
+} from '../../services/desktopApi';
 
 const panelClass =
   'rounded-2xl border border-slate-200 bg-white p-5 dark:border-[#222834] dark:bg-[#11151c]';
+const fieldClass =
+  'mt-1.5 w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-800 outline-none transition focus:border-amber-500 focus:ring-2 focus:ring-amber-500/15 dark:border-[#2b3442] dark:bg-[#171d27] dark:text-[#edf0f5]';
+const primaryButton =
+  'inline-flex items-center justify-center gap-2 rounded-lg bg-amber-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-amber-500 disabled:cursor-not-allowed disabled:opacity-45';
+const secondaryButton =
+  'inline-flex items-center justify-center gap-2 rounded-lg border border-slate-200 px-4 py-2.5 text-sm font-medium text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-45 dark:border-[#343d4b] dark:text-[#c5ccda] dark:hover:bg-[#171d27]';
+
+type NestingFileRow = NestingSelectedFile & {
+  quantity: number;
+  unitOverrideCode?: number;
+};
+
+const defaultSettings: NestingSettings = {
+  sheet_width_mm: 600,
+  sheet_height_mm: 900,
+  edge_margin_mm: 1,
+  spacing_mm: 0.1,
+  rotation_step_degrees: 90,
+  tolerance_mm: 0.05,
+};
+
+function formatArea(value: number): string {
+  return new Intl.NumberFormat('fa-IR', { maximumFractionDigits: 0 }).format(value);
+}
+
+function formatPercent(value: number): string {
+  return `${new Intl.NumberFormat('fa-IR', { maximumFractionDigits: 2 }).format(value)}٪`;
+}
+
+function SheetPreview({
+  parts,
+  sheetBounds,
+}: {
+  parts: NestingPlacedPart[];
+  sheetBounds: { min_x_mm: number; min_y_mm: number; max_x_mm: number; max_y_mm: number };
+}) {
+  const bounds = {
+    minX: sheetBounds.min_x_mm,
+    minY: sheetBounds.min_y_mm,
+    maxX: sheetBounds.max_x_mm,
+    maxY: sheetBounds.max_y_mm,
+  };
+  const width = Math.max(bounds.maxX - bounds.minX, 1);
+  const height = Math.max(bounds.maxY - bounds.minY, 1);
+  const colors = ['#d97706', '#0d9488', '#6366f1', '#db2777', '#0891b2', '#65a30d'];
+
+  return (
+    <svg
+      viewBox={`${bounds.minX - 4} ${-bounds.maxY - 4} ${width + 8} ${height + 8}`}
+      className="h-full max-h-72 w-full rounded-lg border border-slate-200 bg-slate-50 dark:border-[#343d4b] dark:bg-[#171d27]"
+      role="img"
+      aria-label="پیش‌نمایش واقعی قطعات چیده‌شده"
+    >
+      <rect
+        x={bounds.minX}
+        y={-bounds.maxY}
+        width={width}
+        height={height}
+        fill="none"
+        stroke="#94a3b8"
+        strokeDasharray={`${Math.max(width, height) / 80} ${Math.max(width, height) / 120}`}
+        strokeWidth={Math.max(width, height) / 500}
+      />
+      {parts.map((part, index) => {
+        const color = colors[index % colors.length];
+        const points = part.outer_points.map((point) => `${point.x_mm},${-point.y_mm}`).join(' ');
+        return (
+          <g key={`${part.source_file_name ?? 'file'}-${part.source_entity_handle ?? index}-${index}`}>
+            <polygon points={points} fill={color} fillOpacity="0.13" stroke={color} strokeWidth={Math.max(width, height) / 450} />
+            {part.internal_voids.map((voidPoints, voidIndex) => (
+              <polygon
+                key={voidIndex}
+                points={voidPoints.map((point) => `${point.x_mm},${-point.y_mm}`).join(' ')}
+                fill="#f8fafc"
+                fillOpacity="0.8"
+                stroke={color}
+                strokeDasharray={`${Math.max(width, height) / 120} ${Math.max(width, height) / 180}`}
+                strokeWidth={Math.max(width, height) / 600}
+              />
+            ))}
+          </g>
+        );
+      })}
+    </svg>
+  );
+}
 
 export function NestingView() {
+  const [files, setFiles] = useState<NestingFileRow[]>([]);
+  const [settings, setSettings] = useState<NestingSettings>(defaultSettings);
+  const [outputDirectory, setOutputDirectory] = useState<NestingSelectedDirectory | null>(null);
+  const [exportEnabled, setExportEnabled] = useState(true);
+  const [confirmAllContoursAreCut, setConfirmAllContoursAreCut] = useState(false);
+  const [jobName, setJobName] = useState('nesting_job');
+  const [exportMode, setExportMode] = useState<'preserve_source_layers_colors' | 'standardized_layers'>('preserve_source_layers_colors');
+  const [standardCutLayer, setStandardCutLayer] = useState('LASER_CUT');
+  const [standardCutColorIndex, setStandardCutColorIndex] = useState(1);
+  const [jobId, setJobId] = useState<string | null>(null);
+  const [progress, setProgress] = useState<NestingProgressEvent | null>(null);
+  const [result, setResult] = useState<NestingRunResult | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const activeJobIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    activeJobIdRef.current = jobId;
+  }, [jobId]);
+
+  useEffect(() => () => {
+    const activeJobId = activeJobIdRef.current;
+    if (activeJobId) {
+      void cancelNestingJob(activeJobId).catch(() => undefined);
+    }
+  }, []);
+
+  const isRunning = Boolean(jobId);
+  const requestedPartCount = useMemo(
+    () => files.reduce((sum, file) => sum + file.quantity, 0),
+    [files],
+  );
+  const aggregateWaste = useMemo(() => {
+    if (!result?.sheets.length) return 0;
+    const usable = result.sheets.reduce((sum, sheet) => sum + sheet.usable_area_mm2, 0);
+    const waste = result.sheets.reduce((sum, sheet) => sum + sheet.waste_area_mm2, 0);
+    return usable > 0 ? waste / usable * 100 : 0;
+  }, [result]);
+
+  useEffect(() => {
+    if (!jobId) return undefined;
+    const timer = window.setInterval(() => {
+      void getNestingEvents().then((events) => {
+        for (const event of events) {
+          if (event.params.job_id !== jobId) continue;
+          if (event.method === 'job.progress') {
+            setProgress(event.params as NestingProgressEvent);
+          } else if (event.method === 'job.result') {
+            const payload = event.params as {
+              job_id: string;
+              result?: NestingRunResult;
+              error?: string;
+              status?: string;
+            };
+            if (payload.result) {
+              setResult(payload.result);
+              setNotice(payload.result.complete
+                ? 'چیدمان کامل شد و تمام کنترل‌های اعتبارسنجی موفق بودند.'
+                : 'چیدمان انجام شد، اما بعضی قطعات در ورق‌ها جا نشدند.');
+            } else if (payload.status === 'cancelled') {
+              setNotice('عملیات چیدمان لغو شد.');
+            } else {
+              setError(payload.error ?? 'اجرای چیدمان ناموفق بود.');
+            }
+            setJobId(null);
+            setBusy(false);
+          }
+        }
+      }).catch((eventError) => {
+        setError(eventError instanceof Error ? eventError.message : 'دریافت وضعیت چیدمان ناموفق بود.');
+      });
+    }, 350);
+    return () => window.clearInterval(timer);
+  }, [jobId]);
+
+  async function addFiles() {
+    setError(null);
+    setNotice(null);
+    try {
+      const selected = await pickNestingDxfFiles();
+      if (!selected.length) return;
+      setFiles((current) => {
+        const known = new Set(current.map((file) => file.fileToken));
+        return [
+          ...current,
+          ...selected
+            .filter((file) => !known.has(file.fileToken))
+            .map((file) => ({ ...file, quantity: 1 })),
+        ];
+      });
+    } catch (eventError) {
+      setError(eventError instanceof Error ? eventError.message : 'انتخاب فایل‌ها ناموفق بود.');
+    }
+  }
+
+  async function chooseOutputDirectory() {
+    setError(null);
+    try {
+      const selected = await pickNestingOutputDirectory();
+      if (selected) setOutputDirectory(selected);
+    } catch (eventError) {
+      setError(eventError instanceof Error ? eventError.message : 'انتخاب پوشه خروجی ناموفق بود.');
+    }
+  }
+
+  function updateSetting<K extends keyof NestingSettings>(key: K, value: NestingSettings[K]) {
+    setSettings((current) => ({ ...current, [key]: value }));
+  }
+
+  async function startNesting() {
+    setError(null);
+    setNotice(null);
+    setResult(null);
+    if (!files.length) {
+      setError('ابتدا حداقل یک فایل DXF انتخاب کنید.');
+      return;
+    }
+    if (!confirmAllContoursAreCut) {
+      setError('باید تأیید کنید تمام کانتورهای بسته فایل‌ها مسیر برش هستند. عملیات حکاکی و اسکور خودکار تشخیص داده نمی‌شوند.');
+      return;
+    }
+    if (exportEnabled && !outputDirectory) {
+      setError('برای ذخیره خروجی DXF، پوشه مقصد را انتخاب کنید.');
+      return;
+    }
+    setBusy(true);
+    try {
+      const accepted = await runNestingJob({
+        files: files.map((file) => ({
+          fileToken: file.fileToken,
+          quantity: file.quantity,
+          ...(file.unitOverrideCode === undefined ? {} : { unitOverrideCode: file.unitOverrideCode }),
+        })),
+        settings,
+        confirmAllContoursAreCut,
+        exportEnabled,
+        outputDirectoryToken: outputDirectory?.directoryToken,
+        jobName,
+        exportMode,
+        standardCutLayer,
+        standardCutColorIndex,
+      });
+      setJobId(accepted.job_id);
+      setProgress({
+        job_id: accepted.job_id,
+        stage: 'accepted',
+        percent: 0,
+        status: 'running',
+        message: 'درخواست به موتور ارسال شد.',
+      });
+    } catch (eventError) {
+      setBusy(false);
+      setError(eventError instanceof Error ? eventError.message : 'شروع چیدمان ناموفق بود.');
+    }
+  }
+
+  async function cancelNesting() {
+    if (!jobId) return;
+    try {
+      await cancelNestingJob(jobId);
+      setNotice('درخواست لغو ارسال شد؛ موتور در اولین نقطه امن عملیات را متوقف می‌کند.');
+    } catch (eventError) {
+      setError(eventError instanceof Error ? eventError.message : 'لغو عملیات ناموفق بود.');
+    }
+  }
+
+  const progressPercent = Math.max(0, Math.min(100, progress?.percent ?? 0));
+
   return (
     <section className="space-y-6" dir="rtl">
       <header className="flex flex-wrap items-start justify-between gap-4">
@@ -25,166 +295,276 @@ export function NestingView() {
             چیدمان قطعات (Nesting)
           </h1>
           <p className="mt-2 max-w-2xl text-sm leading-6 text-slate-500 dark:text-[#8b96aa]">
-            چیدمان چندصفحه‌ای فایل‌های DXF، کنترل پرت ورق و آماده‌سازی خروجی جداگانه برای هر ورق.
+            چیدمان چندورقی فایل‌های DXF با تنظیم فاصله، حاشیه، چرخش و تعداد هر قطعه؛ بدون قراردادن قطعه داخل حفره قطعه دیگر.
           </p>
         </div>
-        <span className="inline-flex items-center gap-2 rounded-full border border-amber-500/30 bg-amber-500/10 px-3 py-1.5 text-xs font-medium text-amber-700 dark:text-amber-300">
-          <AlertTriangle className="h-4 w-4" />
-          موتور چیدمان متصل نیست
+        <span className={`inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-medium ${isRunning ? 'border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300' : result?.complete ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' : 'border-slate-300 text-slate-600 dark:border-[#343d4b] dark:text-[#a5b0c2]'}`}>
+          {isRunning ? <Loader2 className="h-4 w-4 animate-spin" /> : result?.complete ? <CheckCircle2 className="h-4 w-4" /> : <Layers3 className="h-4 w-4" />}
+          {isRunning ? 'در حال چیدمان' : result?.complete ? 'چیدمان معتبر' : 'موتور آماده'}
         </span>
       </header>
 
-      <div className="flex items-start gap-3 rounded-xl border border-amber-500/25 bg-amber-500/5 p-4" role="status">
-        <Info className="mt-0.5 h-5 w-5 shrink-0 text-amber-600 dark:text-amber-400" />
-        <div>
-          <p className="text-sm font-semibold text-slate-800 dark:text-[#edf0f5]">
-            این صفحه فعلاً در حالت آماده‌سازی است
-          </p>
-          <p className="mt-1 text-sm leading-6 text-slate-600 dark:text-[#a5b0c2]">
-            تنظیمات زیر برای طراحی و بررسی رابط نمایش داده می‌شوند؛ تا زمان اتصال موتور واقعی،
-            ورود فایل، محاسبه چیدمان، اعتبارسنجی و خروجی غیرفعال‌اند. هیچ نتیجه یا فایل ساختگی تولید نمی‌شود.
-          </p>
-        </div>
-      </div>
+      {error && <div className="flex items-start gap-2 rounded-xl border border-rose-500/25 bg-rose-500/5 p-3 text-sm text-rose-700 dark:text-rose-300" role="alert"><XCircle className="mt-0.5 h-4 w-4 shrink-0" />{error}</div>}
+      {notice && <div className="rounded-xl border border-emerald-500/20 bg-emerald-500/5 p-3 text-sm text-emerald-700 dark:text-emerald-300" role="status">{notice}</div>}
 
       <div className="grid gap-5 xl:grid-cols-[minmax(0,1.15fr)_minmax(340px,0.85fr)]">
         <div className="space-y-5">
           <section className={panelClass} aria-labelledby="nesting-import-title">
             <div className="flex items-center justify-between gap-3">
               <div>
-                <h2 id="nesting-import-title" className="font-semibold text-slate-900 dark:text-[#edf0f5]">
-                  فایل‌های ورودی
-                </h2>
-                <p className="mt-1 text-xs text-slate-500 dark:text-[#8b96aa]">
-                  امکان انتخاب چند فایل DXF در نسخه متصل
-                </p>
+                <h2 id="nesting-import-title" className="font-semibold text-slate-900 dark:text-[#edf0f5]">فایل‌های ورودی</h2>
+                <p className="mt-1 text-xs text-slate-500 dark:text-[#8b96aa]">انتخاب هم‌زمان چند فایل DXF و تعیین تعداد مستقل هر فایل</p>
               </div>
-              <FileUp className="h-5 w-5 text-slate-400" />
-            </div>
-            <div className="mt-4 flex min-h-36 flex-col items-center justify-center rounded-xl border border-dashed border-slate-300 bg-slate-50/70 px-4 py-6 text-center dark:border-[#343d4b] dark:bg-[#171d27]">
-              <FileUp className="h-7 w-7 text-slate-400 dark:text-[#77849a]" />
-              <p className="mt-3 text-sm font-medium text-slate-700 dark:text-[#c5ccda]">
-                هنوز فایلی انتخاب نشده است
-              </p>
-              <p className="mt-1 text-xs text-slate-500 dark:text-[#7f8b9e]">
-                فرمت مورد انتظار: DXF
-              </p>
-              <button
-                type="button"
-                disabled
-                className="mt-4 inline-flex cursor-not-allowed items-center gap-2 rounded-lg bg-amber-600/40 px-4 py-2 text-xs font-semibold text-white/80"
-                aria-describedby="nesting-disabled-note"
-              >
-                <FileUp className="h-4 w-4" />
-                انتخاب فایل‌ها
+              <button type="button" data-testid="nesting-add-files" className={secondaryButton} onClick={() => void addFiles()} disabled={isRunning}>
+                <FileUp className="h-4 w-4" /> افزودن فایل DXF
               </button>
             </div>
+
+            {files.length === 0 ? (
+              <div className="mt-4 flex min-h-36 flex-col items-center justify-center rounded-xl border border-dashed border-slate-300 bg-slate-50/70 px-4 py-6 text-center dark:border-[#343d4b] dark:bg-[#171d27]">
+                <FileUp className="h-7 w-7 text-slate-400" />
+                <p className="mt-3 text-sm font-medium text-slate-700 dark:text-[#c5ccda]">هنوز فایلی انتخاب نشده است</p>
+                <p className="mt-1 text-xs text-slate-500 dark:text-[#7f8b9e]">فایل‌های دارای واحد نامشخص به انتخاب واحد نیاز دارند.</p>
+                <button type="button" data-testid="nesting-add-files-empty" className={`${primaryButton} mt-4`} onClick={() => void addFiles()} disabled={isRunning}>
+                  <Plus className="h-4 w-4" /> انتخاب فایل‌ها
+                </button>
+              </div>
+            ) : (
+              <div className="mt-4 space-y-2">
+                {files.map((file, index) => (
+                  <div key={file.fileToken} className="grid gap-3 rounded-xl border border-slate-200 p-3 dark:border-[#2b3442] sm:grid-cols-[minmax(0,1fr)_100px_150px_36px] sm:items-center">
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-medium text-slate-800 dark:text-[#edf0f5]">{file.fileName}</p>
+                      <p className="mt-1 text-[11px] text-slate-500 dark:text-[#7f8b9e]">فایل {index + 1}</p>
+                    </div>
+                    <label className="text-xs text-slate-600 dark:text-[#a5b0c2]">
+                      تعداد
+                      <input data-testid={`nesting-file-quantity-${index}`} className={fieldClass} type="number" min={1} max={10000} step={1} value={file.quantity}
+                        disabled={isRunning}
+                        onChange={(event) => setFiles((current) => current.map((item) => item.fileToken === file.fileToken ? { ...item, quantity: Math.max(1, Math.min(10000, Number(event.target.value) || 1)) } : item))} />
+                    </label>
+                    <label className="text-xs text-slate-600 dark:text-[#a5b0c2]">
+                      واحد فایل
+                      <select data-testid={`nesting-file-unit-${index}`} className={fieldClass} value={file.unitOverrideCode ?? ''} disabled={isRunning}
+                        onChange={(event) => setFiles((current) => current.map((item) => item.fileToken === file.fileToken ? { ...item, unitOverrideCode: event.target.value === '' ? undefined : Number(event.target.value) } : item))}>
+                        <option value="">واحد درج‌شده در DXF</option>
+                        <option value="4">میلی‌متر</option>
+                        <option value="1">اینچ</option>
+                        <option value="5">سانتی‌متر</option>
+                        <option value="6">متر</option>
+                      </select>
+                    </label>
+                    <button type="button" className="rounded-lg p-2 text-slate-400 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-40 dark:hover:bg-rose-950/30" aria-label={`حذف ${file.fileName}`}
+                      disabled={isRunning} onClick={() => setFiles((current) => current.filter((item) => item.fileToken !== file.fileToken))}>
+                      <Trash2 className="mx-auto h-4 w-4" />
+                    </button>
+                  </div>
+                ))}
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-[#8b96aa]">
+                  <span>{files.length.toLocaleString('fa-IR')} فایل انتخاب شده</span>
+                  <span>مجموع قطعات درخواستی: {requestedPartCount.toLocaleString('fa-IR')}</span>
+                </div>
+              </div>
+            )}
           </section>
 
           <section className={panelClass} aria-labelledby="nesting-settings-title">
             <div className="flex items-center gap-2">
               <Settings2 className="h-5 w-5 text-slate-400" />
-              <h2 id="nesting-settings-title" className="font-semibold text-slate-900 dark:text-[#edf0f5]">
-                تنظیمات چیدمان
-              </h2>
+              <h2 id="nesting-settings-title" className="font-semibold text-slate-900 dark:text-[#edf0f5]">تنظیمات چیدمان</h2>
             </div>
-
             <div className="mt-4 grid gap-4 sm:grid-cols-2">
-              <label className="text-xs font-medium text-slate-600 dark:text-[#a5b0c2]">
-                عرض ورق (میلی‌متر)
-                <input className={disabledControlClass} type="number" value="600" disabled readOnly />
-              </label>
-              <label className="text-xs font-medium text-slate-600 dark:text-[#a5b0c2]">
-                طول ورق (میلی‌متر)
-                <input className={disabledControlClass} type="number" value="900" disabled readOnly />
-              </label>
-              <label className="text-xs font-medium text-slate-600 dark:text-[#a5b0c2]">
-                فاصله بین قطعات (میلی‌متر)
-                <input className={disabledControlClass} type="number" value="0.1" disabled readOnly />
-              </label>
-              <label className="text-xs font-medium text-slate-600 dark:text-[#a5b0c2]">
-                حاشیه ورق (میلی‌متر)
-                <input className={disabledControlClass} type="number" value="1" disabled readOnly />
-              </label>
-              <label className="text-xs font-medium text-slate-600 dark:text-[#a5b0c2] sm:col-span-2">
-                روش چرخش قطعات
-                <select className={disabledControlClass} value="configurable" disabled>
-                  <option value="configurable">قابل تنظیم در زمان اتصال موتور</option>
-                </select>
-              </label>
+              {([
+                ['sheet_width_mm', 'عرض ورق (میلی‌متر)', 1, 5000, 1],
+                ['sheet_height_mm', 'طول ورق (میلی‌متر)', 1, 5000, 1],
+                ['spacing_mm', 'فاصله بین قطعات (میلی‌متر)', 0, 100, 0.1],
+                ['edge_margin_mm', 'حاشیه ورق (میلی‌متر)', 0, 100, 0.1],
+                ['rotation_step_degrees', 'گام چرخش (درجه)', 0.1, 360, 0.1],
+                ['tolerance_mm', 'دقت منحنی (میلی‌متر)', 0.001, 10, 0.001],
+              ] as const).map(([key, label, min, max, step]) => (
+                <label key={key} className="text-xs font-medium text-slate-600 dark:text-[#a5b0c2]">
+                  {label}
+                  <input data-testid={`nesting-setting-${key}`} className={fieldClass} type="number" min={min} max={max} step={step} value={settings[key]}
+                    disabled={isRunning}
+                    onChange={(event) => updateSetting(key, Number(event.target.value) as never)} />
+                </label>
+              ))}
             </div>
             <p className="mt-3 text-xs leading-5 text-slate-500 dark:text-[#7f8b9e]">
-              تغییر تنظیمات پس از فعال‌شدن موتور، فقط در اجرای چیدمان بعدی اعمال خواهد شد.
+              تنظیمات فقط روی اجرای بعدی اثر دارند. چرخش با گام دلخواه انجام می‌شود؛ حفره‌ها فقط فضای خالی قطعه‌اند و محل مجاز چیدمان نیستند.
             </p>
+            <label className="mt-4 flex items-start gap-2 rounded-xl border border-amber-500/25 bg-amber-500/5 p-3 text-xs leading-5 text-amber-800 dark:text-amber-200">
+              <input data-testid="nesting-confirm-cut-contours" className="mt-1" type="checkbox" checked={confirmAllContoursAreCut} disabled={isRunning} onChange={(event) => setConfirmAllContoursAreCut(event.target.checked)} />
+              <span>تأیید می‌کنم تمام کانتورهای بسته در فایل‌های انتخابی مسیر برش هستند. لایه‌های حکاکی و اسکور در این نسخه به‌صورت خودکار تشخیص داده یا از برش جدا نمی‌شوند؛ نام لایه‌ها مبنای حدس‌زدن عملیات نیست. مسیرهای باز نیز فعلاً باید از فایل جدا شوند، وگرنه اعتبارسنجی آن فایل را متوقف می‌کند.</span>
+            </label>
           </section>
         </div>
 
         <div className="space-y-5">
-          <section className={panelClass} aria-labelledby="nesting-preview-title">
-            <div className="flex items-center justify-between gap-3">
-              <div>
-                <h2 id="nesting-preview-title" className="font-semibold text-slate-900 dark:text-[#edf0f5]">
-                  پیش‌نمایش چیدمان
-                </h2>
-                <p className="mt-1 text-xs text-slate-500 dark:text-[#8b96aa]">
-                  بهترین چیدمان معتبر پس از بهینه‌سازی
+          <section className={panelClass} aria-labelledby="nesting-export-title">
+            <div className="flex items-center gap-2">
+              <FolderOpen className="h-5 w-5 text-slate-400" />
+              <h2 id="nesting-export-title" className="font-semibold text-slate-900 dark:text-[#edf0f5]">خروجی DXF</h2>
+            </div>
+            <label className="mt-4 flex items-center gap-2 text-sm text-slate-700 dark:text-[#c5ccda]">
+              <input type="checkbox" checked={exportEnabled} disabled={isRunning} onChange={(event) => setExportEnabled(event.target.checked)} />
+              پس از چیدمان، خروجی جداگانه هر ورق ساخته شود
+            </label>
+            {exportEnabled && (
+              <div className="mt-3 space-y-3">
+                <button type="button" data-testid="nesting-output-folder" className={secondaryButton} onClick={() => void chooseOutputDirectory()} disabled={isRunning}>
+                  <FolderOpen className="h-4 w-4" /> انتخاب پوشه خروجی
+                </button>
+                <p className="text-xs text-slate-500 dark:text-[#8b96aa]">
+                  {outputDirectory ? `پوشه مقصد: ${outputDirectory.directoryName}` : 'هنوز پوشه مقصد انتخاب نشده است.'}
                 </p>
+                <label className="block text-xs text-slate-600 dark:text-[#a5b0c2]">
+                  نام پروژه خروجی
+                  <input data-testid="nesting-job-name" className={fieldClass} value={jobName} maxLength={80} disabled={isRunning} onChange={(event) => setJobName(event.target.value)} />
+                </label>
+                <label className="block text-xs text-slate-600 dark:text-[#a5b0c2]">
+                  روش نام‌گذاری لایه‌ها و رنگ‌ها
+                  <select className={fieldClass} value={exportMode} disabled={isRunning} onChange={(event) => setExportMode(event.target.value as typeof exportMode)}>
+                    <option value="preserve_source_layers_colors">حفظ لایه‌ها و رنگ‌های فایل اصلی</option>
+                    <option value="standardized_layers">لایه استاندارد برش</option>
+                  </select>
+                </label>
+                {exportMode === 'standardized_layers' && (
+                  <div className="grid grid-cols-2 gap-3">
+                    <label className="text-xs text-slate-600 dark:text-[#a5b0c2]">
+                      نام لایه برش
+                      <input data-testid="nesting-standard-cut-layer" className={fieldClass} value={standardCutLayer} maxLength={255} disabled={isRunning} onChange={(event) => setStandardCutLayer(event.target.value)} />
+                    </label>
+                    <label className="text-xs text-slate-600 dark:text-[#a5b0c2]">
+                      شماره رنگ DXF (۱ تا ۲۵۵)
+                      <input data-testid="nesting-standard-cut-color" className={fieldClass} type="number" min={1} max={255} step={1} value={standardCutColorIndex} disabled={isRunning} onChange={(event) => setStandardCutColorIndex(Math.max(1, Math.min(255, Number(event.target.value) || 1)))} />
+                    </label>
+                    <p className="col-span-2 text-xs text-amber-700 dark:text-amber-300">این نگاشت صریح فقط برای خطوط برش است؛ عملیات حکاکی از نام لایه حدس زده نمی‌شود.</p>
+                  </div>
+                )}
               </div>
-              <Layers3 className="h-5 w-5 text-slate-400" />
-            </div>
-            <div className="mt-4 flex aspect-[4/3] flex-col items-center justify-center rounded-xl border border-dashed border-slate-300 bg-[linear-gradient(90deg,rgba(148,163,184,0.08)_1px,transparent_1px),linear-gradient(rgba(148,163,184,0.08)_1px,transparent_1px)] bg-[size:18px_18px] dark:border-[#343d4b] dark:bg-[#171d27]">
-              <Layers3 className="h-8 w-8 text-slate-400 dark:text-[#77849a]" />
-              <p className="mt-3 text-sm font-medium text-slate-600 dark:text-[#a5b0c2]">
-                پیش‌نمایشی برای نمایش وجود ندارد
-              </p>
-              <p className="mt-1 text-xs text-slate-400 dark:text-[#718096]">
-                ابتدا موتور و فایل‌های ورودی باید در دسترس باشند.
-              </p>
-            </div>
-            <div className="mt-4 grid grid-cols-3 gap-2">
-              {[
-                ['تعداد ورق', '—'],
-                ['تعداد قطعه', '—'],
-                ['پرت مواد', '—'],
-              ].map(([label, value]) => (
-                <div key={label} className="rounded-lg bg-slate-50 p-3 text-center dark:bg-[#171d27]">
-                  <p className="text-[11px] text-slate-500 dark:text-[#7f8b9e]">{label}</p>
-                  <p className="mt-1 text-base font-semibold tabular-nums text-slate-400">{value}</p>
-                </div>
-              ))}
-            </div>
+            )}
           </section>
 
           <section className={panelClass} aria-labelledby="nesting-actions-title">
             <div className="flex items-center gap-2">
-              <Ruler className="h-5 w-5 text-slate-400" />
-              <h2 id="nesting-actions-title" className="font-semibold text-slate-900 dark:text-[#edf0f5]">
-                بهینه‌سازی و خروجی
-              </h2>
+              <RotateCw className="h-5 w-5 text-slate-400" />
+              <h2 id="nesting-actions-title" className="font-semibold text-slate-900 dark:text-[#edf0f5]">اجرای موتور چیدمان</h2>
             </div>
             <div className="mt-4 space-y-3">
-              <div className="flex items-center gap-3 rounded-lg bg-slate-50 p-3 dark:bg-[#171d27]">
-                <RotateCw className="h-4 w-4 text-slate-400" />
-                <div>
-                  <p className="text-sm font-medium text-slate-700 dark:text-[#c5ccda]">وضعیت بهینه‌سازی</p>
-                  <p className="mt-0.5 text-xs text-slate-500 dark:text-[#7f8b9e]">در انتظار اتصال موتور</p>
+              {isRunning && (
+                <div className="rounded-xl bg-slate-50 p-3 dark:bg-[#171d27]" aria-live="polite">
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="font-medium text-slate-700 dark:text-[#c5ccda]">{progress?.message ?? 'در حال پردازش…'}</span>
+                    <span className="tabular-nums text-slate-500">{progressPercent.toLocaleString('fa-IR')}٪</span>
+                  </div>
+                  <div className="mt-2 h-2 overflow-hidden rounded-full bg-slate-200 dark:bg-[#2b3442]">
+                    <div className="h-full rounded-full bg-amber-500 transition-all" style={{ width: `${progressPercent}%` }} />
+                  </div>
+                  <p className="mt-2 text-[11px] text-slate-500 dark:text-[#8b96aa]">مرحله: {progress?.stage ?? 'شروع'}</p>
                 </div>
-              </div>
-              <button type="button" disabled className="flex w-full cursor-not-allowed items-center justify-center gap-2 rounded-lg bg-amber-600/40 px-4 py-2.5 text-sm font-semibold text-white/80">
-                <RotateCw className="h-4 w-4" />
-                شروع چیدمان
-              </button>
-              <button type="button" disabled className="flex w-full cursor-not-allowed items-center justify-center gap-2 rounded-lg border border-slate-200 px-4 py-2.5 text-sm font-medium text-slate-400 dark:border-[#2b3442]">
-                <ArrowDownToLine className="h-4 w-4" />
-                خروجی DXF هر ورق
-              </button>
+              )}
+              {!isRunning ? (
+                <button type="button" data-testid="nesting-start" className={`${primaryButton} w-full`} onClick={() => void startNesting()} disabled={busy || !files.length}>
+                  {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <RotateCw className="h-4 w-4" />}
+                  شروع چیدمان واقعی
+                </button>
+              ) : (
+                <button type="button" data-testid="nesting-cancel" className="inline-flex w-full items-center justify-center gap-2 rounded-lg border border-rose-500/30 px-4 py-2.5 text-sm font-semibold text-rose-600 hover:bg-rose-50 dark:text-rose-300 dark:hover:bg-rose-950/20" onClick={() => void cancelNesting()}>
+                  <XCircle className="h-4 w-4" /> لغو عملیات
+                </button>
+              )}
             </div>
           </section>
         </div>
       </div>
-      <p id="nesting-disabled-note" className="text-xs text-slate-400 dark:text-[#718096]">
-        همه کنترل‌ها تا زمان ارائه و اتصال قرارداد واقعی موتور غیرفعال هستند.
-      </p>
+
+      {result && (
+        <section data-testid="nesting-result" className="space-y-4" aria-labelledby="nesting-result-title">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 id="nesting-result-title" className="text-lg font-bold text-slate-900 dark:text-[#edf0f5]">نتیجه چیدمان</h2>
+              <p className="mt-1 text-xs text-slate-500 dark:text-[#8b96aa]">ارزیابی {formatArea(result.candidate_evaluations)} موقعیت؛ {result.placed_part_count.toLocaleString('fa-IR')} قطعه از {result.part_count.toLocaleString('fa-IR')} قطعه</p>
+            </div>
+            {result.complete ? <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-600"><CheckCircle2 className="h-4 w-4" /> اعتبارسنجی کامل</span> : <span className="inline-flex items-center gap-1 text-xs font-semibold text-amber-600"><AlertTriangle className="h-4 w-4" /> نتیجه ناقص</span>}
+          </div>
+          <div className="grid gap-3 sm:grid-cols-3">
+            {[
+              ['تعداد ورق', result.sheets.length.toLocaleString('fa-IR')],
+              ['تعداد قطعه چیده‌شده', result.placed_part_count.toLocaleString('fa-IR')],
+              ['پرت سطح ورق', formatPercent(aggregateWaste)],
+            ].map(([label, value]) => (
+              <div key={label} className={panelClass}>
+                <p className="text-xs text-slate-500 dark:text-[#8b96aa]">{label}</p>
+                <p className="mt-2 text-xl font-bold tabular-nums text-slate-900 dark:text-[#edf0f5]">{value}</p>
+              </div>
+            ))}
+          </div>
+
+          {result.unplaced_parts.length > 0 && (
+            <div className="rounded-xl border border-amber-500/25 bg-amber-500/5 p-4">
+              <h3 className="text-sm font-semibold text-amber-800 dark:text-amber-300">قطعاتی که در ورق‌ها جا نشدند</h3>
+              <ul className="mt-2 space-y-1 text-xs text-amber-800 dark:text-amber-200">
+                {result.unplaced_parts.map((item) => <li key={item.part_index}>قطعه {item.part_index + 1}: {item.message}</li>)}
+              </ul>
+            </div>
+          )}
+          {result.layout_diagnostics.length > 0 && (
+            <div className="rounded-xl border border-rose-500/25 bg-rose-500/5 p-4">
+              <h3 className="text-sm font-semibold text-rose-700 dark:text-rose-300">خطاهای اعتبارسنجی</h3>
+              <ul className="mt-2 space-y-1 text-xs text-rose-700 dark:text-rose-200">
+                {result.layout_diagnostics.map((item, index) => <li key={index}>ورق {item.sheet_index + 1}: {item.message}</li>)}
+              </ul>
+            </div>
+          )}
+
+          <div className="grid gap-4 xl:grid-cols-2">
+            {result.sheets.map((sheet) => (
+              <article data-testid={`nesting-sheet-${sheet.sheet_index}`} key={sheet.sheet_index} className={panelClass}>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="font-semibold text-slate-900 dark:text-[#edf0f5]">ورق {sheet.sheet_index + 1}</h3>
+                  <span className="text-xs text-slate-500 dark:text-[#8b96aa]">{sheet.parts.length.toLocaleString('fa-IR')} قطعه · پرت {formatPercent(sheet.waste_percent)}</span>
+                </div>
+                <div data-testid={`nesting-sheet-preview-${sheet.sheet_index}`} className="mt-3 h-64">
+                  <SheetPreview parts={sheet.parts} sheetBounds={sheet.usable_bounds} />
+                </div>
+                <div className="mt-3 grid grid-cols-2 gap-2 text-xs">
+                  <div className="rounded-lg bg-slate-50 p-3 dark:bg-[#171d27]">
+                    <p className="text-slate-500 dark:text-[#8b96aa]">سطح مفید</p>
+                    <p className="mt-1 font-semibold text-slate-800 dark:text-[#edf0f5]">{formatArea(sheet.usable_area_mm2)} mm²</p>
+                  </div>
+                  <div className="rounded-lg bg-slate-50 p-3 dark:bg-[#171d27]">
+                    <p className="text-slate-500 dark:text-[#8b96aa]">سطح مصرفی قطعات</p>
+                    <p className="mt-1 font-semibold text-slate-800 dark:text-[#edf0f5]">{formatArea(sheet.material_area_mm2)} mm²</p>
+                  </div>
+                </div>
+                {result.export?.sheets.find((item) => item.sheet_index === sheet.sheet_index) && (
+                  <p className="mt-3 flex items-center gap-2 text-xs text-emerald-700 dark:text-emerald-300">
+                    <CheckCircle2 className="h-4 w-4" />
+                    خروجی تأییدشده: {result.export.sheets.find((item) => item.sheet_index === sheet.sheet_index)?.file_name}
+                  </p>
+                )}
+              </article>
+            ))}
+          </div>
+          {result.export_skipped_reason && (
+            <div className="rounded-xl border border-amber-500/25 bg-amber-500/5 p-4 text-sm text-amber-800 dark:text-amber-200" role="status">
+              {result.export_skipped_reason}
+            </div>
+          )}
+          {result.export_error && (
+            <div className="rounded-xl border border-rose-500/25 bg-rose-500/5 p-4 text-sm text-rose-700 dark:text-rose-200" role="alert">
+              چیدمان معتبر است، اما خروجی DXF ذخیره نشد: {result.export_error}
+            </div>
+          )}
+          {result.export && (
+            <div data-testid="nesting-export-success" className="flex items-start gap-2 rounded-xl border border-emerald-500/20 bg-emerald-500/5 p-4 text-sm text-emerald-700 dark:text-emerald-300">
+              <ArrowDownToLine className="mt-0.5 h-4 w-4 shrink-0" />
+              {result.export.sheets.length.toLocaleString('fa-IR')} فایل DXF پس از بازخوانی و اعتبارسنجی مجدد ذخیره شد؛ فایل فهرست: {result.export.manifest_file}
+            </div>
+          )}
+        </section>
+      )}
     </section>
   );
 }

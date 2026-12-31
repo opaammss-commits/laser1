@@ -37,6 +37,9 @@ class ImportedGeometryPath:
     source_handle: str | None
     layer: str
     instance_path: tuple[str, ...]
+    color_index: int | None = None
+    true_color: int | None = None
+    source_file_name: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -128,6 +131,34 @@ def import_dxf_geometry(
                 millimeters_per_unit=unit.millimeters_per_unit,
                 tolerance_mm=tolerance_mm,
             )
+            raw_color = entity.dxf.get("color")
+            try:
+                source_layer = document.layers.get(layer)
+            except Exception:
+                source_layer = None
+            layer_color = None
+            layer_true_color = None
+            if source_layer is not None:
+                try:
+                    layer_color = int(source_layer.dxf.color)
+                except Exception:
+                    pass
+                try:
+                    layer_true_color = int(source_layer.dxf.true_color)
+                except Exception:
+                    pass
+            is_by_layer = raw_color in (None, 256)
+            effective_color = (
+                int(raw_color)
+                if raw_color not in (None, 0, 256)
+                else (int(layer_color) if is_by_layer and layer_color is not None else None)
+            )
+            raw_true_color = entity.dxf.get("true_color")
+            effective_true_color = (
+                int(raw_true_color)
+                if raw_true_color is not None
+                else (int(layer_true_color) if is_by_layer and layer_true_color is not None else None)
+            )
             normalized.append(
                 ImportedGeometryPath(
                     path=result,
@@ -135,6 +166,9 @@ def import_dxf_geometry(
                     source_handle=source_handle,
                     layer=layer,
                     instance_path=instance_path,
+                    color_index=effective_color,
+                    true_color=effective_true_color,
+                    source_file_name=path.name,
                 )
             )
         except (GeometryNormalizationError, AttributeError, TypeError, ValueError) as exc:

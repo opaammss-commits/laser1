@@ -1,0 +1,159 @@
+"""Regression tests for per-sheet DXF export and re-import validation."""
+from __future__ import annotations
+
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "engine"))
+
+from lasercalc_engine.nesting import nest_parts_multi_sheet
+from lasercalc_engine.nesting.dxf_export import (
+    DxfExportCancelledError,
+    DxfExportError,
+    export_nesting_result,
+    verify_exported_sheet,
+)
+from lasercalc_engine.nesting.geometry import Point2D
+from lasercalc_engine.nesting.grouping import PartGeometry
+from lasercalc_engine.nesting.topology import ValidatedContour
+
+
+def contour(points, handle, layer, color):
+    coordinates = tuple(Point2D(x, y) for x, y in points)
+    area = 0.0
+    for left, right in zip(coordinates, coordinates[1:]):
+        area += left.x_mm * right.y_mm - right.x_mm * left.y_mm
+    area = abs(area) / 2.0
+    return ValidatedContour(
+        points=coordinates,
+        area_mm2=area,
+        bounds_mm=(
+            min(point.x_mm for point in coordinates),
+            min(point.y_mm for point in coordinates),
+            max(point.x_mm for point in coordinates),
+            max(point.y_mm for point in coordinates),
+        ),
+        source_entity_type="LWPOLYLINE",
+        source_handle=handle,
+        source_layer=layer,
+        source_color_index=color,
+        source_file_name="sample_part.dxf",
+        source_index=0,
+        instance_path=("PART_BLOCK",),
+    )
+
+
+def sample_result():
+    outer = contour(
+        [(0, 0), (20, 0), (20, 20), (0, 20), (0, 0)],
+        "A1", "CUT_OUTER", 1,
+    )
+    void = contour(
+        [(5, 5), (15, 5), (15, 15), (5, 15), (5, 5)],
+        "A2", "CUT_HOLES", 3,
+    )
+    part = PartGeometry(outer=outer, internal_voids=(void,))
+    return nest_parts_multi_sheet(
+        [part],
+        sheet_width_mm=40,
+        sheet_height_mm=40,
+        edge_margin_mm=1,
+        spacing_mm=0.1,
+        rotation_step_degrees=90,
+    )
+
+
+class NestingDxfExportTests(unittest.TestCase):
+    def test_preserve_layers_colors_exports_one_verified_file_and_manifest(self):
+        result = sample_result()
+        self.assertTrue(result.complete)
+        with tempfile.TemporaryDirectory() as directory:
+            report = export_nesting_result(
+                result, directory, job_name="sample job",
+                mode="preserve_source_layers_colors",
+            )
+            self.assertEqual(len(report.sheets), 1)
+            self.assertTrue(report.sheets[0].verified)
+            self.assertEqual(report.total_entities, 2)
+            import ezdxf
+            doc = ezdxf.readfile(Path(directory) / report.sheets[0].file_name)
+            self.assertEqual(int(doc.header["$INSUNITS"]), 4)
+            entities = list(doc.modelspace())
+            self.assertEqual([entity.dxf.layer for entity in entities], ["CUT_OUTER", "CUT_HOLES"])
+            self.assertEqual([entity.dxf.color for entity in entities], [1, 3])
+            manifest = json.loads((Path(directory) / report.manifest_file).read_text(encoding="utf-8"))
+            self.assertEqual(manifest["sheet_count"], 1)
+            self.assertEqual(manifest["sheets"][0]["parts"][0]["source_file_name"], "sample_part.dxf")
+            self.assertEqual(manifest["sheets"][0]["parts"][0]["contour_count"], 2)
+            self.assertEqual(
+                [item["source_layer"] for item in manifest["sheets"][0]["parts"][0]["contours"]],
+                ["CUT_OUTER", "CUT_HOLES"],
+            )
+
+    def test_standardized_layer_mode_requires_explicit_mapping(self):
+        result = sample_result()
+        with tempfile.TemporaryDirectory() as directory:
+            with self.assertRaises(DxfExportError):
+                export_nesting_result(
+                    result, directory, job_name="standard",
+                    mode="standardized_layers",
+                )
+            report = export_nesting_result(
+                result, directory, job_name="standard",
+                mode="standardized_layers",
+                standard_layer_map={"cut": {"layer": "LASER_CUT", "color_index": 5}},
+            )
+            import ezdxf
+            doc = ezdxf.readfile(Path(directory) / report.sheets[0].file_name)
+            self.assertEqual({entity.dxf.layer for entity in doc.modelspace()}, {"LASER_CUT"})
+            self.assertEqual({entity.dxf.color for entity in doc.modelspace()}, {5})
+
+    def test_export_never_overwrites_existing_outputs(self):
+        result = sample_result()
+        with tempfile.TemporaryDirectory() as directory:
+            export_nesting_result(result, directory, job_name="no_overwrite")
+            with self.assertRaises(DxfExportError):
+                export_nesting_result(result, directory, job_name="no_overwrite")
+
+    def test_partial_layout_cannot_be_exported(self):
+        result = sample_result()
+        from dataclasses import replace
+        incomplete = replace(result, unplaced_parts=(
+            type("Unplaced", (), {"part_index": 9, "code": "not_fit", "message": "test"})(),
+        ))
+        with tempfile.TemporaryDirectory() as directory:
+            with self.assertRaises(DxfExportError):
+                export_nesting_result(incomplete, directory, job_name="partial")
+
+    def test_export_cancellation_publishes_no_partial_files(self):
+        result = sample_result()
+        with tempfile.TemporaryDirectory() as directory:
+            with self.assertRaises(DxfExportCancelledError):
+                export_nesting_result(
+                    result,
+                    directory,
+                    job_name="cancelled",
+                    cancel_check=lambda: True,
+                )
+            self.assertEqual(list(Path(directory).iterdir()), [])
+
+    def test_reimport_validator_rejects_corrupted_output(self):
+        result = sample_result()
+        with tempfile.TemporaryDirectory() as directory:
+            report = export_nesting_result(result, directory, job_name="verify")
+            path = Path(directory) / report.sheets[0].file_name
+            import ezdxf
+            doc = ezdxf.readfile(path)
+            entity = list(doc.modelspace())[0]
+            entity.set_points([(0, 0), (19, 0), (20, 20), (0, 20)], format="xy")
+            doc.saveas(path)
+            with self.assertRaises(DxfExportError):
+                verify_exported_sheet(path, result.sheets[0])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -5,8 +5,40 @@ use crate::money::{MoneyAmount, WholeTomanRoundingResult};
 use crate::repository::{AppRepository, PersistentProfile, Customer, CustomerUpdate, Material, MaterialUpdate, NewCustomer, NewInventoryMovement, NewMaterial, NewOrder, UpdateOrder, NewPayment, NewRefund, NewCashOutflow, NewCashInflow, NewOrderCost, OrderCost, Order, Payment, FinancialSummary, Product, NewProduct, ProductUpdate};
 use crate::sidecar::{SidecarPingResult, SidecarStatus, SidecarSupervisor};
 use serde_json::Value;
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Duration;
+use serde::{Deserialize, Serialize};
 use tauri::State;
+
+static NESTING_FILE_TOKENS: OnceLock<Mutex<HashMap<String, PathBuf>>> = OnceLock::new();
+
+fn nesting_file_tokens() -> &'static Mutex<HashMap<String, PathBuf>> {
+    NESTING_FILE_TOKENS.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NestingSelectedFile {
+    pub file_token: String,
+    pub file_name: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NestingSelectedDirectory {
+    pub directory_token: String,
+    pub directory_name: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NestingFileInput {
+    pub file_token: String,
+    pub quantity: u32,
+    pub unit_override_code: Option<i32>,
+}
 
 #[tauri::command]
 pub async fn get_bootstrap_info(
@@ -89,6 +121,192 @@ pub async fn pick_dxf_file(app: tauri::AppHandle) -> Result<Option<String>, Stri
     })
     .await
     .map_err(|error| format!("DXF file picker task failed: {error}"))?
+}
+
+#[tauri::command]
+pub async fn pick_nesting_dxf_files(app: tauri::AppHandle) -> Result<Vec<NestingSelectedFile>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        use tauri_plugin_dialog::DialogExt;
+        #[cfg(debug_assertions)]
+        if let Some(fixture_dir) = std::env::var_os("LASERCALC_NESTING_E2E_FIXTURE_DIR") {
+            let fixture_dir = PathBuf::from(fixture_dir);
+            let mut paths = std::fs::read_dir(&fixture_dir)
+                .map_err(|error| format!("Could not read nesting E2E fixtures: {error}"))?
+                .filter_map(Result::ok)
+                .map(|entry| entry.path())
+                .filter(|path| path.is_file() && path.extension().and_then(|value| value.to_str()).map(|value| value.eq_ignore_ascii_case("dxf")) == Some(true))
+                .collect::<Vec<_>>();
+            paths.sort();
+            paths.retain(|path| path.file_name().and_then(|name| name.to_str()).map(|name| name.starts_with("nesting-smoke-")).unwrap_or(false));
+            if !paths.is_empty() {
+                let mut registry = nesting_file_tokens().lock().map_err(|_| "Nesting file registry is unavailable".to_string())?;
+                if registry.len() > 500 { registry.clear(); }
+                let mut records = Vec::new();
+                for path in paths {
+                    let canonical = path.canonicalize().map_err(|error| format!("Could not access E2E DXF fixture: {error}"))?;
+                    let token = uuid::Uuid::now_v7().to_string();
+                    let file_name = canonical.file_name().and_then(|value| value.to_str()).unwrap_or("fixture.dxf").to_string();
+                    registry.insert(token.clone(), canonical);
+                    records.push(NestingSelectedFile { file_token: token, file_name });
+                }
+                return Ok(records);
+            }
+        }
+        let selected = app.dialog().file()
+            .add_filter("DXF", &["dxf"])
+            .blocking_pick_files();
+        let Some(selected) = selected else { return Ok(Vec::new()); };
+        if selected.len() > 200 {
+            return Err("Select no more than 200 DXF files in one nesting job.".to_string());
+        }
+        let mut records = Vec::new();
+        let mut registry = nesting_file_tokens().lock().map_err(|_| "Nesting file registry is unavailable".to_string())?;
+        if registry.len() > 500 {
+            registry.clear();
+        }
+        for item in selected {
+            let path = item.into_path().map_err(|error| format!("Could not resolve selected DXF: {error}"))?;
+            let canonical = path.canonicalize().map_err(|error| format!("Could not access selected DXF: {error}"))?;
+            if !canonical.is_file() || canonical.extension().and_then(|value| value.to_str()).map(|value| value.eq_ignore_ascii_case("dxf")) != Some(true) {
+                return Err("Only existing DXF files can be added to nesting.".to_string());
+            }
+            let token = uuid::Uuid::now_v7().to_string();
+            let file_name = canonical.file_name().and_then(|value| value.to_str()).unwrap_or("drawing.dxf").to_string();
+            registry.insert(token.clone(), canonical);
+            records.push(NestingSelectedFile { file_token: token, file_name });
+        }
+        Ok(records)
+    }).await.map_err(|error| format!("DXF selection task failed: {error}"))?
+}
+
+#[tauri::command]
+pub async fn pick_nesting_output_directory(app: tauri::AppHandle) -> Result<Option<NestingSelectedDirectory>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        use tauri_plugin_dialog::DialogExt;
+        #[cfg(debug_assertions)]
+        if let Some(output_dir) = std::env::var_os("LASERCALC_NESTING_E2E_OUTPUT") {
+            let canonical = PathBuf::from(output_dir).canonicalize()
+                .map_err(|error| format!("Could not access E2E nesting output folder: {error}"))?;
+            if canonical.is_dir() {
+                let token = uuid::Uuid::now_v7().to_string();
+                let directory_name = canonical.file_name().and_then(|value| value.to_str()).unwrap_or("output").to_string();
+                nesting_file_tokens().lock().map_err(|_| "Nesting file registry is unavailable".to_string())?.insert(token.clone(), canonical);
+                return Ok(Some(NestingSelectedDirectory { directory_token: token, directory_name }));
+            }
+        }
+        let selected = app.dialog().file().blocking_pick_folder();
+        let Some(selected) = selected else { return Ok(None); };
+        let path = selected.into_path().map_err(|error| format!("Could not resolve output folder: {error}"))?;
+        let canonical = path.canonicalize().map_err(|error| format!("Could not access output folder: {error}"))?;
+        if !canonical.is_dir() {
+            return Err("Selected output location is not a directory.".to_string());
+        }
+        let token = uuid::Uuid::now_v7().to_string();
+        let directory_name = canonical.file_name().and_then(|value| value.to_str()).unwrap_or("output").to_string();
+        nesting_file_tokens().lock().map_err(|_| "Nesting file registry is unavailable".to_string())?.insert(token.clone(), canonical);
+        Ok(Some(NestingSelectedDirectory { directory_token: token, directory_name }))
+    }).await.map_err(|error| format!("Output folder selection task failed: {error}"))?
+}
+
+#[tauri::command]
+pub async fn run_nesting_job(
+    supervisor: State<'_, Arc<SidecarSupervisor>>,
+    files: Vec<NestingFileInput>,
+    settings: Value,
+    confirm_all_contours_are_cut: bool,
+    export_enabled: bool,
+    output_directory_token: Option<String>,
+    job_name: Option<String>,
+    export_mode: Option<String>,
+    standard_cut_layer: Option<String>,
+    standard_cut_color_index: Option<u16>,
+) -> Result<Value, String> {
+    if !confirm_all_contours_are_cut {
+        return Err("Confirm that every imported closed contour is a cut path. Engraving and score layers are not classified automatically.".to_string());
+    }
+    if files.is_empty() || files.len() > 200 {
+        return Err("Select between 1 and 200 DXF files.".to_string());
+    }
+    let (rpc_files, output_directory) = {
+        let registry = nesting_file_tokens().lock().map_err(|_| "Nesting file registry is unavailable".to_string())?;
+        let mut rpc_files = Vec::with_capacity(files.len());
+        for file in files {
+            if file.quantity == 0 || file.quantity > 10000 {
+                return Err("Each DXF quantity must be between 1 and 10000.".to_string());
+            }
+            let path = registry.get(&file.file_token).ok_or_else(|| "A selected DXF token is expired or invalid. Please select the file again.".to_string())?;
+            if !path.is_file() {
+                return Err("A selected DXF file is no longer available.".to_string());
+            }
+            rpc_files.push(serde_json::json!({
+                "file_path": path.to_string_lossy(),
+                "quantity": file.quantity,
+                "unit_override_code": file.unit_override_code,
+            }));
+        }
+        let output_directory = if export_enabled {
+            let token = output_directory_token.as_deref().ok_or_else(|| "Choose an output folder before exporting.".to_string())?;
+            let path = registry.get(token).ok_or_else(|| "Output folder token is expired or invalid. Please select the folder again.".to_string())?;
+            if !path.is_dir() {
+                return Err("Selected output folder is no longer available.".to_string());
+            }
+            Some(path.to_string_lossy().into_owned())
+        } else {
+            None
+        };
+        (rpc_files, output_directory)
+    };
+
+    let selected_mode = export_mode.unwrap_or_else(|| "preserve_source_layers_colors".to_string());
+    let standard_layer_map = if selected_mode == "standardized_layers" {
+        let layer = standard_cut_layer.unwrap_or_else(|| "LASER_CUT".to_string());
+        let color = standard_cut_color_index.unwrap_or(1);
+        if layer.trim().is_empty() || layer.len() > 255 || !(1..=255).contains(&color) {
+            return Err("Standard cut layer and color are invalid.".to_string());
+        }
+        Some(serde_json::json!({"cut": {"layer": layer, "color_index": color}}))
+    } else {
+        None
+    };
+    let export = if export_enabled {
+        serde_json::json!({
+            "enabled": true,
+            "output_directory": output_directory,
+            "job_name": job_name.unwrap_or_else(|| "nesting_job".to_string()),
+            "mode": selected_mode,
+            "standard_layer_map": standard_layer_map,
+        })
+    } else {
+        serde_json::json!({"enabled": false})
+    };
+    let params = serde_json::json!({
+        "schema_version": "nesting-rpc-v1",
+        "all_contours_are_cut": true,
+        "files": rpc_files,
+        "settings": settings,
+        "export": export,
+    });
+    let sup = Arc::clone(supervisor.inner());
+    tauri::async_runtime::spawn_blocking(move || sup.call("nesting.run", params, Duration::from_secs(15)))
+        .await.map_err(|error| format!("Nesting start task failed: {error}"))?
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub async fn cancel_nesting_job(
+    supervisor: State<'_, Arc<SidecarSupervisor>>,
+    job_id: String,
+) -> Result<Value, String> {
+    if job_id.trim().is_empty() { return Err("Nesting job ID is required.".to_string()); }
+    let sup = Arc::clone(supervisor.inner());
+    tauri::async_runtime::spawn_blocking(move || sup.call("job.cancel", serde_json::json!({"job_id": job_id}), Duration::from_secs(5)))
+        .await.map_err(|error| format!("Nesting cancellation task failed: {error}"))?
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+pub fn get_nesting_events(supervisor: State<'_, Arc<SidecarSupervisor>>) -> Vec<Value> {
+    supervisor.drain_notifications()
 }
 
 #[tauri::command]

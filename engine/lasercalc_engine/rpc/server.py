@@ -25,6 +25,15 @@ from lasercalc_engine.dxf.metadata import DxfImportError
 from lasercalc_engine.dxf.preview import build_dxf_preview
 from lasercalc_engine.rpc.framing import FrameError, read_frame, write_frame
 from lasercalc_engine.rpc.jobs import JobRegistry
+from pathlib import Path
+from lasercalc_engine.nesting import (
+    import_dxf_geometry,
+    group_closed_contours,
+    nest_parts_multi_sheet,
+    export_nesting_result,
+    DxfExportCancelledError,
+)
+from lasercalc_engine.nesting.placement_engine import NestingCancelledError
 
 logger = logging.getLogger(__name__)
 
@@ -36,6 +45,7 @@ ERR_INVALID_PARAMS = -32602
 ERR_INTERNAL = -32603
 ERR_SERVER_BUSY = -32000
 MAX_ACTIVE_JOBS = 8
+MAX_NESTING_PREVIEW_POINTS = 100_000
 
 CAPABILITIES = [
     "engine.ping",
@@ -44,6 +54,7 @@ CAPABILITIES = [
     "dxf.analyze",
     "dxf.preview",
     "raster.estimate",
+    "nesting.run",
 ]
 
 
@@ -116,6 +127,8 @@ class RpcServer:
                 self._preview_dxf(req_id, params)
             elif method == "raster.estimate":
                 self._estimate_raster(req_id, params)
+            elif method == "nesting.run":
+                self._start_nesting_job(req_id, params)
             elif method == "job.cancel":
                 job_id = params.get("job_id")
                 if not isinstance(job_id, str) or not job_id:
@@ -418,6 +431,289 @@ class RpcServer:
                 "warnings": list(time_report.warnings),
             }
         self._send_result(req_id, result)
+
+    def _start_nesting_job(self, req_id: Any, params: dict[str, Any]) -> None:
+        """Validate and run a versioned multi-file nesting job asynchronously."""
+        allowed = {"schema_version", "files", "settings", "export", "all_contours_are_cut"}
+        required = {"schema_version", "all_contours_are_cut", "files", "settings", "export"}
+        if required - set(params) or set(params) - allowed or params.get("schema_version") != "nesting-rpc-v1":
+            self._send_error(req_id, ERR_INVALID_PARAMS, "Unsupported, incomplete, or malformed nesting RPC schema")
+            return
+        if params.get("all_contours_are_cut") is not True:
+            self._send_error(req_id, ERR_INVALID_PARAMS, "Explicit confirmation that every imported closed contour is a cut path is required")
+            return
+        files = params.get("files")
+        settings = params.get("settings")
+        export_options = params.get("export", {"enabled": False})
+        if not isinstance(files, list) or not files or len(files) > 200:
+            self._send_error(req_id, ERR_INVALID_PARAMS, "files must contain between 1 and 200 DXF entries")
+            return
+        if not isinstance(settings, dict) or not isinstance(export_options, dict):
+            self._send_error(req_id, ERR_INVALID_PARAMS, "settings and export must be objects")
+            return
+        setting_fields = {
+            "sheet_width_mm", "sheet_height_mm", "edge_margin_mm",
+            "spacing_mm", "rotation_step_degrees", "tolerance_mm",
+            "max_candidates_per_part",
+        }
+        if set(settings) - setting_fields:
+            self._send_error(req_id, ERR_INVALID_PARAMS, "settings contains unsupported fields")
+            return
+        required = {"sheet_width_mm", "sheet_height_mm", "edge_margin_mm", "spacing_mm", "rotation_step_degrees", "tolerance_mm"}
+        if not required.issubset(settings):
+            self._send_error(req_id, ERR_INVALID_PARAMS, "settings is missing required dimensions or tolerances")
+            return
+        for key, value in settings.items():
+            if isinstance(value, bool) or not isinstance(value, (int, float)):
+                self._send_error(req_id, ERR_INVALID_PARAMS, f"settings.{key} must be numeric")
+                return
+        if "max_candidates_per_part" in settings and (
+            isinstance(settings["max_candidates_per_part"], bool)
+            or not isinstance(settings["max_candidates_per_part"], int)
+        ):
+            self._send_error(req_id, ERR_INVALID_PARAMS, "max_candidates_per_part must be an integer")
+            return
+        if set(export_options) - {"enabled", "output_directory", "job_name", "mode", "standard_layer_map"}:
+            self._send_error(req_id, ERR_INVALID_PARAMS, "export contains unsupported fields")
+            return
+        if not isinstance(export_options.get("enabled", False), bool):
+            self._send_error(req_id, ERR_INVALID_PARAMS, "export.enabled must be boolean")
+            return
+        if export_options.get("enabled"):
+            if not isinstance(export_options.get("output_directory"), str) or not export_options["output_directory"].strip():
+                self._send_error(req_id, ERR_INVALID_PARAMS, "export.output_directory is required")
+                return
+            if not isinstance(export_options.get("job_name"), str) or not export_options["job_name"].strip():
+                self._send_error(req_id, ERR_INVALID_PARAMS, "export.job_name is required")
+                return
+        normalized_files = []
+        for index, item in enumerate(files):
+            if not isinstance(item, dict) or set(item) - {"file_path", "quantity", "unit_override_code"}:
+                self._send_error(req_id, ERR_INVALID_PARAMS, f"files[{index}] contains unsupported fields")
+                return
+            file_path = item.get("file_path")
+            quantity = item.get("quantity", 1)
+            unit_code = item.get("unit_override_code")
+            if not isinstance(file_path, str) or not file_path.strip():
+                self._send_error(req_id, ERR_INVALID_PARAMS, f"files[{index}].file_path is required")
+                return
+            if isinstance(quantity, bool) or not isinstance(quantity, int) or not 1 <= quantity <= 10000:
+                self._send_error(req_id, ERR_INVALID_PARAMS, f"files[{index}].quantity must be in [1, 10000]")
+                return
+            if unit_code is not None and (isinstance(unit_code, bool) or not isinstance(unit_code, int)):
+                self._send_error(req_id, ERR_INVALID_PARAMS, f"files[{index}].unit_override_code must be an integer")
+                return
+            try:
+                source_path = Path(file_path)
+                if not source_path.is_file():
+                    self._send_error(req_id, ERR_INVALID_PARAMS, f"files[{index}].file_path is not an existing file")
+                    return
+                if source_path.stat().st_size > 32 * 1024 * 1024:
+                    self._send_error(req_id, ERR_INVALID_PARAMS, f"files[{index}] exceeds the 32 MiB per-file limit")
+                    return
+            except OSError as exc:
+                self._send_error(req_id, ERR_INVALID_PARAMS, f"files[{index}] cannot be accessed: {exc}")
+                return
+            normalized_files.append((file_path, quantity, unit_code))
+        if sum(Path(item[0]).stat().st_size for item in normalized_files) > 128 * 1024 * 1024:
+            self._send_error(req_id, ERR_INVALID_PARAMS, "Combined DXF input size cannot exceed 128 MiB")
+            return
+        if self._jobs.active_count() >= MAX_ACTIVE_JOBS:
+            self._send_error(req_id, ERR_SERVER_BUSY, f"Maximum number of active jobs reached ({MAX_ACTIVE_JOBS})")
+            return
+
+        job_id = str(uuid.uuid4())
+        handle = self._jobs.register(job_id)
+        self._send_result(req_id, {"job_id": job_id, "status": "accepted", "schema_version": "nesting-result-v1"})
+
+        def notify(stage: str, percent: int, status: str = "running", message: str = "") -> None:
+            self._send_notification("job.progress", {
+                "job_id": job_id, "job_type": "nesting", "stage": stage,
+                "percent": max(0, min(100, int(percent))), "status": status,
+                "message": message,
+            })
+
+        def finish_cancelled(message: str) -> None:
+            notify("cancelled", 100, "cancelled", message)
+            self._send_notification("job.result", {"job_id": job_id, "status": "cancelled"})
+
+        def worker() -> None:
+            try:
+                imported_parts = []
+                source_reports = []
+                total_quantity = sum(item[1] for item in normalized_files)
+                if total_quantity > 10000:
+                    raise ValueError("Total requested quantity cannot exceed 10000 parts")
+                for file_index, (file_path, quantity, unit_code) in enumerate(normalized_files):
+                    if handle.is_cancelled():
+                        finish_cancelled("Job cancelled during import")
+                        return
+                    notify("import", int(file_index / len(normalized_files) * 20), "running", f"Reading {Path(file_path).name}")
+                    report = import_dxf_geometry(
+                        file_path,
+                        tolerance_mm=float(settings["tolerance_mm"]),
+                        unit_override_code=unit_code,
+                    )
+                    source_reports.append({
+                        "file_name": report.file_name,
+                        "unit_code": report.unit_code,
+                        "unit_name": report.unit_name,
+                        "source_entity_count": report.source_entity_count,
+                        "expanded_entity_count": report.expanded_entity_count,
+                        "rejected_entities": [
+                            {"source_index": item.source_index, "source_handle": item.source_handle,
+                             "entity_type": item.entity_type, "layer": item.layer,
+                             "instance_path": list(item.instance_path), "reason": item.reason}
+                            for item in report.rejected_entities
+                        ],
+                        "warnings": list(report.warnings),
+                    })
+                    if not report.ready_for_nesting:
+                        raise ValueError(f"{report.file_name}: DXF import contains unsupported or invalid entities")
+                    grouped = group_closed_contours(report.paths)
+                    if not grouped.ready:
+                        details = "; ".join(item.message for item in grouped.diagnostics[:8])
+                        raise ValueError(f"{report.file_name}: contour grouping blocked nesting: {details}")
+                    if not grouped.parts:
+                        raise ValueError(f"{report.file_name}: no closed part contours were found")
+                    for _ in range(quantity):
+                        imported_parts.extend(grouped.parts)
+                    if len(imported_parts) > 10000:
+                        raise ValueError("Expanded part count cannot exceed 10000")
+                if handle.is_cancelled():
+                    finish_cancelled("Job cancelled before placement")
+                    return
+                notify("placement", 30, "running", f"Placing {len(imported_parts)} parts")
+                kwargs = {
+                    "sheet_width_mm": float(settings["sheet_width_mm"]),
+                    "sheet_height_mm": float(settings["sheet_height_mm"]),
+                    "edge_margin_mm": float(settings["edge_margin_mm"]),
+                    "spacing_mm": float(settings["spacing_mm"]),
+                    "rotation_step_degrees": float(settings["rotation_step_degrees"]),
+                }
+                if "max_candidates_per_part" in settings:
+                    kwargs["max_candidates_per_part"] = settings["max_candidates_per_part"]
+
+                def placement_progress(index: int, total: int) -> None:
+                    percent = 30 + int((index / max(total, 1)) * 50)
+                    notify("placement", percent, "running", f"Placed {index} of {total} parts")
+
+                result = nest_parts_multi_sheet(
+                    imported_parts,
+                    cancel_check=handle.is_cancelled,
+                    progress_callback=placement_progress,
+                    **kwargs,
+                )
+                if handle.is_cancelled():
+                    finish_cancelled("Job cancelled after placement")
+                    return
+                preview_point_count = sum(
+                    len(placed.outer_points) + sum(len(void) for void in placed.internal_voids)
+                    for sheet in result.sheets
+                    for placed in sheet.placements
+                )
+                if preview_point_count > MAX_NESTING_PREVIEW_POINTS:
+                    raise ValueError(
+                        f"Preview geometry exceeds the {MAX_NESTING_PREVIEW_POINTS} point RPC limit; increase curve tolerance and retry"
+                    )
+                placements = []
+                sheet_records = []
+                for sheet in result.sheets:
+                    parts = []
+                    for placed in sheet.placements:
+                        parts.append({
+                            "source_file_name": placed.source_part.outer.source_file_name,
+                            "source_entity_handle": placed.source_part.outer.source_handle,
+                            "source_layer": placed.source_part.outer.source_layer,
+                            "source_index": placed.source_part.outer.source_index,
+                            "rotation_degrees": placed.rotation_degrees,
+                            "offset_x_mm": placed.offset_x_mm,
+                            "offset_y_mm": placed.offset_y_mm,
+                            "bounds_mm": list(placed.bounds_mm),
+                            "outer_points": [{"x_mm": point.x_mm, "y_mm": point.y_mm} for point in placed.outer_points],
+                            "internal_voids": [
+                                [{"x_mm": point.x_mm, "y_mm": point.y_mm} for point in contour]
+                                for contour in placed.internal_voids
+                            ],
+                        })
+                    sheet_records.append({
+                        "sheet_index": sheet.sheet_index,
+                        "usable_bounds": {
+                            "min_x_mm": sheet.usable_bounds.min_x_mm,
+                            "min_y_mm": sheet.usable_bounds.min_y_mm,
+                            "max_x_mm": sheet.usable_bounds.max_x_mm,
+                            "max_y_mm": sheet.usable_bounds.max_y_mm,
+                        },
+                        "usable_area_mm2": sheet.usable_area_mm2,
+                        "material_area_mm2": sheet.material_area_mm2,
+                        "waste_area_mm2": sheet.waste_area_mm2,
+                        "waste_percent": (sheet.waste_area_mm2 / sheet.usable_area_mm2 * 100.0) if sheet.usable_area_mm2 else 0.0,
+                        "parts": parts,
+                    })
+                export_report = None
+                export_skipped_reason = None
+                export_error = None
+                if export_options.get("enabled") and result.complete:
+                    notify("export", 90, "running", "Writing and verifying one DXF per sheet")
+                    try:
+                        export_report = export_nesting_result(
+                            result,
+                            export_options["output_directory"],
+                            job_name=export_options["job_name"],
+                            mode=export_options.get("mode", "preserve_source_layers_colors"),
+                            standard_layer_map=export_options.get("standard_layer_map"),
+                            cancel_check=handle.is_cancelled,
+                        )
+                    except Exception as exc:
+                        export_error = str(exc)
+                        logger.exception("DXF export failed for nesting job %s", job_id)
+                elif export_options.get("enabled"):
+                    export_skipped_reason = "Export is disabled because one or more parts could not be placed or final validation failed."
+                payload = {
+                    "schema_version": "nesting-result-v1",
+                    "complete": result.complete,
+                    "candidate_evaluations": result.candidate_evaluations,
+                    "part_count": len(imported_parts),
+                    "placed_part_count": sum(len(sheet.placements) for sheet in result.sheets),
+                    "unplaced_parts": [
+                        {"part_index": item.part_index, "code": item.code, "message": item.message}
+                        for item in result.unplaced_parts
+                    ],
+                    "layout_diagnostics": [
+                        {"sheet_index": item.sheet_index, "placement_index": item.placement_index,
+                         "code": item.code, "message": item.message}
+                        for item in result.layout_diagnostics
+                    ],
+                    "source_files": source_reports,
+                    "sheets": sheet_records,
+                    "export_skipped_reason": export_skipped_reason,
+                    "export_error": export_error,
+                    "export": None if export_report is None else {
+                        "output_directory": export_report.output_directory,
+                        "manifest_file": export_report.manifest_file,
+                        "total_entities": export_report.total_entities,
+                        "sheets": [
+                            {"sheet_index": item.sheet_index, "file_name": item.file_name,
+                             "entity_count": item.entity_count, "verified": item.verified}
+                            for item in export_report.sheets
+                        ],
+                    },
+                }
+                notify("completed", 100, "completed" if result.complete else "incomplete", "Nesting job finished")
+                self._send_notification("job.result", {"job_id": job_id, "result": payload})
+            except (NestingCancelledError, DxfExportCancelledError) as exc:
+                finish_cancelled(str(exc))
+            except Exception as exc:
+                logger.exception("Nesting job %s failed", job_id)
+                notify("failed", 100, "failed", str(exc))
+                self._send_notification("job.result", {"job_id": job_id, "error": str(exc)})
+            finally:
+                self._jobs.finish(job_id)
+
+        thread = threading.Thread(target=worker, name=f"nesting-{job_id[:8]}", daemon=True)
+        self._workers = [item for item in self._workers if item.is_alive()]
+        self._workers.append(thread)
+        thread.start()
 
     def _start_demo_job(self, req_id: Any, params: dict[str, Any]) -> None:
         steps = params.get("steps", 5)

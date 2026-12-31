@@ -1,13 +1,13 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://lasercalc.local/contracts/nesting-rpc-v1.schema.json",
-  "title": "NestingRpcV1Envelope",
-  "description": "Phase 0 contract proposal for LaserCalc-owned multi-sheet nesting over the existing framed JSON-RPC 2.0 sidecar.",
+  "title": "LaserCalc Nesting RPC v1",
+  "description": "Versioned request, cancellation, progress and result contracts for the existing framed JSON-RPC 2.0 Python sidecar. Filesystem paths are resolved only by the trusted Tauri layer from opaque selection tokens.",
   "oneOf": [
     { "$ref": "#/$defs/runRequest" },
     { "$ref": "#/$defs/cancelRequest" },
     { "$ref": "#/$defs/progressNotification" },
-    { "$ref": "#/$defs/runResult" },
+    { "$ref": "#/$defs/resultNotification" },
     { "$ref": "#/$defs/rpcError" }
   ],
   "$defs": {
@@ -17,9 +17,65 @@
       "required": ["jsonrpc", "id", "method", "params"],
       "properties": {
         "jsonrpc": { "const": "2.0" },
-        "id": { "oneOf": [{ "type": "string", "minLength": 1 }, { "type": "integer", "minimum": 0 }] },
+        "id": { "type": "integer", "minimum": 0 },
         "method": { "const": "nesting.run" },
         "params": { "$ref": "#/$defs/runParams" }
+      }
+    },
+    "runParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema_version", "all_contours_are_cut", "files", "settings", "export"],
+      "properties": {
+        "schema_version": { "const": "nesting-rpc-v1" },
+        "all_contours_are_cut": { "const": true, "description": "Explicit operator confirmation that every closed contour in the selected DXFs is a cut path; no layer-name inference is performed." },
+        "files": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 200,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["file_path", "quantity"],
+            "properties": {
+              "file_path": { "type": "string", "minLength": 1 },
+              "quantity": { "type": "integer", "minimum": 1, "maximum": 10000 },
+              "unit_override_code": { "type": ["integer", "null"] }
+            }
+          }
+        },
+        "settings": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["sheet_width_mm", "sheet_height_mm", "edge_margin_mm", "spacing_mm", "rotation_step_degrees", "tolerance_mm"],
+          "properties": {
+            "sheet_width_mm": { "type": "number", "exclusiveMinimum": 0 },
+            "sheet_height_mm": { "type": "number", "exclusiveMinimum": 0 },
+            "edge_margin_mm": { "type": "number", "minimum": 0 },
+            "spacing_mm": { "type": "number", "minimum": 0 },
+            "rotation_step_degrees": { "type": "number", "exclusiveMinimum": 0, "maximum": 360 },
+            "tolerance_mm": { "type": "number", "exclusiveMinimum": 0 },
+            "max_candidates_per_part": { "type": "integer", "minimum": 1, "maximum": 100000 }
+          }
+        },
+        "export": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["enabled"],
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "output_directory": { "type": "string", "minLength": 1 },
+            "job_name": { "type": "string", "minLength": 1, "maxLength": 80 },
+            "mode": { "enum": ["preserve_source_layers_colors", "standardized_layers"] },
+            "standard_layer_map": { "type": "object" }
+          },
+          "allOf": [
+            {
+              "if": { "properties": { "enabled": { "const": true } }, "required": ["enabled"] },
+              "then": { "required": ["output_directory", "job_name"] }
+            }
+          ]
+        }
       }
     },
     "cancelRequest": {
@@ -28,8 +84,8 @@
       "required": ["jsonrpc", "id", "method", "params"],
       "properties": {
         "jsonrpc": { "const": "2.0" },
-        "id": { "oneOf": [{ "type": "string", "minLength": 1 }, { "type": "integer", "minimum": 0 }] },
-        "method": { "const": "nesting.cancel" },
+        "id": { "type": "integer", "minimum": 0 },
+        "method": { "const": "job.cancel" },
         "params": {
           "type": "object",
           "additionalProperties": false,
@@ -44,151 +100,63 @@
       "required": ["jsonrpc", "method", "params"],
       "properties": {
         "jsonrpc": { "const": "2.0" },
-        "method": { "const": "nesting.progress" },
+        "method": { "const": "job.progress" },
         "params": {
           "type": "object",
-          "additionalProperties": false,
-          "required": ["job_id", "stage", "progress_percent"],
+          "required": ["job_id", "job_type", "stage", "percent", "status", "message"],
           "properties": {
             "job_id": { "type": "string", "minLength": 1 },
-            "stage": { "enum": ["import", "normalize", "validate", "place", "optimize", "allocate_sheets", "export", "verify", "complete"] },
-            "progress_percent": { "type": "number", "minimum": 0, "maximum": 100 },
-            "message": { "type": "string" },
-            "completed_instances": { "type": "integer", "minimum": 0 },
-            "total_instances": { "type": "integer", "minimum": 0 }
+            "job_type": { "const": "nesting" },
+            "stage": { "enum": ["import", "grouping", "placement", "export", "completed", "cancelled", "failed"] },
+            "percent": { "type": "integer", "minimum": 0, "maximum": 100 },
+            "status": { "enum": ["running", "completed", "incomplete", "cancelled", "failed"] },
+            "message": { "type": "string" }
           }
         }
       }
     },
-    "runParams": {
+    "resultNotification": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["contract_version", "files", "sheet", "spacing", "curve_tolerance_mm", "rotation", "engraving", "clearance", "objective", "export"],
+      "required": ["jsonrpc", "method", "params"],
       "properties": {
-        "contract_version": { "const": "1.0" },
-        "files": {
-          "type": "array",
-          "minItems": 1,
-          "items": {
-            "type": "object",
-            "additionalProperties": false,
-            "required": ["file_token", "display_name", "quantity"],
-            "properties": {
-              "file_token": { "type": "string", "minLength": 1, "description": "Opaque file handle issued by the trusted Tauri layer; never a renderer-supplied filesystem path." },
-              "display_name": { "type": "string", "minLength": 1 },
-              "quantity": { "type": "integer", "minimum": 1, "maximum": 100000 },
-              "unit_override": { "enum": ["mm", "cm", "m", "in", "ft"] },
-              "layer_operation_map": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "additionalProperties": false,
-                  "required": ["source_layer", "operation"],
-                  "properties": {
-                    "source_layer": { "type": "string", "minLength": 1 },
-                    "operation": { "enum": ["cut", "engrave", "score", "ignore"] },
-                    "output_layer": { "type": "string" }
-                  }
-                }
-              }
-            }
-          }
-        },
-        "sheet": {
+        "jsonrpc": { "const": "2.0" },
+        "method": { "const": "job.result" },
+        "params": {
           "type": "object",
-          "additionalProperties": false,
-          "required": ["width_mm", "height_mm", "edge_margin_mm", "allow_additional_sheets"],
+          "required": ["job_id"],
           "properties": {
-            "width_mm": { "type": "number", "exclusiveMinimum": 0 },
-            "height_mm": { "type": "number", "exclusiveMinimum": 0 },
-            "edge_margin_mm": { "type": "number", "minimum": 0 },
-            "allow_additional_sheets": { "type": "boolean", "const": true }
-          }
-        },
-        "spacing": {
-          "type": "object",
-          "additionalProperties": false,
-          "required": ["value_mm", "measurement_basis"],
-          "properties": {
-            "value_mm": { "type": "number", "minimum": 0 },
-            "measurement_basis": { "enum": ["geometric_boundary", "toolpath_centerline"] }
-          }
-        },
-        "curve_tolerance_mm": { "type": "number", "exclusiveMinimum": 0 },
-        "rotation": {
-          "type": "object",
-          "additionalProperties": false,
-          "required": ["enabled", "angle_step_degrees", "default_policy"],
-          "properties": {
-            "enabled": { "type": "boolean" },
-            "angle_step_degrees": { "type": "number", "exclusiveMinimum": 0, "maximum": 360 },
-            "default_policy": { "enum": ["free", "fixed", "restricted"] },
-            "allowed_angles_degrees": { "type": "array", "items": { "type": "number", "minimum": 0, "exclusiveMaximum": 360 }, "uniqueItems": true },
-            "per_part_overrides": { "type": "array", "items": { "type": "object", "required": ["part_key", "policy"], "properties": { "part_key": { "type": "string" }, "policy": { "enum": ["free", "fixed", "restricted"] }, "allowed_angles_degrees": { "type": "array", "items": { "type": "number" } }, "grain_axis_degrees": { "type": "number" } }, "additionalProperties": false } }
-          }
-        },
-        "engraving": {
-          "type": "object",
-          "additionalProperties": false,
-          "required": ["handling"],
-          "properties": {
-            "handling": { "enum": ["move_with_part", "exclude_from_placement_keep_for_export", "independent_operation_groups"] },
-            "preserve_source_layers": { "type": "boolean" }
-          }
-        },
-        "clearance": {
-          "type": "object",
-          "additionalProperties": false,
-          "required": ["mode"],
-          "properties": {
-            "mode": { "enum": ["geometric_boundary", "toolpath_centerline"] },
-            "kerf_mm": { "type": "number", "exclusiveMinimum": 0 },
-            "offset_model": { "enum": ["centerline", "inside", "outside"] }
-          }
-        },
-        "objective": {
-          "type": "object",
-          "additionalProperties": false,
-          "required": ["profile", "runtime_budget_seconds"],
-          "properties": {
-            "profile": { "enum": ["balanced", "minimize_sheets", "minimize_waste", "fastest"] },
-            "runtime_budget_seconds": { "type": "integer", "minimum": 1, "maximum": 3600 },
-            "deterministic_seed": { "type": "integer" }
-          }
-        },
-        "export": {
-          "type": "object",
-          "additionalProperties": false,
-          "required": ["mode", "one_file_per_sheet"],
-          "properties": {
-            "mode": { "enum": ["preserve_source_layers_colors", "standardized_layers"] },
-            "one_file_per_sheet": { "type": "boolean", "const": true },
-            "standard_layer_map": { "type": "array", "items": { "type": "object", "required": ["operation", "target_layer", "color"], "properties": { "operation": { "enum": ["cut", "engrave", "score"] }, "target_layer": { "type": "string", "minLength": 1 }, "color": { "type": "integer", "minimum": 1, "maximum": 255 } }, "additionalProperties": false } }
-          }
+            "job_id": { "type": "string", "minLength": 1 },
+            "status": { "const": "cancelled" },
+            "error": { "type": "string" },
+            "result": { "$ref": "#/$defs/runResult" }
+          },
+          "oneOf": [
+            { "required": ["result"] },
+            { "required": ["error"] },
+            { "required": ["status"] }
+          ],
+          "additionalProperties": false
         }
       }
     },
     "runResult": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["jsonrpc", "id", "result"],
+      "required": ["schema_version", "complete", "candidate_evaluations", "part_count", "placed_part_count", "unplaced_parts", "layout_diagnostics", "source_files", "sheets", "export"],
       "properties": {
-        "jsonrpc": { "const": "2.0" },
-        "id": { "oneOf": [{ "type": "string" }, { "type": "integer" }] },
-        "result": {
-          "type": "object",
-          "required": ["job_id", "status"],
-          "properties": {
-            "job_id": { "type": "string" },
-            "status": { "enum": ["accepted", "completed", "completed_with_unplaced", "rejected", "cancelled"] },
-            "sheets": { "type": "array", "items": { "type": "object" } },
-            "unplaced_instances": { "type": "array", "items": { "type": "object" } },
-            "diagnostics": { "type": "array", "items": { "type": "object" } },
-            "metrics": { "type": "object" },
-            "exports": { "type": "array", "items": { "type": "object" } }
-          },
-          "additionalProperties": false
-        }
+        "schema_version": { "const": "nesting-result-v1" },
+        "complete": { "type": "boolean" },
+        "candidate_evaluations": { "type": "integer", "minimum": 0 },
+        "part_count": { "type": "integer", "minimum": 0 },
+        "placed_part_count": { "type": "integer", "minimum": 0 },
+        "unplaced_parts": { "type": "array", "items": { "type": "object" } },
+        "layout_diagnostics": { "type": "array", "items": { "type": "object" } },
+        "source_files": { "type": "array", "items": { "type": "object" } },
+        "sheets": { "type": "array", "items": { "type": "object" } },
+        "export_skipped_reason": { "type": ["string", "null"] },
+        "export_error": { "type": ["string", "null"] },
+        "export": { "oneOf": [{ "type": "null" }, { "type": "object" }] }
       }
     },
     "rpcError": {
@@ -196,12 +164,12 @@
       "required": ["jsonrpc", "id", "error"],
       "properties": {
         "jsonrpc": { "const": "2.0" },
-        "id": { "oneOf": [{ "type": "string" }, { "type": "integer" }, { "type": "null" }] },
+        "id": { "type": ["integer", "null"] },
         "error": {
           "type": "object",
           "required": ["code", "message"],
           "properties": {
-            "code": { "enum": [-32700, -32600, -32601, -32602, -32603, -32010, -32011, -32012, -32013, -32014, -32015, -32016, -32017, -32018] },
+            "code": { "type": "integer" },
             "message": { "type": "string" },
             "data": { "type": "object" }
           },

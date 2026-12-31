@@ -38,7 +38,16 @@ from lasercalc_engine.nesting.placement_geometry import (
     transform_part_geometry,
     validate_placement_candidate,
 )
+from lasercalc_engine.nesting.dxf_export import (
+    DxfExportCancelledError,
+    DxfExportError,
+    DxfExportReport,
+    ExportedSheet,
+    export_nesting_result,
+    verify_exported_sheet,
+)
 from lasercalc_engine.nesting.placement_engine import (
+    NestingCancelledError,
     DEFAULT_MAX_CANDIDATES_PER_PART,
     LayoutValidationDiagnostic,
     MAX_CANDIDATES_PER_PART,
@@ -49,6 +58,12 @@ from lasercalc_engine.nesting.placement_engine import (
 )
 
 __all__ = [
+    "DxfExportCancelledError",
+    "DxfExportError",
+    "DxfExportReport",
+    "ExportedSheet",
+    "export_nesting_result",
+    "verify_exported_sheet",
     "ContourGroupingDiagnostic",
     "ContourGroupingResult",
     "PartGeometry",
@@ -64,6 +79,7 @@ __all__ = [
     "PlacedPartGeometry",
     "transform_part_geometry",
     "validate_placement_candidate",
+    "NestingCancelledError",
     "DEFAULT_MAX_CANDIDATES_PER_PART",
     "LayoutValidationDiagnostic",
     "MAX_CANDIDATES_PER_PART",
