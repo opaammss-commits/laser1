@@ -131,6 +131,21 @@ def import_dxf_geometry(
                 millimeters_per_unit=unit.millimeters_per_unit,
                 tolerance_mm=tolerance_mm,
             )
+            raw_color = entity.dxf.get("color")
+            source_layer = document.layers.get(layer)
+            layer_color = source_layer.dxf.get("color") if source_layer is not None else None
+            layer_true_color = source_layer.dxf.get("true_color") if source_layer is not None else None
+            effective_color = (
+                int(raw_color)
+                if raw_color not in (None, 0, 256)
+                else (int(layer_color) if raw_color == 256 and layer_color is not None else None)
+            )
+            raw_true_color = entity.dxf.get("true_color")
+            effective_true_color = (
+                int(raw_true_color)
+                if raw_true_color is not None
+                else (int(layer_true_color) if raw_color == 256 and layer_true_color is not None else None)
+            )
             normalized.append(
                 ImportedGeometryPath(
                     path=result,
@@ -138,16 +153,8 @@ def import_dxf_geometry(
                     source_handle=source_handle,
                     layer=layer,
                     instance_path=instance_path,
-                    color_index=(
-                        int(entity.dxf.get("color"))
-                        if entity.dxf.get("color") not in (None, 0, 256)
-                        else None
-                    ),
-                    true_color=(
-                        int(entity.dxf.get("true_color"))
-                        if entity.dxf.get("true_color") is not None
-                        else None
-                    ),
+                    color_index=effective_color,
+                    true_color=effective_true_color,
                     source_file_name=path.name,
                 )
             )
