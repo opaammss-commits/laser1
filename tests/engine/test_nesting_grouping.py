@@ -90,6 +90,28 @@ class NestingContourGroupingTests(unittest.TestCase):
         self.assertFalse(result.ready)
         self.assertIn("duplicate_contour", {item.code for item in result.diagnostics})
 
+    def test_equal_area_overlap_and_touching_boundaries_block_grouping(self):
+        for second_points in (
+            [(5, 0), (15, 0), (15, 10), (5, 10)],
+            [(10, 0), (20, 0), (20, 10), (10, 10)],
+        ):
+            with self.subTest(second_points=second_points):
+                doc = self.ezdxf.new("R2013")
+                msp = doc.modelspace()
+                first = msp.add_lwpolyline(
+                    [(0, 0), (10, 0), (10, 10), (0, 10)], close=True
+                )
+                second = msp.add_lwpolyline(second_points, close=True)
+                result = group_closed_contours([
+                    _imported(first, source_index=0, instance_path=()),
+                    _imported(second, source_index=1, instance_path=()),
+                ])
+                self.assertFalse(result.ready)
+                self.assertIn(
+                    "touching_or_overlapping_contours",
+                    {item.code for item in result.diagnostics},
+                )
+
     def test_open_path_blocks_part_grouping(self):
         doc = self.ezdxf.new("R2013")
         line = doc.modelspace().add_line((0, 0), (10, 0))
