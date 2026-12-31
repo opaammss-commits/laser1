@@ -51,6 +51,7 @@ class NestingPlacementEngineTests(unittest.TestCase):
         self.assertTrue(result.complete)
         self.assertEqual(len(result.sheets), 1)
         self.assertEqual(len(result.sheets[0].placements), 2)
+        self.assertEqual(result.layout_diagnostics, ())
         first, second = result.sheets[0].placements
         self.assertGreaterEqual(
             min(
@@ -71,6 +72,7 @@ class NestingPlacementEngineTests(unittest.TestCase):
         self.assertTrue(result.complete)
         self.assertEqual(len(result.sheets), 3)
         self.assertEqual([len(sheet.placements) for sheet in result.sheets], [1, 1, 1])
+        self.assertEqual(result.layout_diagnostics, ())
 
     def test_part_too_large_is_reported_without_empty_sheet(self):
         result = self.run_nesting(
@@ -95,6 +97,7 @@ class NestingPlacementEngineTests(unittest.TestCase):
         first = self.run_nesting(parts)
         second = self.run_nesting(parts)
         self.assertEqual(first, second)
+        self.assertEqual(first.layout_diagnostics, ())
 
     def test_invalid_part_inputs_and_candidate_budget_are_rejected(self):
         with self.assertRaises(ValueError):
