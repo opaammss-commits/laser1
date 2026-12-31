@@ -513,6 +513,10 @@ class RpcServer:
                 "message": message,
             })
 
+        def finish_cancelled(message: str) -> None:
+            notify("cancelled", 100, "cancelled", message)
+            self._send_notification("job.result", {"job_id": job_id, "status": "cancelled"})
+
         def worker() -> None:
             try:
                 imported_parts = []
@@ -522,7 +526,7 @@ class RpcServer:
                     raise ValueError("Total requested quantity cannot exceed 10000 parts")
                 for file_index, (file_path, quantity, unit_code) in enumerate(normalized_files):
                     if handle.is_cancelled():
-                        notify("import", int(file_index / len(normalized_files) * 20), "cancelled", "Job cancelled during import")
+                        finish_cancelled("Job cancelled during import")
                         return
                     notify("import", int(file_index / len(normalized_files) * 20), "running", f"Reading {Path(file_path).name}")
                     report = import_dxf_geometry(
@@ -555,7 +559,7 @@ class RpcServer:
                     for _ in range(quantity):
                         imported_parts.extend(grouped.parts)
                 if handle.is_cancelled():
-                    notify("grouping", 25, "cancelled", "Job cancelled before placement")
+                    finish_cancelled("Job cancelled before placement")
                     return
                 notify("placement", 30, "running", f"Placing {len(imported_parts)} parts")
                 kwargs = {
@@ -579,7 +583,7 @@ class RpcServer:
                     **kwargs,
                 )
                 if handle.is_cancelled():
-                    notify("placement", 85, "cancelled", "Job cancelled after placement")
+                    finish_cancelled("Job cancelled after placement")
                     return
                 placements = []
                 sheet_records = []
@@ -660,8 +664,7 @@ class RpcServer:
                 notify("completed", 100, "completed" if result.complete else "incomplete", "Nesting job finished")
                 self._send_notification("job.result", {"job_id": job_id, "result": payload})
             except NestingCancelledError as exc:
-                notify("cancelled", 100, "cancelled", str(exc))
-                self._send_notification("job.result", {"job_id": job_id, "status": "cancelled"})
+                finish_cancelled(str(exc))
             except Exception as exc:
                 logger.exception("Nesting job %s failed", job_id)
                 notify("failed", 100, "failed", str(exc))
