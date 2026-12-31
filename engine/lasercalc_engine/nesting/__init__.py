@@ -46,7 +46,7 @@ from lasercalc_engine.nesting.dxf_export import (
     export_nesting_result,
     verify_exported_sheet,
 )
-from lasercalc_engine.nesting.placement_engine import (
+from lasercalc_engine.nesting.optimizer import (\n    DEFAULT_OPTIMIZATION_STRATEGIES,\n    nest_parts_optimized,\n)\nfrom lasercalc_engine.nesting.placement_engine import (
     NestingCancelledError,
     DEFAULT_MAX_CANDIDATES_PER_PART,
     LayoutValidationDiagnostic,
@@ -79,7 +79,7 @@ __all__ = [
     "PlacedPartGeometry",
     "transform_part_geometry",
     "validate_placement_candidate",
-    "NestingCancelledError",
+    "DEFAULT_OPTIMIZATION_STRATEGIES",\n    "nest_parts_optimized",\n    "NestingCancelledError",
     "DEFAULT_MAX_CANDIDATES_PER_PART",
     "LayoutValidationDiagnostic",
     "MAX_CANDIDATES_PER_PART",
