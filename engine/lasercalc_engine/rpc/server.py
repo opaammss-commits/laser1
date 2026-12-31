@@ -555,6 +555,7 @@ class RpcServer:
             try:
                 imported_parts = []
                 source_reports = []
+                ignored_source_entities = []
                 total_quantity = sum(item[1] for item in normalized_files)
                 if total_quantity > 10000:
                     raise ValueError("Total requested quantity cannot exceed 10000 parts")
@@ -599,7 +600,14 @@ class RpcServer:
                         ],
                     })
                     if not grouped.parts:
-                        raise ValueError(f"{report.file_name}: no closed part contours were found")
+                        raise ValueError(f"{report.file_name}: no closed CUT part contours were found")
+                    ignored_source_entities.extend({
+                        "file_name": report.file_name,
+                        "source_index": item.source_index,
+                        "source_handle": item.source_handle,
+                        "source_layer": item.source_layer,
+                        "entity_type": item.entity_type,
+                    } for item in grouped.ignored_paths)
                     for _ in range(quantity):
                         imported_parts.extend(grouped.parts)
                     if len(imported_parts) > 10000:
@@ -696,6 +704,7 @@ class RpcServer:
                             mode=export_options.get("mode", "preserve_source_layers_colors"),
                             standard_layer_map=export_options.get("standard_layer_map"),
                             cancel_check=handle.is_cancelled,
+                            ignored_source_entities=ignored_source_entities,
                         )
                     except Exception as exc:
                         export_error = str(exc)
