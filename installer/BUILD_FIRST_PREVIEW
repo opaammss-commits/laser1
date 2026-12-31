@@ -1,7 +1,8 @@
-One-time trigger for the first LaserCalc Windows preview installer.
+One-time trigger for the LaserCalc Windows preview installer.
 
 Release candidate UI source: 2dec56d2ade5fa2df56c3007174bbd1a3065eb12
 Includes RTL drawer placement and keyboard handling, narrow-screen layouts, compact mobile header actions, and dashboard/customer/machine loading and retry feedback.
-Re-run the offline WebView2 NSIS installer workflow after the NumPy numpy.libs DLL resolution correction.
 
-Recovery trigger: fresh QA verification and offline Windows installer attempt after the user cancelled the previous queued runs on 2026-12-31. This commit intentionally changes only this trigger marker; it does not alter application source.
+Phase 8 QA head before this trigger: 3d668c3ac622f80ca04a670ab7554ddb7156d98e. Full CI run 53006094638 completed successfully across dependency audit, Windows WebView2 E2E, Rust core Windows, and frontend/Python contracts.
+
+Re-run the offline WebView2 NSIS installer workflow on the current Phase 8 QA branch after the Shapely Shapely.libs PE import audit correction. This trigger changes no application source; it exists solely to qualify the installer and latest QA branch.
