@@ -729,6 +729,13 @@ export interface NestingPlacedPart {
   bounds_mm: [number, number, number, number];
   outer_points: Array<{ x_mm: number; y_mm: number }>;
   internal_voids: Array<Array<{ x_mm: number; y_mm: number }>>;
+  operation_paths?: Array<{
+    operation: 'VECTOR_ENGRAVE' | 'SCORE';
+    source_layer: string;
+    source_entity_handle: string | null;
+    closed: boolean;
+    points: Array<{ x_mm: number; y_mm: number }>;
+  }>;
 }
 
 export interface NestingSheetResult {
@@ -757,6 +764,7 @@ export interface NestingRunResult {
     expanded_entity_count: number;
     rejected_entities: Array<Record<string, unknown>>;
     warnings: string[];
+    ignored_entities?: Array<Record<string, unknown>>;
   }>;
   sheets: NestingSheetResult[];
   export_skipped_reason?: string | null;
@@ -785,7 +793,7 @@ export async function pickNestingOutputDirectory(): Promise<NestingSelectedDirec
 export async function runNestingJob(input: {
   files: NestingFileInput[];
   settings: NestingSettings;
-  confirmAllContoursAreCut: boolean;
+  operationMapping: Record<string, 'CUT' | 'VECTOR_ENGRAVE' | 'SCORE' | 'IGNORE'>;
   exportEnabled: boolean;
   outputDirectoryToken?: string;
   jobName?: string;
@@ -797,7 +805,7 @@ export async function runNestingJob(input: {
   return invokeCommand<NestingRunAccepted>('run_nesting_job', {
     files: input.files,
     settings: input.settings,
-    confirmAllContoursAreCut: input.confirmAllContoursAreCut,
+    operationMapping: input.operationMapping,
     exportEnabled: input.exportEnabled,
     outputDirectoryToken: input.outputDirectoryToken ?? null,
     jobName: input.jobName ?? 'nesting_job',
