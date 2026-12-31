@@ -264,6 +264,11 @@ jobs:
                   numpy_libs_dir = (internal_dir / "numpy.libs").resolve()
                   if numpy_libs_dir.is_dir():
                       ordered.append(numpy_libs_dir)
+                  # Shapely Windows wheels place GEOS DLLs in Shapely.libs
+                  # and register this directory with os.add_dll_directory on import.
+                  shapely_libs_dir = (internal_dir / "Shapely.libs").resolve()
+                  if shapely_libs_dir.is_dir():
+                      ordered.append(shapely_libs_dir)
               unique = []
               seen_dirs = set()
               for d in ordered:
