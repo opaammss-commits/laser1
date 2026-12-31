@@ -55,3 +55,19 @@ Run `52834878791` shows the current Windows WebView2 business workflow failure:
 - installer workflow `52834878744` passed.
 
 This issue predates Nesting V3 work and is outside the Phase 0 Nesting source scope. It remains a repository-level validation blocker and should be fixed in its owning business/UI integration workstream. Do not alter business logic in this Nesting branch to mask it.
+
+## Proposed stable nesting error-code catalogue
+
+| Code | Symbol | Meaning / expected UI handling |
+|---:|---|---|
+| -32010 | NESTING_INVALID_JOB | Request structure or settings are invalid; show field-level validation. |
+| -32011 | NESTING_FILE_UNAVAILABLE | Tauri-issued file token is missing, expired, or unreadable; request re-selection. |
+| -32012 | NESTING_UNRESOLVED_UNITS | DXF units are absent/unsupported and no explicit override exists; require user unit selection. |
+| -32013 | NESTING_UNSUPPORTED_ENTITY | One or more entities cannot be safely normalized; list entity/layer diagnostics and do not silently drop them. |
+| -32014 | NESTING_INVALID_GEOMETRY | Open, self-intersecting, degenerate, non-planar, or ambiguous contour prevents safe placement. |
+| -32015 | NESTING_MISSING_KERF | Toolpath-centerline clearance selected without required kerf/offset data. |
+| -32016 | NESTING_NO_VALID_PLACEMENT | No valid placement exists under the current sheet, margin, spacing, rotation and clearance constraints. |
+| -32017 | NESTING_CANCELLED | User cancelled the active job; return partial diagnostics only, never present a partial result as complete. |
+| -32018 | NESTING_EXPORT_VERIFICATION_FAILED | Export was written but re-import validation failed; mark output invalid and do not report success. |
+
+The numeric assignments are reserved for the Nesting V1 contract and must be treated as stable once the runtime API ships. JSON-RPC standard errors remain reserved for framing, malformed JSON, invalid requests, unknown methods, invalid top-level params, and internal failures.
