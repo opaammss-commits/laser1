@@ -25,6 +25,10 @@ class DxfExportError(ValueError):
     """Raised when a nesting result cannot be safely exported or verified."""
 
 
+class DxfExportCancelledError(DxfExportError):
+    """Raised when export is cooperatively cancelled between sheet files."""
+
+
 @dataclass(frozen=True, slots=True)
 class ExportedSheet:
     sheet_index: int
@@ -175,6 +179,7 @@ def export_nesting_result(
     job_name: str,
     mode: str = "preserve_source_layers_colors",
     standard_layer_map: Mapping[str, Any] | None = None,
+    cancel_check: Any | None = None,
 ) -> DxfExportReport:
     """Export one verified DXF per sheet plus a deterministic source manifest.
 
@@ -206,6 +211,8 @@ def export_nesting_result(
 
     try:
         for sheet, target in zip(result.sheets, targets):
+            if cancel_check is not None and cancel_check():
+                raise DxfExportCancelledError("DXF export cancelled before writing the next sheet")
             doc = ezdxf.new("R2010")
             doc.header["$INSUNITS"] = 4
             manifest_parts: list[dict[str, Any]] = []
@@ -266,6 +273,8 @@ def export_nesting_result(
                 "parts": manifest_parts,
             })
 
+        if cancel_check is not None and cancel_check():
+            raise DxfExportCancelledError("DXF export cancelled before writing the manifest")
         manifest = {
             "manifest_version": "nesting-export-v1",
             "job_name": stem,
