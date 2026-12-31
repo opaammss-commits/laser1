@@ -2,6 +2,21 @@ import assert from 'node:assert/strict';
 
 const byTestId = (id) => $(`[data-testid="${id}"]`);
 
+const normalizeDisplayedAmount = (value) => value
+  .replace(/[۰-۹]/g, (digit) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(digit)))
+  .replace(/[٠-٩]/g, (digit) => String("٠١٢٣٤٥٦٧٨٩".indexOf(digit)))
+  .replace(/[,٬٫\s]/g, '');
+
+const waitForTransactionModalToClose = async () => {
+  await browser.waitUntil(async () => {
+    const dialog = $('div[role="dialog"]');
+    return !(await dialog.isExisting()) || !(await dialog.isDisplayed());
+  }, {
+    timeout: 15000,
+    timeoutMsg: 'Transaction modal did not close after saving',
+  });
+};
+
 describe('LaserCalc business workflow persistence', () => {
   it('persists customer, order costs, order payment, standalone income, and workshop expense through the UI', async () => {
     // The desktop sidebar is hidden below the lg breakpoint.
@@ -61,7 +76,7 @@ describe('LaserCalc business workflow persistence', () => {
 
     await browser.waitUntil(async () => {
       const rowText = await orderRow.getText();
-      return rowText.includes('۱۰٬۰۰۰') || rowText.includes('10,000') || rowText.includes('10000');
+      return normalizeDisplayedAmount(rowText).includes('10000');
     }, {
       timeout: 15000,
       timeoutMsg: 'Order payment was not reflected in the order list',
@@ -73,7 +88,7 @@ describe('LaserCalc business workflow persistence', () => {
     await $('//button[normalize-space(.)="ثبت بازپرداخت"]').click();
     await browser.waitUntil(async () => {
       const rowText = await orderRow.getText();
-      return rowText.includes('۶٬۰۰۰') || rowText.includes('6,000') || rowText.includes('6000');
+      return normalizeDisplayedAmount(rowText).includes('6000');
     }, {
       timeout: 15000,
       timeoutMsg: 'Partial refund was not reflected in the order net paid balance',
@@ -86,7 +101,7 @@ describe('LaserCalc business workflow persistence', () => {
     await profitRow.waitForDisplayed({ timeout: 15000 });
     const profitText = await profitRow.getText();
     assert.ok(
-      profitText.includes('۴۶٬۰۰۰') || profitText.includes('46,000') || profitText.includes('46000'),
+      normalizeDisplayedAmount(profitText).includes('46000'),
       `expected order profit of 46,000 Toman after direct costs, got: ${profitText}`,
     );
 
@@ -96,6 +111,7 @@ describe('LaserCalc business workflow persistence', () => {
     await byTestId('finance-amount').setValue('2500');
     await byTestId('finance-title').setValue(standaloneIncomeTitle);
     await $('//button[normalize-space(.)="ثبت تراکنش"]').click();
+    await waitForTransactionModalToClose();
 
     // Record a separate workshop expense in the financial ledger.
     await byTestId('finance-add-expense').click();
@@ -103,6 +119,7 @@ describe('LaserCalc business workflow persistence', () => {
     await byTestId('finance-title').setValue(expenseTitle);
     await byTestId('finance-expense-category').selectByAttribute('value', 'electricity');
     await $('//button[normalize-space(.)="ثبت تراکنش"]').click();
+    await waitForTransactionModalToClose();
 
     await $('//button[normalize-space(.)="تراکنش‌های درآمد و هزینه"]').click();
     await browser.waitUntil(async () => (await $('body').getText()).includes(expenseTitle), {

@@ -243,13 +243,27 @@ export default function App() {
       const orderPayments = paymentGroups.flat();
       const incoming = orderPayments.filter((payment) => payment.direction === 'in').map((payment): Transaction => {
         const order = payment.order_id ? orderById.get(payment.order_id) : undefined;
+        const orderDescription = order?.items
+          .map((item) => item.description.trim())
+          .filter(Boolean)
+          .join('، ');
+        const orderLabel = [
+          order?.order_number ? `سفارش ${order.order_number}` : '',
+          orderDescription,
+        ].filter(Boolean).join(' — ');
         return {
           id: payment.id,
           date: payment.paid_at.slice(0, 10),
           type: 'income',
           amount: toTomanFromRial(payment.amount_rial),
-          title: payment.note?.trim() || `دریافت سفارش ${order?.order_number ?? ''}`.trim(),
-          description: payment.note ?? undefined,
+          title: [
+            payment.note?.trim(),
+            orderLabel ? `دریافت ${orderLabel}` : '',
+          ].filter(Boolean).join(' — ') || 'دریافت سفارش',
+          description: [
+            payment.note?.trim(),
+            orderDescription,
+          ].filter(Boolean).join(' — ') || undefined,
           paymentType: 'partial',
           customerId: order?.customer_id ?? undefined,
           orderId: payment.order_id ?? undefined,

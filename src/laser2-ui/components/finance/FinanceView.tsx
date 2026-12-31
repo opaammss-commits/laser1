@@ -667,7 +667,7 @@ export function FinanceView({
                 type="number"
                 required
                 min={1000}
-                step={10000}
+                step={1}
                 value={amount || ''}
                 data-testid="finance-amount"
                 onChange={(e) => setAmount(Number(e.target.value) || 0)}
