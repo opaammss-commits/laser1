@@ -636,6 +636,28 @@ class SidecarSubprocessTests(unittest.TestCase):
                         "rotation_step_degrees": 90, "tolerance_mm": 0.05,
                     },
                 },
+                {
+                    "schema_version": "nesting-rpc-v1",
+                    "all_contours_are_cut": False,
+                    "files": [{"file_path": "x.dxf", "quantity": 1}],
+                    "settings": {
+                        "sheet_width_mm": 600, "sheet_height_mm": 900,
+                        "edge_margin_mm": 1, "spacing_mm": 0.1,
+                        "rotation_step_degrees": 90, "tolerance_mm": 0.05,
+                    },
+                    "export": {"enabled": False},
+                },
+                {
+                    "schema_version": "nesting-rpc-v1",
+                    "all_contours_are_cut": True,
+                    "files": [{"file_path": "x.dxf", "quantity": 1}],
+                    "settings": {
+                        "sheet_width_mm": True, "sheet_height_mm": 900,
+                        "edge_margin_mm": 1, "spacing_mm": 0.1,
+                        "rotation_step_degrees": 90, "tolerance_mm": 0.05,
+                    },
+                    "export": {"enabled": False},
+                },
             )
             for request_id, params in enumerate(invalid, start=210):
                 write_frame(proc.stdin, {
