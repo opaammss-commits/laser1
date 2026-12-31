@@ -59,7 +59,7 @@ These are not silently assumed to work. They remain separate Phase 1 tasks or la
 
 - Added `import_dxf_geometry` to load a DXF with the existing bounded parser and block traversal.
 - Requires a supported `$INSUNITS` value or explicit unit override; never guesses scale.
-- Uses existing nested INSERT/MINSERT expansion and transform composition, retaining source index/handle, layer, and block instance path.
+- Uses existing nested INSERT/MINSERT expansion and transform composition, retaining source index/handle, layer, and block instance path; nested rotated-block regression coverage verifies composed WCS coordinates.
 - Reports unsupported entities as rejected diagnostics. Any rejected entity or traversal warning prevents `ready_for_nesting`.
 - Verifies the source DXF is not modified.
 - Added a nested INSERT regression test with a 90-degree child transform to validate composed WCS coordinates and original source handle provenance.
