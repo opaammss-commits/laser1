@@ -254,6 +254,39 @@ class NestingGeometryNormalizationTests(unittest.TestCase):
         }
         self.assertEqual(actual, {(105.0, 50.0), (105.0, 60.0)})
 
+    def test_nested_lwpolyline_applies_parent_and_child_insert_transforms(self) -> None:
+        import ezdxf
+        from lasercalc_engine.nesting.dxf_import import import_dxf_geometry
+
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "nested-polyline.dxf"
+            doc = ezdxf.new("R2013")
+            doc.header["$INSUNITS"] = 4
+            inner = doc.blocks.new("INNER_POLYLINE")
+            inner.add_lwpolyline(
+                [(0, 0), (10, 0), (10, 10), (0, 10)],
+                close=True,
+                dxfattribs={"layer": "CUT"},
+            )
+            outer = doc.blocks.new("OUTER_POLYLINE_ASSEMBLY")
+            outer.add_blockref("INNER_POLYLINE", (5, 0), dxfattribs={"rotation": 90})
+            doc.modelspace().add_blockref("OUTER_POLYLINE_ASSEMBLY", (100, 50))
+            doc.saveas(target)
+            report = import_dxf_geometry(target, tolerance_mm=0.1)
+
+        self.assertTrue(report.ready_for_nesting)
+        self.assertEqual(len(report.paths), 1)
+        item = report.paths[0]
+        self.assertTrue(item.path.closed)
+        actual = {
+            (round(point.x_mm, 6), round(point.y_mm, 6))
+            for point in item.path.points
+        }
+        self.assertEqual(
+            actual,
+            {(105.0, 50.0), (105.0, 60.0), (95.0, 60.0), (95.0, 50.0)},
+        )
+
     def test_dxf_import_requires_explicit_units_and_reports_unsupported_entities(self) -> None:
         import ezdxf
         from lasercalc_engine.dxf.metadata import DxfImportError
