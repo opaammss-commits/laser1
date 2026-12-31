@@ -155,6 +155,7 @@ def validate_placement_candidate(
 
     candidate_shape = _polygon(candidate.outer_points)
     min_x, min_y, max_x, max_y = candidate_shape.bounds
+    diagnostics: list[PlacementDiagnostic] = []
     epsilon = 1e-8
     if (
         min_x < sheet_bounds.min_x_mm - epsilon
