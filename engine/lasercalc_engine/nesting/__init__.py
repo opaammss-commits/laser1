@@ -1,4 +1,4 @@
-"""LaserCalc-owned nesting geometry core."""
+"""LaserCalc-owned nesting geometry and placement core."""
 
 from lasercalc_engine.nesting.geometry import (
     GeometryNormalizationError,
@@ -17,21 +17,58 @@ from lasercalc_engine.nesting.topology import (
     ValidatedContour,
     validate_closed_contour,
 )
-
-from lasercalc_engine.nesting.grouping import (\n    ContourGroupingDiagnostic,\n    ContourGroupingResult,\n    PartGeometry,\n    group_closed_contours,\n)\nfrom lasercalc_engine.nesting.placement_engine import (\n    DEFAULT_MAX_CANDIDATES_PER_PART,\n    MAX_CANDIDATES_PER_PART,\n    NestingResult,\n    SheetLayout,\n    UnplacedPart,\n    nest_parts_multi_sheet,\n)\nfrom lasercalc_engine.nesting.placement_geometry import (\n    PlacementDiagnostic,\n    PlacementGeometryError,\n    PlacementValidationResult,\n    PlacedPartGeometry,\n    transform_part_geometry,\n    validate_placement_candidate,\n)\nfrom lasercalc_engine.nesting.placement_config import (
+from lasercalc_engine.nesting.grouping import (
+    ContourGroupingDiagnostic,
+    ContourGroupingResult,
+    PartGeometry,
+    group_closed_contours,
+)
+from lasercalc_engine.nesting.placement_config import (
     PlacementSettingsError,
     SheetUsableBounds,
     build_sheet_usable_bounds,
     generate_rotation_angles,
     validate_part_spacing_mm,
 )
+from lasercalc_engine.nesting.placement_geometry import (
+    PlacementDiagnostic,
+    PlacementGeometryError,
+    PlacementValidationResult,
+    PlacedPartGeometry,
+    transform_part_geometry,
+    validate_placement_candidate,
+)
+from lasercalc_engine.nesting.placement_engine import (
+    DEFAULT_MAX_CANDIDATES_PER_PART,
+    MAX_CANDIDATES_PER_PART,
+    NestingResult,
+    SheetLayout,
+    UnplacedPart,
+    nest_parts_multi_sheet,
+)
 
 __all__ = [
+    "ContourGroupingDiagnostic",
+    "ContourGroupingResult",
+    "PartGeometry",
+    "group_closed_contours",
     "PlacementSettingsError",
     "SheetUsableBounds",
     "build_sheet_usable_bounds",
     "generate_rotation_angles",
     "validate_part_spacing_mm",
+    "PlacementDiagnostic",
+    "PlacementGeometryError",
+    "PlacementValidationResult",
+    "PlacedPartGeometry",
+    "transform_part_geometry",
+    "validate_placement_candidate",
+    "DEFAULT_MAX_CANDIDATES_PER_PART",
+    "MAX_CANDIDATES_PER_PART",
+    "NestingResult",
+    "SheetLayout",
+    "UnplacedPart",
+    "nest_parts_multi_sheet",
     "DxfGeometryImportReport",
     "ImportedGeometryPath",
     "RejectedGeometryEntity",
