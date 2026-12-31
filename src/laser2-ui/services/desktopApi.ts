@@ -700,6 +700,7 @@ export interface NestingSettings {
   rotation_step_degrees: number;
   tolerance_mm: number;
   max_candidates_per_part?: number;
+  max_optimization_strategies?: number;
 }
 
 export interface NestingRunAccepted {
