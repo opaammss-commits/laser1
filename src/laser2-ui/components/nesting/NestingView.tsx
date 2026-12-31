@@ -110,6 +110,8 @@ export function NestingView() {
   const [exportEnabled, setExportEnabled] = useState(true);
   const [jobName, setJobName] = useState('nesting_job');
   const [exportMode, setExportMode] = useState<'preserve_source_layers_colors' | 'standardized_layers'>('preserve_source_layers_colors');
+  const [standardCutLayer, setStandardCutLayer] = useState('LASER_CUT');
+  const [standardCutColorIndex, setStandardCutColorIndex] = useState(1);
   const [jobId, setJobId] = useState<string | null>(null);
   const [progress, setProgress] = useState<NestingProgressEvent | null>(null);
   const [result, setResult] = useState<NestingRunResult | null>(null);
@@ -224,6 +226,8 @@ export function NestingView() {
         outputDirectoryToken: outputDirectory?.directoryToken,
         jobName,
         exportMode,
+        standardCutLayer,
+        standardCutColorIndex,
       });
       setJobId(accepted.job_id);
       setProgress({
@@ -390,7 +394,19 @@ export function NestingView() {
                     <option value="standardized_layers">لایه استاندارد برش</option>
                   </select>
                 </label>
-                {exportMode === 'standardized_layers' && <p className="text-xs text-amber-700 dark:text-amber-300">لایه استاندارد فعلاً فقط برای خطوط برش پشتیبانی می‌شود؛ عملیات حکاکی از نام لایه حدس زده نمی‌شود.</p>}
+                {exportMode === 'standardized_layers' && (
+                  <div className="grid grid-cols-2 gap-3">
+                    <label className="text-xs text-slate-600 dark:text-[#a5b0c2]">
+                      نام لایه برش
+                      <input data-testid="nesting-standard-cut-layer" className={fieldClass} value={standardCutLayer} maxLength={255} disabled={isRunning} onChange={(event) => setStandardCutLayer(event.target.value)} />
+                    </label>
+                    <label className="text-xs text-slate-600 dark:text-[#a5b0c2]">
+                      شماره رنگ DXF (۱ تا ۲۵۵)
+                      <input data-testid="nesting-standard-cut-color" className={fieldClass} type="number" min={1} max={255} step={1} value={standardCutColorIndex} disabled={isRunning} onChange={(event) => setStandardCutColorIndex(Math.max(1, Math.min(255, Number(event.target.value) || 1)))} />
+                    </label>
+                    <p className="col-span-2 text-xs text-amber-700 dark:text-amber-300">این نگاشت صریح فقط برای خطوط برش است؛ عملیات حکاکی از نام لایه حدس زده نمی‌شود.</p>
+                  </div>
+                )}
               </div>
             )}
           </section>
