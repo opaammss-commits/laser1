@@ -68,5 +68,6 @@ The first placement implementation is blocked until Phase 1 grouping and its Win
 
 - `placement_config.py` is independent of the geometry engine and defines no placement decisions.
 - Rotation candidates start at 0°, use the requested positive step, stay below 360°, are unique and deterministic, and are capped at 3,600 candidates.
+- Part spacing accepts zero or a user-selected positive fractional millimeter value; negative, non-finite, boolean, and non-numeric values are rejected.
 - Sheet usable bounds are calculated from explicit width, height, and edge margin; invalid or fully consumed sheet areas are rejected.
 - This is only configuration groundwork. It does not rotate polygons, detect collisions, place parts, or allocate multiple sheets.
