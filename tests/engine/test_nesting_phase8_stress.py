@@ -117,13 +117,21 @@ class NestingPhase8StressTests(unittest.TestCase):
             rotation_step_degrees=90.0,
         )
 
-        self.assertFalse(result.complete)
-        self.assertEqual(len(result.sheets), 1)
+        # The smaller part may be placed on a newly allocated sheet, but it
+        # must never share the owner's sheet or occupy the owner's internal void.
+        self.assertTrue(result.complete)
+        self.assertEqual(len(result.sheets), 2)
         self.assertEqual(len(result.sheets[0].placements), 1)
-        self.assertEqual(result.sheets[0].placements[0].source_part.outer.source_handle, "OWNER")
-        self.assertEqual(len(result.unplaced_parts), 1)
-        self.assertEqual(result.unplaced_parts[0].part_index, 1)
-        self.assertEqual(result.unplaced_parts[0].code, "part_does_not_fit")
+        self.assertEqual(len(result.sheets[1].placements), 1)
+        self.assertEqual(
+            result.sheets[0].placements[0].source_part.outer.source_handle,
+            "OWNER",
+        )
+        self.assertEqual(
+            result.sheets[1].placements[0].source_part.outer.source_handle,
+            "MUST-NOT-ENTER-VOID",
+        )
+        self.assertEqual(result.unplaced_parts, ())
 
 
 if __name__ == "__main__":
