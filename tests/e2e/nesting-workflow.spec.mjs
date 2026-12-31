@@ -19,6 +19,8 @@ describe('LaserCalc Nesting V3 end-to-end workflow', () => {
     const quantityInputs = await $$('[data-testid^="nesting-file-quantity-"]');
     await quantityInputs[0].setValue('2');
     await quantityInputs[1].setValue('1');
+    await byTestId('nesting-setting-sheet_width_mm').setValue('100');
+    await byTestId('nesting-setting-sheet_height_mm').setValue('100');
 
     await byTestId('nesting-output-folder').click();
     await browser.waitUntil(async () => (await $('body').getText()).includes('nesting-output'), {
@@ -34,7 +36,9 @@ describe('LaserCalc Nesting V3 end-to-end workflow', () => {
     assert.match(resultText, /۳ قطعه|3 قطعه|۳/);
     assert.match(resultText, /ورق ۱|ورق 1/);
     await byTestId('nesting-sheet-0').waitForDisplayed({ timeout: 15000 });
+    await byTestId('nesting-sheet-1').waitForDisplayed({ timeout: 15000 });
     await byTestId('nesting-sheet-preview-0').waitForDisplayed({ timeout: 15000 });
+    await byTestId('nesting-sheet-preview-1').waitForDisplayed({ timeout: 15000 });
     await byTestId('nesting-export-success').waitForDisplayed({ timeout: 15000 });
 
     const outputDirectory = process.env.LASERCALC_NESTING_E2E_OUTPUT;
@@ -42,12 +46,13 @@ describe('LaserCalc Nesting V3 end-to-end workflow', () => {
     const outputs = fs.readdirSync(outputDirectory);
     const exportedDxfs = outputs.filter((name) => name.endsWith('.dxf'));
     const manifests = outputs.filter((name) => name.endsWith('_manifest.json'));
-    assert.equal(exportedDxfs.length, 1, 'one DXF should be created for the single produced sheet');
+    assert.equal(exportedDxfs.length, 2, 'one DXF should be created for each produced sheet');
     assert.equal(manifests.length, 1, 'a source/provenance manifest should accompany the sheet DXF');
     assert.ok(fs.statSync(path.join(outputDirectory, exportedDxfs[0])).size > 0);
     const manifest = JSON.parse(fs.readFileSync(path.join(outputDirectory, manifests[0]), 'utf8'));
-    assert.equal(manifest.sheet_count, 1);
-    assert.equal(manifest.sheets[0].file_name, exportedDxfs[0]);
-    assert.equal(manifest.sheets[0].parts.length, 3);
+    assert.equal(manifest.sheet_count, 2);
+    assert.equal(manifest.sheets.length, 2);
+    assert.deepEqual(manifest.sheets.map((sheet) => sheet.file_name).sort(), exportedDxfs.sort());
+    assert.equal(manifest.sheets.reduce((sum, sheet) => sum + sheet.parts.length, 0), 3);
   });
 });
