@@ -1,6 +1,6 @@
 # LaserCalc V3 Nesting — Phase 6 UI/RPC Integration
 
-- Status: Implementation complete; full branch CI re-validation pending
+- Status: Complete — all Phase 6 acceptance gates passed
 - Work branch: `qa/nesting-v3-phase-6-ui-rpc-integration`
 - Architecture source: ADR-010, Phase 6
 - Phase 5 base: `qa/nesting-v3-phase-5-multi-sheet-allocation`
@@ -48,6 +48,15 @@ NestingView
             └─ get_nesting_events()
        └─ NestingView (job-id correlation, progress, cancellation, result and previews)
 ```
+
+## Final verification snapshot
+
+- Full CI run [`52998796725`](https://github.com/opaammss-commits/laser1/actions/runs/52998796725) passed all four jobs: `contracts-frontend-python`, `rust-core-windows`, `Dependency vulnerability audit`, and `windows-webview2-e2e`.
+- Python engine/RPC suite: 159 tests passed (`OK`), including the new strict confirmation and boolean-dimension validation cases.
+- Frontend lint, typecheck, and production build passed.
+- Rust core, SQLite repository, order/refund ledger, and Rust-to-Python sidecar subprocess tests passed.
+- Windows WebView2 desktop build and interactive E2E passed, including both the existing multi-sheet verified-export flow and the new export-disabled flow; WebView2 runtime memory validation also passed.
+- Phase 6 is complete. PR remains Draft; no merge was performed.
 
 ## Known follow-up gates
 
