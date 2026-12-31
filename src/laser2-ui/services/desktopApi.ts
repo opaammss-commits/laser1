@@ -786,6 +786,8 @@ export async function runNestingJob(input: {
   outputDirectoryToken?: string;
   jobName?: string;
   exportMode?: 'preserve_source_layers_colors' | 'standardized_layers';
+  standardCutLayer?: string;
+  standardCutColorIndex?: number;
 }): Promise<NestingRunAccepted> {
   if (!input.files.length) throw new Error('حداقل یک فایل DXF انتخاب کنید.');
   return invokeCommand<NestingRunAccepted>('run_nesting_job', {
@@ -795,6 +797,8 @@ export async function runNestingJob(input: {
     outputDirectoryToken: input.outputDirectoryToken ?? null,
     jobName: input.jobName ?? 'nesting_job',
     exportMode: input.exportMode ?? 'preserve_source_layers_colors',
+    standardCutLayer: input.standardCutLayer ?? 'LASER_CUT',
+    standardCutColorIndex: input.standardCutColorIndex ?? 1,
   });
 }
 
