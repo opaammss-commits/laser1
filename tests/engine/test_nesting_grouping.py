@@ -8,9 +8,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "engine"))
 
-from lasercalc_engine.nesting.dxf_import import ImportedGeometryPath
-from lasercalc_engine.nesting.geometry import normalize_dxf_entity
-from lasercalc_engine.nesting.grouping import group_closed_contours
+from lasercalc_engine.nesting import (
+    ImportedGeometryPath,
+    group_closed_contours,
+    normalize_dxf_entity,
+)
 
 
 def _imported(entity, *, source_index: int, instance_path: tuple[str, ...]):
