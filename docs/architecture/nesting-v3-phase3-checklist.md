@@ -1,6 +1,6 @@
 # LaserCalc V3 Nesting — Phase 3 Export and Desktop Integration
 
-- Status: Implementation complete; final Windows/WebView2 CI verification in progress
+- Status: Complete — all Phase 3 acceptance gates passed
 - Base: `qa/nesting-v3-phase-2-placement-foundation`
 - Work branch: `qa/nesting-v3-phase-3-export-integration`
 - Scope: verified per-sheet DXF output, manifest/provenance, versioned sidecar RPC job, trusted Tauri file access, and a functional Nesting workspace.
@@ -55,7 +55,13 @@
 
 ## Final verification snapshot
 
-- Python sidecar RPC, DXF metadata, nesting placement, export/re-import, and frontend TypeScript build: passed in CI run `52977758654`.
-- Windows Rust compilation, bundled sidecar integration, security audit, and WebView2 UI workflow are still running in that CI run.
-- The E2E test uses debug-build-only fixture environment variables. Release builds always use the native Tauri file and folder dialogs.
-- Phase 3 must not be marked fully accepted until all Windows jobs, including the real multi-sheet WebView2 workflow and runtime metadata capture, pass.
+- Full CI run [`52979769092`](https://github.com/opaammss-commits/laser1/actions/runs/52979769092) passed all four jobs:
+  - Python/frontend contracts and the complete 153-test Python engine/RPC/export suite.
+  - Windows Rust core, persistent SQLite, order/refund ledger and Rust-to-Python sidecar subprocess tests.
+  - Windows Python sidecar packaging and executable/resource verification.
+  - Dependency vulnerability audit.
+  - Windows WebView2 E2E: all 6 spec files passed, including the real multi-DXF Nesting V3 workflow.
+  - Windows WebView2 runtime memory metadata validation passed.
+- The Nesting V3 WebView2 test confirmed multiple DXF selection, per-file quantity expansion, two-sheet placement, live previews, one verified DXF per sheet and the output manifest.
+- Debug-only E2E fixture injection is excluded from release builds; release builds always use native Tauri file/folder dialogs.
+- Phase 3 remains unmerged. No merge to `main` or `integration` without explicit user approval.
