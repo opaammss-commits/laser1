@@ -22,7 +22,7 @@
 
 - Part/contour recognition and grouping across multiple source rings (intentionally not inferred yet).
 - Outer-boundary versus internal-void topology.
-- Block/INSERT expansion and transform normalization in the nesting geometry API.
+- Cross-ring part grouping and inner/outer contour semantics (not inferred yet).
 - Self-intersection, duplicate contour, degeneracy, and polygon validity checks.
 - Engraving-to-part association.
 - Grain/direction constraints.
@@ -53,3 +53,12 @@ These are not silently assumed to work. They remain separate Phase 1 tasks or la
 - Corrected the test to use tolerance-based floating-point comparisons; the geometry conversion itself was correct.
 - Added independent closed-contour topology validation and tests for a rectangle, a degenerate ring, an open path, and a self-intersecting bow-tie.
 - The first run was cancelled by the repository's `cancel-in-progress` concurrency policy after subsequent commits. A fresh CI run for the latest branch head is required before accepting the Phase 1 slice.
+
+## DXF intake implementation
+
+- Added `import_dxf_geometry` to load a DXF with the existing bounded parser and block traversal.
+- Requires a supported `$INSUNITS` value or explicit unit override; never guesses scale.
+- Uses existing nested INSERT/MINSERT expansion and transform composition, retaining source index/handle, layer, and block instance path.
+- Reports unsupported entities as rejected diagnostics. Any rejected entity or traversal warning prevents `ready_for_nesting`.
+- Verifies the source DXF is not modified.
+- Curve tolerance is validated even for empty DXF documents.
