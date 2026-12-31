@@ -800,6 +800,8 @@ export async function runNestingJob(input: {
   exportMode?: 'preserve_source_layers_colors' | 'standardized_layers';
   standardCutLayer?: string;
   standardCutColorIndex?: number;
+  standardEngraveLayer?: string;
+  standardScoreLayer?: string;
 }): Promise<NestingRunAccepted> {
   if (!input.files.length) throw new Error('حداقل یک فایل DXF انتخاب کنید.');
   return invokeCommand<NestingRunAccepted>('run_nesting_job', {
@@ -812,6 +814,8 @@ export async function runNestingJob(input: {
     exportMode: input.exportMode ?? 'preserve_source_layers_colors',
     standardCutLayer: input.standardCutLayer ?? 'LASER_CUT',
     standardCutColorIndex: input.standardCutColorIndex ?? 1,
+    standardEngraveLayer: input.standardEngraveLayer ?? 'LASER_ENGRAVE',
+    standardScoreLayer: input.standardScoreLayer ?? 'LASER_SCORE',
   });
 }
 
