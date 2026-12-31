@@ -637,15 +637,20 @@ class RpcServer:
                     })
                 export_report = None
                 export_skipped_reason = None
+                export_error = None
                 if export_options.get("enabled") and result.complete:
                     notify("export", 90, "running", "Writing and verifying one DXF per sheet")
-                    export_report = export_nesting_result(
-                        result,
-                        export_options["output_directory"],
-                        job_name=export_options["job_name"],
-                        mode=export_options.get("mode", "preserve_source_layers_colors"),
-                        standard_layer_map=export_options.get("standard_layer_map"),
-                    )
+                    try:
+                        export_report = export_nesting_result(
+                            result,
+                            export_options["output_directory"],
+                            job_name=export_options["job_name"],
+                            mode=export_options.get("mode", "preserve_source_layers_colors"),
+                            standard_layer_map=export_options.get("standard_layer_map"),
+                        )
+                    except Exception as exc:
+                        export_error = str(exc)
+                        logger.exception("DXF export failed for nesting job %s", job_id)
                 elif export_options.get("enabled"):
                     export_skipped_reason = "Export is disabled because one or more parts could not be placed or final validation failed."
                 payload = {
@@ -666,6 +671,7 @@ class RpcServer:
                     "source_files": source_reports,
                     "sheets": sheet_records,
                     "export_skipped_reason": export_skipped_reason,
+                    "export_error": export_error,
                     "export": None if export_report is None else {
                         "output_directory": export_report.output_directory,
                         "manifest_file": export_report.manifest_file,
