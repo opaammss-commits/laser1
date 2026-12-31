@@ -47,20 +47,20 @@
 - [x] Define hard geometry invariants and structured diagnostics.
 - [x] Define progress, cancellation, timeout, and deterministic-result requirements.
 - [x] Define output re-import validation as a mandatory export gate.
-- [ ] Write machine-readable JSON-RPC request/response schema and generate contract types.
-- [ ] Add a capability/version negotiation entry for nesting.
-- [ ] Specify source-file handle flow through Tauri; do not trust arbitrary renderer paths.
+- [x] Write the machine-readable JSON-RPC V1 request/response/progress schema proposal at `docs/architecture/schemas/nesting-rpc-v1.schema.json` (generated language bindings intentionally deferred until contract review).
+- [x] Reserve contract version `1.0` and document the capability/version negotiation requirement; runtime capability registration remains Phase 1 integration work.
+- [x] Specify opaque Tauri-issued source-file tokens; arbitrary renderer paths are prohibited by the contract.
 
 ## 4. Dependency and algorithm evaluation
 
 - [ ] Benchmark `ezdxf` read/write behavior for required entities and layer/color preservation.
 - [ ] Benchmark `Shapely` topology, validity, predicates, and collision operations on representative DXF geometries.
 - [ ] Benchmark `Pyclipper` offset robustness and integer scaling under small clearances/tolerances.
-- [ ] Verify licenses and transitive dependency licenses.
+- [x] Record preliminary licenses and transitive GEOS/Clipper license obligations in `nesting-v3-phase0-findings.md`; final pinned-version SBOM remains a release gate.
 - [ ] Verify Windows/PyInstaller packaging, binary size, and offline operation.
 - [ ] Prototype correctness-first placement (bottom-left / bottom-left-fill) with deterministic fixtures.
 - [ ] Evaluate NFP candidate generation only after baseline geometry and collision validation pass.
-- [ ] Define reproducible performance fixtures and runtime budgets before selecting an optimizer.
+- [x] Define the benchmark dimensions and runtime-budget requirements; concrete fixture corpus and measured baselines are Phase 1/4 gates.
 
 ## 5. Test and acceptance plan
 
@@ -96,8 +96,16 @@ Phase 0 is complete only when:
 2. A machine-readable RPC contract outline and error-code catalogue are reviewed.
 3. Dependency/license/packaging findings and a reproducible benchmark plan are recorded.
 4. Test fixtures and acceptance criteria are specified.
-5. The branch has a successful applicable CI run, or every CI failure is triaged with evidence and explicitly recorded as blocking.
+5. The branch has a successful applicable CI run, or every CI failure is triaged with evidence and explicitly recorded as blocking. Existing baseline run `52834878791` has a separately documented WebView2 business-payment E2E failure; it is not a Nesting regression.
 6. A Draft PR is opened for review against the agreed baseline branch.
 7. No application runtime behavior has been changed in Phase 0.
 
 No merge to `main` or `integration/first-complete-release` is included in this phase.
+
+## Phase 0 execution notes
+
+- Isolated branch created: `qa/nesting-v3-phase-0`, based on `qa/v2-ui-ux-review`.
+- Architecture ADR, machine-readable JSON-RPC proposal, dependency/CI findings, and this checklist are documentation-only changes. No application runtime code, UI, dependencies, or main/integration branches were modified.
+- Existing QA baseline CI run `52834878791`: frontend/contracts/Python, Windows Rust/sidecar, and dependency audit passed. The WebView2 E2E job failed at the unrelated business payment assertion in `tests/e2e/business-workflow.spec.mjs:62`; details are recorded in `nesting-v3-phase0-findings.md`.
+- Existing offline installer run `52834878744` succeeded; it is not proof of Nesting functionality.
+- Remaining Phase 0 validation: parse/validate the JSON Schema, trigger CI on this isolated branch, open the Draft review PR, and record the final run outcome.
