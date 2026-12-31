@@ -759,6 +759,7 @@ export interface NestingRunResult {
   }>;
   sheets: NestingSheetResult[];
   export_skipped_reason?: string | null;
+  export_error?: string | null;
   export: null | {
     output_directory: string;
     manifest_file: string;
