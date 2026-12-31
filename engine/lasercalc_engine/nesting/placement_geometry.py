@@ -142,9 +142,19 @@ def validate_placement_candidate(
         raise PlacementGeometryError("candidate must be PlacedPartGeometry")
     if not isinstance(sheet_bounds, SheetUsableBounds):
         raise PlacementGeometryError("sheet_bounds must be SheetUsableBounds")
+    sheet_values = (
+        sheet_bounds.min_x_mm, sheet_bounds.min_y_mm,
+        sheet_bounds.max_x_mm, sheet_bounds.max_y_mm,
+    )
+    if (
+        any(not isfinite(value) for value in sheet_values)
+        or sheet_bounds.min_x_mm >= sheet_bounds.max_x_mm
+        or sheet_bounds.min_y_mm >= sheet_bounds.max_y_mm
+    ):
+        raise PlacementGeometryError("sheet_bounds must describe a finite positive-area rectangle")
 
-    diagnostics: list[PlacementDiagnostic] = []
-    min_x, min_y, max_x, max_y = candidate.bounds_mm
+    candidate_shape = _polygon(candidate.outer_points)
+    min_x, min_y, max_x, max_y = candidate_shape.bounds
     epsilon = 1e-8
     if (
         min_x < sheet_bounds.min_x_mm - epsilon
@@ -157,7 +167,6 @@ def validate_placement_candidate(
             "Part extends beyond the sheet's usable area or configured edge margin.",
         ))
 
-    candidate_shape = _polygon(candidate.outer_points)
     for index, existing in enumerate(placed_parts):
         if not isinstance(existing, PlacedPartGeometry):
             raise PlacementGeometryError("placed_parts must contain PlacedPartGeometry values")
