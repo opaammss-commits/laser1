@@ -200,5 +200,78 @@ class NestingGeometryNormalizationTests(unittest.TestCase):
 
 
 
+    def test_dxf_import_expands_blocks_and_preserves_provenance(self) -> None:
+        import ezdxf
+        from lasercalc_engine.nesting.dxf_import import import_dxf_geometry
+
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "block-import.dxf"
+            doc = ezdxf.new("R2013")
+            doc.header["$INSUNITS"] = 4
+            block = doc.blocks.new("PART")
+            block.add_line((0, 0), (10, 0), dxfattribs={"layer": "CUT"})
+            block.add_circle((5, 5), 2, dxfattribs={"layer": "ENGRAVE"})
+            insert = doc.modelspace().add_blockref("PART", (100, 50))
+            doc.saveas(target)
+            report = import_dxf_geometry(target, tolerance_mm=0.1)
+
+        self.assertTrue(report.ready_for_nesting)
+        self.assertEqual(report.unit_name, "mm")
+        self.assertEqual(report.source_entity_count, 1)
+        self.assertEqual(report.expanded_entity_count, 2)
+        self.assertEqual(len(report.paths), 2)
+        self.assertTrue(all(item.source_handle == insert.dxf.handle for item in report.paths))
+        self.assertTrue(all(item.instance_path for item in report.paths))
+        self.assertEqual({item.layer for item in report.paths}, {"CUT", "ENGRAVE"})
+
+    def test_dxf_import_requires_explicit_units_and_reports_unsupported_entities(self) -> None:
+        import ezdxf
+        from lasercalc_engine.dxf.metadata import DxfImportError
+        from lasercalc_engine.nesting.dxf_import import import_dxf_geometry
+
+        with tempfile.TemporaryDirectory() as tmp:
+            unitless = Path(tmp) / "unitless.dxf"
+            doc = ezdxf.new("R2013")
+            doc.header["$INSUNITS"] = 0
+            doc.modelspace().add_line((0, 0), (10, 0))
+            doc.saveas(unitless)
+            with self.assertRaisesRegex(DxfImportError, "units are unresolved"):
+                import_dxf_geometry(unitless, tolerance_mm=0.1)
+            overridden = import_dxf_geometry(
+                unitless, tolerance_mm=0.1, unit_override_code=4
+            )
+            self.assertTrue(overridden.ready_for_nesting)
+
+            unsupported = Path(tmp) / "unsupported.dxf"
+            doc = ezdxf.new("R2013")
+            doc.header["$INSUNITS"] = 4
+            doc.modelspace().add_line((0, 0), (10, 0))
+            doc.modelspace().add_text("ENGRAVE ME")
+            doc.saveas(unsupported)
+            report = import_dxf_geometry(unsupported, tolerance_mm=0.1)
+        self.assertFalse(report.ready_for_nesting)
+        self.assertEqual(len(report.paths), 1)
+        self.assertEqual(len(report.rejected_entities), 1)
+        self.assertEqual(report.rejected_entities[0].entity_type, "TEXT")
+        self.assertTrue(report.rejected_entities[0].reason)
+
+    def test_dxf_import_does_not_modify_source_file(self) -> None:
+        import hashlib
+        import ezdxf
+        from lasercalc_engine.nesting.dxf_import import import_dxf_geometry
+
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "unchanged.dxf"
+            doc = ezdxf.new("R2013")
+            doc.header["$INSUNITS"] = 4
+            doc.modelspace().add_circle((0, 0), 5)
+            doc.saveas(target)
+            before = hashlib.sha256(target.read_bytes()).hexdigest()
+            import_dxf_geometry(target, tolerance_mm=0.1)
+            after = hashlib.sha256(target.read_bytes()).hexdigest()
+        self.assertEqual(before, after)
+
+
+
 if __name__ == "__main__":
     unittest.main()
