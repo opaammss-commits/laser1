@@ -156,6 +156,9 @@ pub async fn pick_nesting_dxf_files(app: tauri::AppHandle) -> Result<Vec<Nesting
             .add_filter("DXF", &["dxf"])
             .blocking_pick_files();
         let Some(selected) = selected else { return Ok(Vec::new()); };
+        if selected.len() > 200 {
+            return Err("Select no more than 200 DXF files in one nesting job.".to_string());
+        }
         let mut records = Vec::new();
         let mut registry = nesting_file_tokens().lock().map_err(|_| "Nesting file registry is unavailable".to_string())?;
         if registry.len() > 500 {
