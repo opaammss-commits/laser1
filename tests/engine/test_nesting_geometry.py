@@ -225,6 +225,35 @@ class NestingGeometryNormalizationTests(unittest.TestCase):
         self.assertTrue(all(item.instance_path for item in report.paths))
         self.assertEqual({item.layer for item in report.paths}, {"CUT", "ENGRAVE"})
 
+    def test_dxf_import_composes_nested_block_transforms(self) -> None:
+        import ezdxf
+        from lasercalc_engine.nesting.dxf_import import import_dxf_geometry
+
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "nested-blocks.dxf"
+            doc = ezdxf.new("R2013")
+            doc.header["$INSUNITS"] = 4
+            inner = doc.blocks.new("INNER_PART")
+            inner.add_line((0, 0), (10, 0), dxfattribs={"layer": "CUT"})
+            outer = doc.blocks.new("OUTER_ASSEMBLY")
+            outer.add_blockref("INNER_PART", (5, 0), dxfattribs={"rotation": 90})
+            source_insert = doc.modelspace().add_blockref(
+                "OUTER_ASSEMBLY", (100, 50)
+            )
+            doc.saveas(target)
+            report = import_dxf_geometry(target, tolerance_mm=0.1)
+
+        self.assertTrue(report.ready_for_nesting)
+        self.assertEqual(report.expanded_entity_count, 1)
+        item = report.paths[0]
+        self.assertEqual(item.source_handle, source_insert.dxf.handle)
+        self.assertEqual(len(item.instance_path), 2)
+        actual = {
+            (round(point.x_mm, 6), round(point.y_mm, 6))
+            for point in item.path.points
+        }
+        self.assertEqual(actual, {(100.0, 55.0), (100.0, 65.0)})
+
     def test_dxf_import_requires_explicit_units_and_reports_unsupported_entities(self) -> None:
         import ezdxf
         from lasercalc_engine.dxf.metadata import DxfImportError
