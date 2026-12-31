@@ -1,0 +1,62 @@
+# LaserCalc V3 Nesting — Phase 4 Optimization
+
+- Status: In progress
+- Base: `qa/nesting-v3-limitations-remediation`
+- Work branch: `qa/nesting-v3-phase-4-optimization`
+- Scope: improve layout quality while preserving deterministic, bounded, independently validated geometry placement.
+
+## Non-negotiable constraints
+
+- A part must never be placed inside another part's hole or internal void.
+- No optimization strategy may bypass the shared collision, spacing, sheet-edge, or final-layout validators.
+- Source DXFs remain immutable; exports remain separate verified artifacts.
+- The engine must remain deterministic for identical inputs, settings, and budgets.
+- Cancellation must be honored between optimization strategies and inside candidate search.
+- Runtime and memory use must have explicit hard bounds; never claim a global optimum.
+
+## Phase 4 work items
+
+1. [x] Add deterministic multi-start optimization using source order, largest material area, longest side, perimeter, and compactness ordering heuristics.
+2. [x] Compare candidate layouts with a stable objective: unplaced parts, sheet count, material waste, used height, then evaluation count.
+3. [x] Preserve original source-part identity when a heuristic changes processing order.
+4. [x] Add a total candidate-evaluation budget across all optimization strategies.
+5. [x] Route the Nesting RPC through the optimizer while retaining the existing validated placement engine.
+6. [x] Add deterministic optimizer regression coverage to the existing placement-engine test module.
+7. [ ] Add adversarial benchmark fixtures that demonstrate measurable improvement over source-order greedy placement.
+8. [ ] Expose optimization effort and strategy selection in the Nesting workspace with safe defaults.
+9. [ ] Add optimizer-specific progress detail, cancellation and RPC schema validation.
+10. [ ] Run full Linux, Windows, WebView2, sidecar packaging, and dependency audit CI; resolve every regression.
+11. [ ] Complete remaining import/export fidelity remediation: explicit operation mapping for open paths and correct BYBLOCK color inheritance.
+12. [ ] Add round-trip DXF tests for mixed cut/engrave/score entities and nested block color inheritance.
+
+## Current optimizer behavior
+
+- At most five deterministic ordering strategies are compared.
+- Each strategy calls the existing LaserCalc placement core; it does not use an external nesting engine.
+- Each candidate still passes the existing independent geometric validator.
+- The default aggregate budget is 2,000,000 candidate evaluations, with a hard cap of 20,000,000.
+- This is a bounded heuristic search, not a mathematical guarantee of global optimality.
+- Internal voids remain non-placeable; no hole nesting is permitted.
+
+## Remaining Phase 3 fidelity limitations to close
+
+### Operation mapping
+- Replace the all-closed-contours-are-cut confirmation with an explicit operator-controlled mapping of source layers/entities to `cut`, `engrave`, and `score`.
+- Closed and open geometry must be retained in a typed operation model.
+- Only cut geometry participates in part grouping and nesting; engraving/score paths travel with their owning source part and are transformed/exported with it.
+- Unmapped or ambiguous geometry must block export with actionable diagnostics, never be guessed from layer names.
+- Export must preserve open/closed state, entity geometry, operation mapping, source layer, and provenance.
+
+### Color inheritance
+- Resolve DXF entity color semantics for explicit ACI, explicit true color, BYLAYER, and BYBLOCK.
+- For nested INSERT chains, apply the effective parent INSERT color/layer inheritance in the correct order.
+- Preserve both source color declarations and resolved effective colors in provenance.
+- Re-import verification must compare the effective visual color and layer/operation assignment, not only vertex coordinates.
+
+## Acceptance gates
+
+- The optimizer must be deterministic and obey its aggregate budget.
+- It must never place a part inside another part's void.
+- On a fixed benchmark corpus, it must improve at least one quality metric over source-order greedy without worsening the primary objective, or explain why the source-order result is already optimal within the tested candidate set.
+- Mixed-operation DXF import/export must round-trip without losing open paths, layer mapping, color semantics, or source provenance.
+- Full Windows WebView2 E2E and all existing CI jobs must pass.
