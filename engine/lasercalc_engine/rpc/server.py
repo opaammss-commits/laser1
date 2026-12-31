@@ -568,6 +568,17 @@ class RpcServer:
                         tolerance_mm=float(settings["tolerance_mm"]),
                         unit_override_code=unit_code,
                     )
+                    if not report.ready_for_nesting:
+                        raise ValueError(f"{report.file_name}: DXF import contains unsupported or invalid entities")
+                    missing_layers = sorted({item.layer for item in report.paths} - set(operation_mapping))
+                    if missing_layers:
+                        raise ValueError(
+                            f"{report.file_name}: operation mapping is missing layers: {', '.join(missing_layers)}"
+                        )
+                    grouped = group_closed_contours(report.paths, operation_mapping)
+                    if not grouped.ready:
+                        details = "; ".join(item.message for item in grouped.diagnostics[:8])
+                        raise ValueError(f"{report.file_name}: contour grouping blocked nesting: {details}")
                     source_reports.append({
                         "file_name": report.file_name,
                         "unit_code": report.unit_code,
@@ -587,17 +598,6 @@ class RpcServer:
                             for item in grouped.ignored_paths
                         ],
                     })
-                    if not report.ready_for_nesting:
-                        raise ValueError(f"{report.file_name}: DXF import contains unsupported or invalid entities")
-                    missing_layers = sorted({item.layer for item in report.paths} - set(operation_mapping))
-                    if missing_layers:
-                        raise ValueError(
-                            f"{report.file_name}: operation mapping is missing layers: {', '.join(missing_layers)}"
-                        )
-                    grouped = group_closed_contours(report.paths, operation_mapping)
-                    if not grouped.ready:
-                        details = "; ".join(item.message for item in grouped.diagnostics[:8])
-                        raise ValueError(f"{report.file_name}: contour grouping blocked nesting: {details}")
                     if not grouped.parts:
                         raise ValueError(f"{report.file_name}: no closed part contours were found")
                     for _ in range(quantity):
