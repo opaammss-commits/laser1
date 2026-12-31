@@ -205,5 +205,30 @@ class NestingDxfExportTests(unittest.TestCase):
                     verify_exported_sheet(path, result.sheets[0], tolerance_mm=tolerance)
 
 
+    def test_open_operation_paths_are_blocked_instead_of_silently_dropped(self):
+        import ezdxf
+        from lasercalc_engine.nesting import group_closed_contours
+
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "mixed_open_path.dxf"
+            doc = ezdxf.new("R2010")
+            doc.header["$INSUNITS"] = 4
+            doc.layers.new("CUT")
+            doc.layers.new("ENGRAVE")
+            doc.modelspace().add_lwpolyline(
+                [(0, 0), (20, 0), (20, 20), (0, 20)], close=True,
+                dxfattribs={"layer": "CUT"},
+            )
+            doc.modelspace().add_line((2, 2), (18, 2), dxfattribs={"layer": "ENGRAVE"})
+            doc.saveas(source)
+
+            imported = import_dxf_geometry(source, tolerance_mm=0.05)
+            self.assertTrue(imported.ready_for_nesting)
+            grouped = group_closed_contours(imported.paths)
+            self.assertFalse(grouped.ready)
+            self.assertTrue(any(item.code == "open_path" for item in grouped.diagnostics))
+            self.assertEqual(len(grouped.parts), 1)
+
+
 if __name__ == "__main__":
     unittest.main()
