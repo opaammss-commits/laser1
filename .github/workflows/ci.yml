@@ -204,7 +204,7 @@ jobs:
       - name: Run ADR-004 benchmark stats & determinism tests
         run: npm run test:benchmark
       - name: Run Python sidecar RPC and DXF metadata tests
-        run: python -m unittest tests/engine/test_rpc.py tests/engine/test_dxf_metadata.py tests/engine/test_dxf_entities.py tests/engine/test_dxf_measure.py tests/engine/test_dxf_operations.py tests/engine/test_dxf_time_estimation.py tests/engine/test_dxf_raster_estimation.py tests/engine/test_dxf_preview.py tests/engine/test_dxf_polyline_regression.py tests/engine/test_nesting_geometry.py tests/engine/test_nesting_grouping.py tests/engine/test_nesting_placement_config.py -v
+        run: python -m unittest tests/engine/test_rpc.py tests/engine/test_dxf_metadata.py tests/engine/test_dxf_entities.py tests/engine/test_dxf_measure.py tests/engine/test_dxf_operations.py tests/engine/test_dxf_time_estimation.py tests/engine/test_dxf_raster_estimation.py tests/engine/test_dxf_preview.py tests/engine/test_dxf_polyline_regression.py tests/engine/test_nesting_geometry.py tests/engine/test_nesting_grouping.py tests/engine/test_nesting_placement_config.py tests/engine/test_nesting_placement_geometry.py -v
       - name: Typecheck & build frontend
         run: npm run lint && npm run build
 
