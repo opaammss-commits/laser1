@@ -8,6 +8,7 @@ cannot accept the next part within the configured search budget.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Callable
 from lasercalc_engine.nesting.grouping import PartGeometry
 from lasercalc_engine.nesting.placement_config import (
     PlacementSettingsError,
@@ -26,6 +27,10 @@ from lasercalc_engine.nesting.placement_geometry import (
 
 DEFAULT_MAX_CANDIDATES_PER_PART = 20_000
 MAX_CANDIDATES_PER_PART = 100_000
+
+
+class NestingCancelledError(RuntimeError):
+    """Raised when a running nesting job is cooperatively cancelled."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -108,6 +113,7 @@ def _find_best_candidate(
     angles: tuple[float, ...],
     spacing: float,
     max_candidates: int,
+    cancel_check: Callable[[], bool] | None = None,
 ) -> tuple[PlacedPartGeometry | None, int, bool]:
     best: _Candidate | None = None
     evaluated = 0
@@ -119,6 +125,8 @@ def _find_best_candidate(
         width, height = max_x - min_x, max_y - min_y
         origins = _candidate_origins(bounds, placed, width, height, spacing)
         for anchor_x, anchor_y in origins:
+            if evaluated % 128 == 0 and cancel_check is not None and cancel_check():
+                raise NestingCancelledError("Nesting job cancelled during candidate search")
             if evaluated >= max_candidates:
                 return (best.placement if best else None), evaluated, True
             evaluated += 1
@@ -153,6 +161,8 @@ def nest_parts_multi_sheet(
     spacing_mm: float,
     rotation_step_degrees: float,
     max_candidates_per_part: int = DEFAULT_MAX_CANDIDATES_PER_PART,
+    cancel_check: Callable[[], bool] | None = None,
+    progress_callback: Callable[[int, int], None] | None = None,
 ) -> NestingResult:
     """Place parts in deterministic order across as many sheets as required.
 
@@ -182,6 +192,10 @@ def nest_parts_multi_sheet(
     total_evaluations = 0
 
     for part_index, part in enumerate(parts):
+        if cancel_check is not None and cancel_check():
+            raise NestingCancelledError("Nesting job cancelled before placing next part")
+        if progress_callback is not None:
+            progress_callback(part_index, len(parts))
         part_start_evaluations = total_evaluations
         chosen: tuple[int, PlacedPartGeometry] | None = None
         exhausted = False
@@ -193,6 +207,7 @@ def nest_parts_multi_sheet(
                 angles=angles,
                 spacing=spacing,
                 max_candidates=max_candidates_per_part - (total_evaluations - part_start_evaluations),
+                cancel_check=cancel_check,
             )
             total_evaluations += evaluated
             if placement is not None:
@@ -210,6 +225,7 @@ def nest_parts_multi_sheet(
                 angles=angles,
                 spacing=spacing,
                 max_candidates=max_candidates_per_part - (total_evaluations - part_start_evaluations),
+                cancel_check=cancel_check,
             )
             total_evaluations += evaluated
             if placement is not None:
