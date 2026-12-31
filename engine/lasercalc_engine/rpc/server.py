@@ -444,8 +444,11 @@ class RpcServer:
         if (
             not isinstance(operation_mapping, dict)
             or not operation_mapping
-            or any(not isinstance(layer, str) or not layer.strip() or operation not in supported_operations
-                   for layer, operation in operation_mapping.items())
+            or any(
+                not isinstance(layer, str) or not layer.strip()
+                or not isinstance(operation, str) or operation not in supported_operations
+                for layer, operation in operation_mapping.items()
+            )
         ):
             self._send_error(req_id, ERR_INVALID_PARAMS, "operation_mapping must explicitly map every source layer to CUT, VECTOR_ENGRAVE, SCORE, or IGNORE")
             return
