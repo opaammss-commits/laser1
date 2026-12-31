@@ -137,6 +137,8 @@ export function NestingView() {
   const [exportMode, setExportMode] = useState<'preserve_source_layers_colors' | 'standardized_layers'>('preserve_source_layers_colors');
   const [standardCutLayer, setStandardCutLayer] = useState('LASER_CUT');
   const [standardCutColorIndex, setStandardCutColorIndex] = useState(1);
+  const [standardEngraveLayer, setStandardEngraveLayer] = useState('LASER_ENGRAVE');
+  const [standardScoreLayer, setStandardScoreLayer] = useState('LASER_SCORE');
   const [jobId, setJobId] = useState<string | null>(null);
   const [progress, setProgress] = useState<NestingProgressEvent | null>(null);
   const [result, setResult] = useState<NestingRunResult | null>(null);
@@ -277,6 +279,8 @@ export function NestingView() {
         exportMode,
         standardCutLayer,
         standardCutColorIndex,
+        standardEngraveLayer,
+        standardScoreLayer,
       });
       setJobId(accepted.job_id);
       setProgress({
@@ -479,7 +483,15 @@ export function NestingView() {
                       شماره رنگ DXF (۱ تا ۲۵۵)
                       <input data-testid="nesting-standard-cut-color" className={fieldClass} type="number" min={1} max={255} step={1} value={standardCutColorIndex} disabled={isRunning} onChange={(event) => setStandardCutColorIndex(Math.max(1, Math.min(255, Number(event.target.value) || 1)))} />
                     </label>
-                    <p className="col-span-2 text-xs text-amber-700 dark:text-amber-300">این نگاشت صریح فقط برای خطوط برش است؛ عملیات حکاکی از نام لایه حدس زده نمی‌شود.</p>
+                    <label className="col-span-2 text-xs text-slate-600 dark:text-[#a5b0c2]">
+                      نام لایه خروجی حکاکی برداری
+                      <input className={fieldClass} value={standardEngraveLayer} maxLength={255} disabled={isRunning} onChange={(event) => setStandardEngraveLayer(event.target.value)} />
+                    </label>
+                    <label className="col-span-2 text-xs text-slate-600 dark:text-[#a5b0c2]">
+                      نام لایه خروجی اسکور
+                      <input className={fieldClass} value={standardScoreLayer} maxLength={255} disabled={isRunning} onChange={(event) => setStandardScoreLayer(event.target.value)} />
+                    </label>
+                    <p className="col-span-2 text-xs text-amber-700 dark:text-amber-300">رنگ‌های استاندارد حکاکی و اسکور به‌ترتیب ۳ و ۵ هستند؛ نام لایه‌های خروجی قابل تغییر است.</p>
                   </div>
                 )}
               </div>
