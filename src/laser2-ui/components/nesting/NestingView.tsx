@@ -517,6 +517,11 @@ export function NestingView() {
               {result.export_skipped_reason}
             </div>
           )}
+          {result.export_error && (
+            <div className="rounded-xl border border-rose-500/25 bg-rose-500/5 p-4 text-sm text-rose-700 dark:text-rose-200" role="alert">
+              چیدمان معتبر است، اما خروجی DXF ذخیره نشد: {result.export_error}
+            </div>
+          )}
           {result.export && (
             <div data-testid="nesting-export-success" className="flex items-start gap-2 rounded-xl border border-emerald-500/20 bg-emerald-500/5 p-4 text-sm text-emerald-700 dark:text-emerald-300">
               <ArrowDownToLine className="mt-0.5 h-4 w-4 shrink-0" />
