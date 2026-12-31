@@ -172,5 +172,38 @@ class NestingDxfExportTests(unittest.TestCase):
                 verify_exported_sheet(path, result.sheets[0])
 
 
+    def test_reimport_validator_rejects_layer_or_color_drift(self):
+        result = sample_result()
+        with tempfile.TemporaryDirectory() as directory:
+            report = export_nesting_result(result, directory, job_name="metadata")
+            path = Path(directory) / report.sheets[0].file_name
+            import ezdxf
+            doc = ezdxf.readfile(path)
+            entity = list(doc.modelspace())[0]
+            entity.dxf.layer = "WRONG_LAYER"
+            doc.saveas(path)
+            with self.assertRaisesRegex(DxfExportError, "layer mismatch"):
+                verify_exported_sheet(path, result.sheets[0])
+
+        with tempfile.TemporaryDirectory() as directory:
+            report = export_nesting_result(result, directory, job_name="color")
+            path = Path(directory) / report.sheets[0].file_name
+            doc = ezdxf.readfile(path)
+            entity = list(doc.modelspace())[0]
+            entity.dxf.color = 7
+            doc.saveas(path)
+            with self.assertRaisesRegex(DxfExportError, "color index mismatch"):
+                verify_exported_sheet(path, result.sheets[0])
+
+    def test_reimport_validator_rejects_non_finite_tolerance(self):
+        result = sample_result()
+        with tempfile.TemporaryDirectory() as directory:
+            report = export_nesting_result(result, directory, job_name="tolerance")
+            path = Path(directory) / report.sheets[0].file_name
+            for tolerance in (float("nan"), float("inf"), float("-inf")):
+                with self.assertRaisesRegex(DxfExportError, "positive finite"):
+                    verify_exported_sheet(path, result.sheets[0], tolerance_mm=tolerance)
+
+
 if __name__ == "__main__":
     unittest.main()
