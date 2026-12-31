@@ -616,9 +616,8 @@ class RpcServer:
                         "parts": parts,
                     })
                 export_report = None
-                if export_options.get("enabled"):
-                    if not result.complete:
-                        raise ValueError("Cannot export an incomplete nesting result")
+                export_skipped_reason = None
+                if export_options.get("enabled") and result.complete:
                     notify("export", 90, "running", "Writing and verifying one DXF per sheet")
                     export_report = export_nesting_result(
                         result,
@@ -627,6 +626,8 @@ class RpcServer:
                         mode=export_options.get("mode", "preserve_source_layers_colors"),
                         standard_layer_map=export_options.get("standard_layer_map"),
                     )
+                elif export_options.get("enabled"):
+                    export_skipped_reason = "Export is disabled because one or more parts could not be placed or final validation failed."
                 payload = {
                     "schema_version": "nesting-result-v1",
                     "complete": result.complete,
@@ -644,6 +645,7 @@ class RpcServer:
                     ],
                     "source_files": source_reports,
                     "sheets": sheet_records,
+                    "export_skipped_reason": export_skipped_reason,
                     "export": None if export_report is None else {
                         "output_directory": export_report.output_directory,
                         "manifest_file": export_report.manifest_file,
