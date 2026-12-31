@@ -17,6 +17,12 @@ from lasercalc_engine.nesting.topology import (
     ValidatedContour,
     validate_closed_contour,
 )
+from lasercalc_engine.nesting.grouping import (
+    ContourGroupingDiagnostic,
+    ContourGroupingResult,
+    PartGeometry,
+    group_closed_contours,
+)
 
 __all__ = [
     "DxfGeometryImportReport",
@@ -27,6 +33,10 @@ __all__ = [
     "GeometryTopologyError",
     "ValidatedContour",
     "validate_closed_contour",
+    "ContourGroupingDiagnostic",
+    "ContourGroupingResult",
+    "PartGeometry",
+    "group_closed_contours",
     "NormalizedPath",
     "Point2D",
     "normalize_dxf_entity",
