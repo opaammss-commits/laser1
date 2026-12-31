@@ -256,8 +256,14 @@ export default function App() {
           date: payment.paid_at.slice(0, 10),
           type: 'income',
           amount: toTomanFromRial(payment.amount_rial),
-          title: payment.note?.trim() || (orderLabel ? `دریافت ${orderLabel}` : 'دریافت سفارش'),
-          description: payment.note?.trim() || orderDescription || undefined,
+          title: [
+            payment.note?.trim(),
+            orderLabel ? `دریافت ${orderLabel}` : '',
+          ].filter(Boolean).join(' — ') || 'دریافت سفارش',
+          description: [
+            payment.note?.trim(),
+            orderDescription,
+          ].filter(Boolean).join(' — ') || undefined,
           paymentType: 'partial',
           customerId: order?.customer_id ?? undefined,
           orderId: payment.order_id ?? undefined,
