@@ -108,6 +108,7 @@ export function NestingView() {
   const [settings, setSettings] = useState<NestingSettings>(defaultSettings);
   const [outputDirectory, setOutputDirectory] = useState<NestingSelectedDirectory | null>(null);
   const [exportEnabled, setExportEnabled] = useState(true);
+  const [confirmAllContoursAreCut, setConfirmAllContoursAreCut] = useState(false);
   const [jobName, setJobName] = useState('nesting_job');
   const [exportMode, setExportMode] = useState<'preserve_source_layers_colors' | 'standardized_layers'>('preserve_source_layers_colors');
   const [standardCutLayer, setStandardCutLayer] = useState('LASER_CUT');
@@ -209,6 +210,10 @@ export function NestingView() {
       setError('ابتدا حداقل یک فایل DXF انتخاب کنید.');
       return;
     }
+    if (!confirmAllContoursAreCut) {
+      setError('باید تأیید کنید تمام کانتورهای بسته فایل‌ها مسیر برش هستند. عملیات حکاکی و اسکور خودکار تشخیص داده نمی‌شوند.');
+      return;
+    }
     if (exportEnabled && !outputDirectory) {
       setError('برای ذخیره خروجی DXF، پوشه مقصد را انتخاب کنید.');
       return;
@@ -222,6 +227,7 @@ export function NestingView() {
           ...(file.unitOverrideCode === undefined ? {} : { unitOverrideCode: file.unitOverrideCode }),
         })),
         settings,
+        confirmAllContoursAreCut,
         exportEnabled,
         outputDirectoryToken: outputDirectory?.directoryToken,
         jobName,
@@ -362,6 +368,10 @@ export function NestingView() {
             <p className="mt-3 text-xs leading-5 text-slate-500 dark:text-[#7f8b9e]">
               تنظیمات فقط روی اجرای بعدی اثر دارند. چرخش با گام دلخواه انجام می‌شود؛ حفره‌ها فقط فضای خالی قطعه‌اند و محل مجاز چیدمان نیستند.
             </p>
+            <label className="mt-4 flex items-start gap-2 rounded-xl border border-amber-500/25 bg-amber-500/5 p-3 text-xs leading-5 text-amber-800 dark:text-amber-200">
+              <input data-testid="nesting-confirm-cut-contours" className="mt-1" type="checkbox" checked={confirmAllContoursAreCut} disabled={isRunning} onChange={(event) => setConfirmAllContoursAreCut(event.target.checked)} />
+              <span>تأیید می‌کنم تمام کانتورهای بسته در فایل‌های انتخابی مسیر برش هستند. لایه‌های حکاکی و اسکور در این نسخه به‌صورت خودکار تشخیص داده یا از برش جدا نمی‌شوند؛ نام لایه‌ها مبنای حدس‌زدن عملیات نیست.</span>
+            </label>
           </section>
         </div>
 
