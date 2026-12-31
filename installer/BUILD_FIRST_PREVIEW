@@ -6,3 +6,5 @@ Includes RTL drawer placement and keyboard handling, narrow-screen layouts, comp
 Phase 8 QA branch is rebased on Phase 7 mixed-operation implementation head 242836dd3452d302589137b96cf8614183e9e48a. It includes explicit CUT / VECTOR_ENGRAVE / SCORE / IGNORE mapping, open and closed operation path transforms/export verification, mixed-operation WebView2 fixtures, deterministic multi-sheet stress tests, and the Shapely.libs PE import audit correction.
 
 Run the offline WebView2 NSIS installer workflow on this Phase 8 QA branch. Verify PE imports, embedded offline WebView2 payload, installer size and SHA-256, and clean-runner silent installation/application startup. This trigger does not publish a release.
+
+Phase 9 UI correction: replace manual JSON operation mapping with native DXF layer inspection and explicit per-layer UI selectors for CUT / VECTOR_ENGRAVE / SCORE / IGNORE. E2E workflow updated to select all five mixed-operation fixture layers through the guided controls. Preserve the no-hole-nesting rule and all Phase 8 QA gates.
