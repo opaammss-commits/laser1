@@ -99,6 +99,16 @@ function SheetPreview({
         return (
           <g key={`${part.source_file_name ?? 'file'}-${part.source_entity_handle ?? index}-${index}`}>
             <polygon points={points} fill={color} fillOpacity="0.13" stroke={color} strokeWidth={Math.max(width, height) / 450} />
+            {part.operation_paths?.map((operation, operationIndex) => (
+              <polyline
+                key={operationIndex}
+                points={operation.points.map((point) => `${point.x_mm},${-point.y_mm}`).join(' ')}
+                fill="none"
+                stroke={operation.operation === 'SCORE' ? '#dc2626' : '#2563eb'}
+                strokeWidth={Math.max(width, height) / 350}
+                strokeDasharray={operation.operation === 'SCORE' ? '5 3' : undefined}
+              />
+            ))}
             {part.internal_voids.map((voidPoints, voidIndex) => (
               <polygon
                 key={voidIndex}
@@ -122,7 +132,7 @@ export function NestingView() {
   const [settings, setSettings] = useState<NestingSettings>(defaultSettings);
   const [outputDirectory, setOutputDirectory] = useState<NestingSelectedDirectory | null>(null);
   const [exportEnabled, setExportEnabled] = useState(true);
-  const [confirmAllContoursAreCut, setConfirmAllContoursAreCut] = useState(false);
+  const [operationMappingText, setOperationMappingText] = useState('{"CUT":"CUT"}');
   const [jobName, setJobName] = useState('nesting_job');
   const [exportMode, setExportMode] = useState<'preserve_source_layers_colors' | 'standardized_layers'>('preserve_source_layers_colors');
   const [standardCutLayer, setStandardCutLayer] = useState('LASER_CUT');
@@ -236,8 +246,15 @@ export function NestingView() {
       setError('ابتدا حداقل یک فایل DXF انتخاب کنید.');
       return;
     }
-    if (!confirmAllContoursAreCut) {
-      setError('باید تأیید کنید تمام کانتورهای بسته فایل‌ها مسیر برش هستند. عملیات حکاکی و اسکور خودکار تشخیص داده نمی‌شوند.');
+    let operationMapping: Record<string, 'CUT' | 'VECTOR_ENGRAVE' | 'SCORE' | 'IGNORE'>;
+    try {
+      const parsed: unknown = JSON.parse(operationMappingText);
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error();
+      operationMapping = parsed as Record<string, 'CUT' | 'VECTOR_ENGRAVE' | 'SCORE' | 'IGNORE'>;
+      const values = Object.values(operationMapping);
+      if (!Object.keys(operationMapping).length || values.some((value) => !['CUT', 'VECTOR_ENGRAVE', 'SCORE', 'IGNORE'].includes(value))) throw new Error();
+    } catch {
+      setError('نگاشت لایه‌ها معتبر نیست. یک شیء JSON با عملیات CUT، VECTOR_ENGRAVE، SCORE یا IGNORE وارد کنید.');
       return;
     }
     if (exportEnabled && !outputDirectory) {
@@ -253,7 +270,7 @@ export function NestingView() {
           ...(file.unitOverrideCode === undefined ? {} : { unitOverrideCode: file.unitOverrideCode }),
         })),
         settings,
-        confirmAllContoursAreCut,
+        operationMapping,
         exportEnabled,
         outputDirectoryToken: outputDirectory?.directoryToken,
         jobName,
@@ -403,10 +420,23 @@ export function NestingView() {
             <p className="mt-3 text-xs leading-5 text-slate-500 dark:text-[#7f8b9e]">
               تنظیمات فقط روی اجرای بعدی اثر دارند. چرخش با گام دلخواه انجام می‌شود؛ حفره‌ها فقط فضای خالی قطعه‌اند و محل مجاز چیدمان نیستند.
             </p>
-            <label className="mt-4 flex items-start gap-2 rounded-xl border border-amber-500/25 bg-amber-500/5 p-3 text-xs leading-5 text-amber-800 dark:text-amber-200">
-              <input data-testid="nesting-confirm-cut-contours" className="mt-1" type="checkbox" checked={confirmAllContoursAreCut} disabled={isRunning} onChange={(event) => setConfirmAllContoursAreCut(event.target.checked)} />
-              <span>تأیید می‌کنم تمام کانتورهای بسته در فایل‌های انتخابی مسیر برش هستند. لایه‌های حکاکی و اسکور در این نسخه به‌صورت خودکار تشخیص داده یا از برش جدا نمی‌شوند؛ نام لایه‌ها مبنای حدس‌زدن عملیات نیست. مسیرهای باز نیز فعلاً باید از فایل جدا شوند، وگرنه اعتبارسنجی آن فایل را متوقف می‌کند.</span>
-            </label>
+            <div className="mt-4 rounded-xl border border-sky-500/25 bg-sky-500/5 p-3">
+              <label htmlFor="nesting-operation-mapping" className="block text-xs font-semibold text-slate-700 dark:text-[#c5ccda]">
+                نگاشت صریح نام لایه‌ها به عملیات
+              </label>
+              <textarea
+                id="nesting-operation-mapping"
+                data-testid="nesting-operation-mapping"
+                className={fieldClass + " min-h-24 font-mono text-xs"}
+                value={operationMappingText}
+                disabled={isRunning}
+                spellCheck={false}
+                onChange={(event) => setOperationMappingText(event.target.value)}
+              />
+              <p className="mt-2 text-xs leading-5 text-slate-600 dark:text-[#a5b0c2]">
+                نام لایه‌ها باید دقیقاً مطابق DXF باشد. نمونه: {"{"}"CUT":"CUT","ENGRAVE":"VECTOR_ENGRAVE","MARK":"SCORE","GUIDE":"IGNORE"{"}"}. مسیرهای باز حکاکی و اسکور همراه قطعه منتقل می‌شوند؛ لایه IGNORE فقط با انتخاب صریح حذف و در گزارش ثبت می‌شود. هیچ عملیاتی از روی نام یا رنگ حدس زده نمی‌شود.
+              </p>
+            </div>
           </section>
         </div>
 
