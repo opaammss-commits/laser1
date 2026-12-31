@@ -26,8 +26,8 @@
 8. [x] Expose optimization effort in the Nesting workspace (1, 3, or 5 deterministic strategies) with a five-strategy default.
 9. [x] Wire optimizer effort through strict RPC validation and the versioned schema; retain progress reporting and cooperative cancellation across each strategy.
 10. [ ] Run full Linux, Windows, WebView2, sidecar packaging, and dependency audit CI; resolve every regression.
-11. [ ] Complete remaining import/export fidelity remediation: explicit operation mapping for open paths and correct BYBLOCK color inheritance.
-12. [ ] Add round-trip DXF tests for mixed cut/engrave/score entities and nested block color inheritance.
+11. [ ] Complete remaining import/export fidelity remediation: explicit operation mapping for open paths. [x] Add opt-in nested INSERT BYBLOCK/BYLAYER effective-color resolution to the Nesting import traversal.
+12. [ ] Add round-trip DXF tests for mixed cut/engrave/score entities and effective color/layer verification. [x] Add a regression fixture for nested INSERT BYBLOCK inheritance from the top-level INSERT.
 
 ## Current optimizer behavior
 
@@ -48,7 +48,7 @@
 - Export must preserve open/closed state, entity geometry, operation mapping, source layer, and provenance.
 
 ### Color inheritance
-- Resolve DXF entity color semantics for explicit ACI, explicit true color, BYLAYER, and BYBLOCK.
+- Resolve DXF entity color semantics for explicit ACI, explicit true color, BYLAYER, and BYBLOCK during Nesting import (implemented; automated regression added).
 - For nested INSERT chains, apply the effective parent INSERT color/layer inheritance in the correct order.
 - Preserve both source color declarations and resolved effective colors in provenance.
 - Re-import verification must compare the effective visual color and layer/operation assignment, not only vertex coordinates.
