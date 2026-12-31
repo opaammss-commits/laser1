@@ -6,11 +6,11 @@ from typing import Callable, Sequence
 
 from lasercalc_engine.nesting.grouping import PartGeometry
 from lasercalc_engine.nesting.placement_engine import (
-    NestingCancelledError, NestingResult, UnplacedPart, nest_parts_multi_sheet,
+    DEFAULT_MAX_CANDIDATES_PER_PART,\n    NestingCancelledError, NestingResult, UnplacedPart, nest_parts_multi_sheet,
 )
 
 DEFAULT_OPTIMIZATION_STRATEGIES = 5
-MAX_OPTIMIZATION_STRATEGIES = 5
+MAX_OPTIMIZATION_STRATEGIES = 5\nDEFAULT_MAX_TOTAL_CANDIDATE_EVALUATIONS = 2_000_000\nMAX_TOTAL_CANDIDATE_EVALUATIONS = 20_000_000
 
 
 def _metrics(part: PartGeometry) -> tuple[float, float, float, float]:
