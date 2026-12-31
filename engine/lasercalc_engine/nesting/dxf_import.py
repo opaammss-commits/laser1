@@ -134,10 +134,19 @@ def import_dxf_geometry(
             raw_color = entity.dxf.get("color")
             try:
                 source_layer = document.layers.get(layer)
-            except (KeyError, ValueError):
+            except Exception:
                 source_layer = None
-            layer_color = getattr(source_layer.dxf, "color", None) if source_layer is not None else None
-            layer_true_color = getattr(source_layer.dxf, "true_color", None) if source_layer is not None else None
+            layer_color = None
+            layer_true_color = None
+            if source_layer is not None:
+                try:
+                    layer_color = int(source_layer.dxf.color)
+                except Exception:
+                    pass
+                try:
+                    layer_true_color = int(source_layer.dxf.true_color)
+                except Exception:
+                    pass
             is_by_layer = raw_color in (None, 256)
             effective_color = (
                 int(raw_color)
