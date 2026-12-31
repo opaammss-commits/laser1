@@ -71,3 +71,16 @@ The first placement implementation is blocked until Phase 1 grouping and its Win
 - Part spacing accepts zero or a user-selected positive fractional millimeter value; negative, non-finite, boolean, and non-numeric values are rejected.
 - Sheet usable bounds are calculated from explicit width, height, and edge margin; invalid or fully consumed sheet areas are rejected.
 - This is only configuration groundwork. It does not rotate polygons, detect collisions, place parts, or allocate multiple sheets.
+
+
+## Second implementation slice — transforms and conservative collision checks
+
+- Added immutable placement output types that contain only LaserCalc-owned coordinates and metadata.
+- Added deterministic coordinate transforms for arbitrary permitted rotation angles followed by translation.
+- Added sheet-usable-bounds validation after transformation, so edge margin is checked against the actual rotated outline.
+- Added part-to-part overlap and minimum-distance checks.
+- Collision geometry intentionally uses each part's filled outer polygon rather than subtracting internal voids. A candidate placed wholly inside another part's hole is therefore still rejected as an overlap.
+- Internal void contours are transformed and retained as metadata, and are checked to remain strictly inside their owning outer contour.
+- Added regression tests for rotation, void preservation, forbidden hole nesting, configured spacing, valid clearance, and sheet-edge margin.
+- The new placement geometry test module is included in the Python CI command.
+- This slice still does not search for or choose placements. Candidate generation, scoring, bounded optimization, and multi-sheet allocation remain open.
