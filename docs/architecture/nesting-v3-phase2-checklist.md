@@ -1,9 +1,9 @@
 # LaserCalc V3 Nesting — Phase 2 Placement Foundation
 
-- Status: Started — design and contract stage
+- Status: Implementation complete — awaiting final full CI validation
 - Base: `qa/nesting-v3-phase-1-geometry`
 - Work branch: `qa/nesting-v3-phase-2-placement-foundation`
-- Scope: placement-domain contracts and validation plan only; no production placement engine until Phase 1 geometry is accepted.
+- Scope: deterministic greedy single-/multi-sheet placement baseline, conservative collision validation, and bounded search. Not a global-optimum guarantee.
 
 ## Non-negotiable product rules
 
@@ -19,15 +19,15 @@
 
 1. [x] Create the Phase 2 branch from the current Phase 1 work branch.
 2. [x] Record the placement constraints and acceptance gates in this checklist.
-3. [ ] Define immutable placement input/output contracts using only LaserCalc-owned geometry types.
-4. [ ] Define a deterministic rotation-angle generator for arbitrary rotation increments.
-5. [ ] Define sheet usable bounds from dimensions and configurable edge margin.
-6. [ ] Define conservative part-to-part and part-to-sheet clearance validation.
-7. [ ] Define collision checks against outer boundaries and internal voids; voids must remain forbidden placement areas.
-8. [ ] Add property and regression tests for rotation, margin, spacing, containment, touching, and overlap.
-9. [ ] Add deterministic candidate scoring and bounded search budgets.
-10. [ ] Implement single-sheet placement only after the geometry and collision contracts pass.
-11. [ ] Add multi-sheet allocation and independent final-layout validation.
+3. [x] Define immutable placement input/output contracts using only LaserCalc-owned geometry types.
+4. [x] Define a deterministic rotation-angle generator for arbitrary rotation increments.
+5. [x] Define sheet usable bounds from dimensions and configurable edge margin.
+6. [x] Define conservative part-to-part and part-to-sheet clearance validation.
+7. [x] Define collision checks against outer boundaries and internal voids; voids must remain forbidden placement areas.
+8. [x] Add regression tests for rotation, margin, spacing, containment, touching, and overlap.
+9. [x] Add deterministic candidate scoring and bounded search budgets.
+10. [x] Implement single-sheet placement only after the geometry and collision contracts pass.
+11. [x] Add multi-sheet allocation and independent final-layout validation.
 12. [ ] Add export/re-import validation in a later phase gate.
 
 ## Required geometry hand-off from Phase 1
@@ -59,9 +59,9 @@ The Phase 2 contract must not accept raw DXF entities, unvalidated paths, or thi
 - UI integration and progress visualization.
 - Performance tuning beyond establishing bounded, reproducible search budgets.
 
-## Current dependency
+## Dependency status
 
-The first placement implementation is blocked until Phase 1 grouping and its Windows/Python CI checks are green. Starting this phase establishes the contract and test plan without allowing an unvalidated geometry model into production placement.
+Phase 1 geometry normalization and provenance-aware grouping have passed the complete Python/frontend, Rust/Windows, security, and WebView2 CI suite. Phase 2 consumes only the validated `PartGeometry` contract.
 
 
 ## First implementation slice
@@ -70,7 +70,7 @@ The first placement implementation is blocked until Phase 1 grouping and its Win
 - Rotation candidates start at 0°, use the requested positive step, stay below 360°, are unique and deterministic, and are capped at 3,600 candidates.
 - Part spacing accepts zero or a user-selected positive fractional millimeter value; negative, non-finite, boolean, and non-numeric values are rejected.
 - Sheet usable bounds are calculated from explicit width, height, and edge margin; invalid or fully consumed sheet areas are rejected.
-- This is only configuration groundwork. It does not rotate polygons, detect collisions, place parts, or allocate multiple sheets.
+- The configuration foundation is now used by the transform, collision-validation, and multi-sheet placement engine.
 
 
 ## Second implementation slice — transforms and conservative collision checks
@@ -83,7 +83,7 @@ The first placement implementation is blocked until Phase 1 grouping and its Win
 - Internal void contours are transformed and retained as metadata, and are checked to remain strictly inside their owning outer contour.
 - Added regression tests for rotation, void preservation, forbidden hole nesting, configured spacing, valid clearance, and sheet-edge margin.
 - The new placement geometry test module is included in the Python CI command.
-- This slice still does not search for or choose placements. Candidate generation, scoring, bounded optimization, and multi-sheet allocation remain open.
+- Candidate generation, deterministic scoring, bounded search, and multi-sheet allocation are now implemented as a greedy baseline; they are not a global optimum solver.
 
 
 ## Third implementation slice — deterministic multi-sheet engine
