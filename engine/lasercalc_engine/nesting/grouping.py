@@ -88,6 +88,7 @@ def group_closed_contours(
                 source_color_index=item.color_index,
                 source_true_color=item.true_color,
                 source_index=item.source_index,
+                source_file_name=item.source_file_name,
                 instance_path=item.instance_path,
             )
             contours.append((item, contour, _polygon(contour)))
