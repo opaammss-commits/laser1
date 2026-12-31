@@ -417,7 +417,7 @@ export function NestingView() {
               <h2 id="nesting-export-title" className="font-semibold text-slate-900 dark:text-[#edf0f5]">خروجی DXF</h2>
             </div>
             <label className="mt-4 flex items-center gap-2 text-sm text-slate-700 dark:text-[#c5ccda]">
-              <input type="checkbox" checked={exportEnabled} disabled={isRunning} onChange={(event) => setExportEnabled(event.target.checked)} />
+              <input data-testid="nesting-export-enabled" type="checkbox" checked={exportEnabled} disabled={isRunning} onChange={(event) => setExportEnabled(event.target.checked)} />
               پس از چیدمان، خروجی جداگانه هر ورق ساخته شود
             </label>
             {exportEnabled && (
