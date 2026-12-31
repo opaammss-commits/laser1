@@ -454,7 +454,7 @@ class RpcServer:
         setting_fields = {
             "sheet_width_mm", "sheet_height_mm", "edge_margin_mm",
             "spacing_mm", "rotation_step_degrees", "tolerance_mm",
-            "max_candidates_per_part",
+            "max_candidates_per_part", "max_optimization_strategies",
         }
         if set(settings) - setting_fields:
             self._send_error(req_id, ERR_INVALID_PARAMS, "settings contains unsupported fields")
@@ -467,6 +467,13 @@ class RpcServer:
             if isinstance(value, bool) or not isinstance(value, (int, float)):
                 self._send_error(req_id, ERR_INVALID_PARAMS, f"settings.{key} must be numeric")
                 return
+        if "max_optimization_strategies" in settings and (
+            isinstance(settings["max_optimization_strategies"], bool)
+            or not isinstance(settings["max_optimization_strategies"], int)
+            or not 1 <= settings["max_optimization_strategies"] <= 5
+        ):
+            self._send_error(req_id, ERR_INVALID_PARAMS, "max_optimization_strategies must be an integer between 1 and 5")
+            return
         if "max_candidates_per_part" in settings and (
             isinstance(settings["max_candidates_per_part"], bool)
             or not isinstance(settings["max_candidates_per_part"], int)
@@ -593,12 +600,14 @@ class RpcServer:
                 }
                 if "max_candidates_per_part" in settings:
                     kwargs["max_candidates_per_part"] = settings["max_candidates_per_part"]
+                if "max_optimization_strategies" in settings:
+                    kwargs["max_optimization_strategies"] = settings["max_optimization_strategies"]
 
                 def placement_progress(index: int, total: int) -> None:
                     percent = 30 + int((index / max(total, 1)) * 50)
                     notify("placement", percent, "running", f"Placed {index} of {total} parts")
 
-                result = nest_parts_multi_sheet(
+                result = nest_parts_optimized(
                     imported_parts,
                     cancel_check=handle.is_cancelled,
                     progress_callback=placement_progress,
