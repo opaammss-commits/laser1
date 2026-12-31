@@ -210,6 +210,7 @@ pub async fn run_nesting_job(
     supervisor: State<'_, Arc<SidecarSupervisor>>,
     files: Vec<NestingFileInput>,
     settings: Value,
+    confirm_all_contours_are_cut: bool,
     export_enabled: bool,
     output_directory_token: Option<String>,
     job_name: Option<String>,
@@ -217,6 +218,9 @@ pub async fn run_nesting_job(
     standard_cut_layer: Option<String>,
     standard_cut_color_index: Option<u16>,
 ) -> Result<Value, String> {
+    if !confirm_all_contours_are_cut {
+        return Err("Confirm that every imported closed contour is a cut path. Engraving and score layers are not classified automatically.".to_string());
+    }
     if files.is_empty() || files.len() > 200 {
         return Err("Select between 1 and 200 DXF files.".to_string());
     }
@@ -272,6 +276,7 @@ pub async fn run_nesting_job(
     };
     let params = serde_json::json!({
         "schema_version": "nesting-rpc-v1",
+        "all_contours_are_cut": true,
         "files": rpc_files,
         "settings": settings,
         "export": export,
