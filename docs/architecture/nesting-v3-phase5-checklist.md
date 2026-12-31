@@ -1,6 +1,6 @@
 # LaserCalc V3 Nesting — Phase 5 Multi-Sheet Allocation
 
-- Status: Implementation present; Phase 5 acceptance re-validation in progress
+- Status: Complete — all Phase 5 acceptance gates passed
 - Work branch: `qa/nesting-v3-phase-5-multi-sheet-allocation`
 - Architecture source: ADR-010, Phase 5
 - Implementation note: the multi-sheet allocator was implemented ahead of the formal phase gate during the Phase 2/3 work. This phase audits and closes that already-integrated capability; it must not create a second allocator.
@@ -37,8 +37,15 @@
 - [x] Quantity expansion stays in memory and source files remain immutable.
 - [x] Unplaced instances and incomplete layouts remain explicit.
 - [x] Output manifest maps all placed instances to source identity and sheet.
-- [ ] Re-run the full current-branch CI matrix after this phase-gate documentation is committed.
+- [x] Re-run the full current-branch CI matrix; run `52997398796` passed all four jobs, including Windows WebView2 E2E, Rust core, frontend/Python contracts, and dependency audit.
 - [ ] Review real workshop DXFs for unusual part sizes and highly concave outlines during Phase 8 qualification.
+
+## Final verification snapshot
+
+- Current Phase 5 branch CI run [`52997398796`](https://github.com/opaammss-commits/laser1/actions/runs/52997398796) completed successfully across all four jobs.
+- Windows WebView2 E2E passed, including the multi-file quantity expansion, automatic multi-sheet allocation, sheet previews, one DXF per sheet, and manifest provenance.
+- Rust core/sidecar integration, Python/frontend contracts, and dependency vulnerability audit all passed.
+- Phase 5 is complete as an implementation and CI-verified phase. Real workshop DXF qualification remains in Phase 8.
 
 ## Known follow-up gates (not Phase 5 blockers)
 
