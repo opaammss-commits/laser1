@@ -73,6 +73,18 @@ class NestingContourGroupingTests(unittest.TestCase):
         self.assertEqual(len(result.parts), 1)
         self.assertEqual(result.parts[0].internal_voids, ())
 
+    def test_duplicate_boundaries_block_grouping(self):
+        doc = ezdxf.new("R2013")
+        msp = doc.modelspace()
+        first = msp.add_lwpolyline([(0, 0), (10, 0), (10, 10), (0, 10)], close=True)
+        duplicate = msp.add_lwpolyline([(0, 0), (10, 0), (10, 10), (0, 10)], close=True)
+        result = group_closed_contours([
+            _imported(first, source_index=0, instance_path=()),
+            _imported(duplicate, source_index=1, instance_path=()),
+        ])
+        self.assertFalse(result.ready)
+        self.assertIn("duplicate_contour", {item.code for item in result.diagnostics})
+
     def test_open_path_blocks_part_grouping(self):
         doc = ezdxf.new("R2013")
         line = doc.modelspace().add_line((0, 0), (10, 0))
