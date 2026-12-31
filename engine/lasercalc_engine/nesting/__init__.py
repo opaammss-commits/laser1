@@ -20,6 +20,8 @@ from lasercalc_engine.nesting.topology import (
 from lasercalc_engine.nesting.grouping import (
     ContourGroupingDiagnostic,
     ContourGroupingResult,
+    IgnoredSourcePath,
+    PartOperationPath,
     PartGeometry,
     group_closed_contours,
 )
@@ -70,6 +72,8 @@ __all__ = [
     "verify_exported_sheet",
     "ContourGroupingDiagnostic",
     "ContourGroupingResult",
+    "IgnoredSourcePath",
+    "PartOperationPath",
     "PartGeometry",
     "group_closed_contours",
     "PlacementSettingsError",

@@ -51,18 +51,14 @@
       "additionalProperties": false,
       "required": [
         "schema_version",
-        "all_contours_are_cut",
         "files",
         "settings",
-        "export"
+        "export",
+        "operation_mapping"
       ],
       "properties": {
         "schema_version": {
           "const": "nesting-rpc-v1"
-        },
-        "all_contours_are_cut": {
-          "const": true,
-          "description": "Explicit operator confirmation that every closed contour in the selected DXFs is a cut path; no layer-name inference is performed."
         },
         "files": {
           "type": "array",
@@ -193,6 +189,19 @@
               }
             }
           ]
+        },
+        "operation_mapping": {
+          "type": "object",
+          "minProperties": 1,
+          "additionalProperties": {
+            "enum": [
+              "CUT",
+              "VECTOR_ENGRAVE",
+              "SCORE",
+              "IGNORE"
+            ]
+          },
+          "description": "Explicit exact source-layer mapping. Every imported layer must be assigned; no inference from layer names or colors."
         }
       }
     },

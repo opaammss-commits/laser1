@@ -1,18 +1,20 @@
 """Deterministic per-sheet DXF export and re-import verification for Nesting V3.
 
-This first export gate writes validated cut contours only. It preserves source
-layer names and explicit entity colors where available, or uses an explicit
-standardized cut-layer mapping. Source DXFs are never modified or overwritten.
+The exporter writes validated CUT contours and explicitly mapped operation paths.
+It preserves source layer names/colors or uses explicit standardized mappings.
+Every output is reopened and checked for operation identity and open/closed state.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
 import tempfile
 from dataclasses import dataclass
+from math import isfinite
 from pathlib import Path
-from typing import Mapping, Any
+from typing import Mapping, Any, Sequence
 
 import ezdxf
 
@@ -62,27 +64,37 @@ def _validate_layer_name(value: Any) -> str:
     return value
 
 
-def _validate_standard_mapping(mapping: Mapping[str, Any] | None) -> tuple[str, int]:
-    if not isinstance(mapping, Mapping) or "cut" not in mapping:
+def _validate_standard_mapping(mapping: Mapping[str, Any] | None) -> dict[str, tuple[str, int]]:
+    if not isinstance(mapping, Mapping):
+        raise DxfExportError("standardized export requires explicit operation layer mappings")
+    result: dict[str, tuple[str, int]] = {}
+    for operation in ("cut", "vector_engrave", "score"):
+        item = mapping.get(operation)
+        if item is None:
+            continue
+        if not isinstance(item, Mapping):
+            raise DxfExportError(f"standardized {operation} mapping must be an object")
+        layer = _validate_layer_name(item.get("layer"))
+        color = item.get("color_index")
+        if isinstance(color, bool) or not isinstance(color, int) or not 1 <= color <= 255:
+            raise DxfExportError(f"standardized {operation} color_index must be an integer in [1, 255]")
+        result[operation.upper()] = (layer, color)
+    if "CUT" not in result:
         raise DxfExportError("standardized export requires an explicit 'cut' layer mapping")
-    item = mapping["cut"]
-    if not isinstance(item, Mapping):
-        raise DxfExportError("standardized 'cut' mapping must be an object")
-    layer = _validate_layer_name(item.get("layer"))
-    color = item.get("color_index")
-    if isinstance(color, bool) or not isinstance(color, int) or not 1 <= color <= 255:
-        raise DxfExportError("standardized cut color_index must be an integer in [1, 255]")
-    return layer, color
+    return result
 
 
 def _all_contours(placement: PlacedPartGeometry) -> tuple[tuple[Point2D, ...], ...]:
     return (placement.outer_points, *placement.internal_voids)
 
 
-def _layer_and_color(contour: Any, mode: str, standard: tuple[str, int] | None) -> tuple[str, dict[str, Any]]:
+def _layer_and_color(contour: Any, mode: str, standard: Mapping[str, tuple[str, int]] | None, operation: str = "CUT") -> tuple[str, dict[str, Any]]:
     if mode == "standardized_layers":
         assert standard is not None
-        return standard[0], {"color": standard[1]}
+        mapped = standard.get(operation)
+        if mapped is None:
+            raise DxfExportError(f"standardized export is missing an explicit {operation} layer mapping")
+        return mapped[0], {"color": mapped[1]}
     if mode != "preserve_source_layers_colors":
         raise DxfExportError("mode must be preserve_source_layers_colors or standardized_layers")
     layer = _validate_layer_name(getattr(contour, "source_layer", "0") or "0")
@@ -96,11 +108,15 @@ def _layer_and_color(contour: Any, mode: str, standard: tuple[str, int] | None) 
     return layer, attrs
 
 
-def _expected_contours(sheet: SheetLayout) -> tuple[tuple[PlacedPartGeometry, int, tuple[Point2D, ...]], ...]:
+def _expected_contours(sheet: SheetLayout) -> tuple[tuple[PlacedPartGeometry, Any, tuple[Point2D, ...], bool, str], ...]:
     expected = []
-    for placement_index, placement in enumerate(sheet.placements):
-        for contour_index, points in enumerate(_all_contours(placement)):
-            expected.append((placement, contour_index, points))
+    for placement in sheet.placements:
+        source_contours = (placement.source_part.outer, *placement.source_part.internal_voids)
+        transformed_contours = _all_contours(placement)
+        for source, points in zip(source_contours, transformed_contours):
+            expected.append((placement, source, points, True, "CUT"))
+        for operation in placement.operation_paths:
+            expected.append((placement, operation, operation.points, operation.closed, operation.operation))
     return tuple(expected)
 
 
@@ -109,11 +125,21 @@ def verify_exported_sheet(
     sheet: SheetLayout,
     *,
     tolerance_mm: float = 1e-6,
+    mode: str = "preserve_source_layers_colors",
+    standard_layer_map: Mapping[str, Any] | None = None,
 ) -> int:
-    """Re-open an output DXF and validate units, closure, count, and coordinates."""
+    """Re-open an output DXF and verify units, topology, geometry, layers and colors."""
     path = Path(file_path)
-    if isinstance(tolerance_mm, bool) or not isinstance(tolerance_mm, (int, float)) or tolerance_mm <= 0:
+    if (
+        isinstance(tolerance_mm, bool)
+        or not isinstance(tolerance_mm, (int, float))
+        or not isfinite(float(tolerance_mm))
+        or tolerance_mm <= 0
+    ):
         raise DxfExportError("verification tolerance must be a positive finite number")
+    if mode not in {"preserve_source_layers_colors", "standardized_layers"}:
+        raise DxfExportError("Unsupported DXF verification mode")
+    standard = _validate_standard_mapping(standard_layer_map) if mode == "standardized_layers" else None
     try:
         doc = ezdxf.readfile(path)
         if int(doc.header.get("$INSUNITS", 0) or 0) != 4:
@@ -126,11 +152,23 @@ def verify_exported_sheet(
             )
         all_expected_x: list[float] = []
         all_expected_y: list[float] = []
-        for index, ((placement, contour_index, points), entity) in enumerate(zip(expected, entities)):
-            if entity.dxftype() != "LWPOLYLINE" or not entity.closed:
-                raise DxfExportError(f"Re-imported entity {index} is not a closed LWPOLYLINE")
+        for index, ((placement, source_contour, points, closed, operation), entity) in enumerate(zip(expected, entities)):
+            if entity.dxftype() != "LWPOLYLINE" or bool(entity.closed) != closed:
+                raise DxfExportError(f"Re-imported entity {index} has an unexpected entity type or open/closed state")
+            expected_layer, expected_attrs = _layer_and_color(source_contour, mode, standard, operation)
+            if entity.dxf.layer != expected_layer:
+                raise DxfExportError(
+                    f"Re-imported entity {index} layer mismatch: expected {expected_layer!r}, found {entity.dxf.layer!r}"
+                )
+            expected_color = expected_attrs.get("color")
+            if expected_color is not None and int(entity.dxf.get("color", 256)) != expected_color:
+                raise DxfExportError(f"Re-imported entity {index} color index mismatch")
+            expected_true_color = expected_attrs.get("true_color")
+            if expected_true_color is not None and entity.dxf.get("true_color") != expected_true_color:
+                raise DxfExportError(f"Re-imported entity {index} true color mismatch")
             actual = list(entity.get_points("xy"))
-            wanted = [(point.x_mm, point.y_mm) for point in points[:-1]]
+            expected_points = points[:-1] if closed and points[0] == points[-1] else points
+            wanted = [(point.x_mm, point.y_mm) for point in expected_points]
             if len(actual) != len(wanted):
                 raise DxfExportError(f"Re-imported entity {index} vertex count mismatch")
             for vertex_index, (actual_point, expected_point) in enumerate(zip(actual, wanted)):
@@ -180,6 +218,7 @@ def export_nesting_result(
     mode: str = "preserve_source_layers_colors",
     standard_layer_map: Mapping[str, Any] | None = None,
     cancel_check: Any | None = None,
+    ignored_source_entities: Sequence[Mapping[str, Any]] = (),
 ) -> DxfExportReport:
     """Export one verified DXF per sheet plus a deterministic source manifest.
 
@@ -221,15 +260,25 @@ def export_nesting_result(
                 part = placement.source_part
                 contours = (part.outer, *part.internal_voids)
                 transformed = _all_contours(placement)
-                for contour_index, (source_contour, points) in enumerate(zip(contours, transformed)):
-                    layer, color_attrs = _layer_and_color(source_contour, mode, standard)
+                for source_contour, points in zip(contours, transformed):
+                    layer, color_attrs = _layer_and_color(source_contour, mode, standard, "CUT")
                     if layer not in doc.layers:
                         doc.layers.new(layer, dxfattribs={"color": color_attrs.get("color", 7)})
-                    attrs = {"layer": layer, **color_attrs}
                     doc.modelspace().add_lwpolyline(
                         [(point.x_mm, point.y_mm) for point in points[:-1]],
                         close=True,
-                        dxfattribs=attrs,
+                        dxfattribs={"layer": layer, **color_attrs},
+                    )
+                    entity_count += 1
+                for operation in placement.operation_paths:
+                    layer, color_attrs = _layer_and_color(operation, mode, standard, operation.operation)
+                    if layer not in doc.layers:
+                        doc.layers.new(layer, dxfattribs={"color": color_attrs.get("color", 7)})
+                    operation_points = operation.points[:-1] if operation.closed and operation.points[0] == operation.points[-1] else operation.points
+                    doc.modelspace().add_lwpolyline(
+                        [(point.x_mm, point.y_mm) for point in operation_points],
+                        close=operation.closed,
+                        dxfattribs={"layer": layer, **color_attrs},
                     )
                     entity_count += 1
                 manifest_parts.append({
@@ -243,6 +292,13 @@ def export_nesting_result(
                     "offset_x_mm": placement.offset_x_mm,
                     "offset_y_mm": placement.offset_y_mm,
                     "contour_count": len(contours),
+                    "operation_path_count": len(placement.operation_paths),
+                    "operations": [
+                        {"operation": operation.operation, "source_entity_handle": operation.source_handle,
+                         "source_layer": operation.source_layer, "closed": operation.closed,
+                         "vertex_count": len(operation.points)}
+                        for operation in placement.operation_paths
+                    ],
                     "contours": [
                         {
                             "source_entity_handle": contour.source_handle,
@@ -258,7 +314,12 @@ def export_nesting_result(
                 temp_path = Path(handle.name)
             try:
                 doc.saveas(temp_path)
-                verified_count = verify_exported_sheet(temp_path, sheet)
+                verified_count = verify_exported_sheet(
+                    temp_path,
+                    sheet,
+                    mode=mode,
+                    standard_layer_map=standard_layer_map,
+                )
                 if verified_count != entity_count:
                     raise DxfExportError("Verified entity count differs from exported entity count")
                 _publish_without_overwrite(temp_path, target)
@@ -270,6 +331,7 @@ def export_nesting_result(
                 "sheet_index": sheet.sheet_index,
                 "file_name": target.name,
                 "entity_count": entity_count,
+                "sha256": hashlib.sha256(target.read_bytes()).hexdigest(),
                 "parts": manifest_parts,
             })
 
@@ -280,6 +342,7 @@ def export_nesting_result(
             "job_name": stem,
             "units": "mm",
             "export_mode": mode,
+            "ignored_source_entities": [dict(item) for item in ignored_source_entities],
             "sheet_count": len(sheet_records),
             "sheets": manifest_sheets,
         }

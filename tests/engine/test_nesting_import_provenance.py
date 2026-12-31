@@ -33,7 +33,7 @@ class NestingImportProvenanceTests(unittest.TestCase):
             self.assertEqual(report.paths[0].color_index, 3)
             self.assertEqual(report.paths[0].source_file_name, "layer-color.dxf")
 
-            grouped = group_closed_contours(report.paths)
+            grouped = group_closed_contours(report.paths, {"CUT_PROFILE": "CUT"})
             self.assertTrue(grouped.ready)
             self.assertEqual(grouped.parts[0].outer.source_layer, "CUT_PROFILE")
             self.assertEqual(grouped.parts[0].outer.source_color_index, 3)
