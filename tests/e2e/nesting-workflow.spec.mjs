@@ -56,4 +56,35 @@ describe('LaserCalc Nesting V3 end-to-end workflow', () => {
     assert.deepEqual(manifest.sheets.map((sheet) => sheet.file_name).sort(), exportedDxfs.sort());
     assert.equal(manifest.sheets.reduce((sum, sheet) => sum + sheet.parts.length, 0), 3);
   });
+
+  it('runs the verified UI/RPC workflow with DXF export disabled', async () => {
+    await browser.refresh();
+    await browser.setWindowSize(1440, 1000);
+    await byTestId('nav-nesting-tab').waitForDisplayed({ timeout: 15000 });
+    await byTestId('nav-nesting-tab').click();
+
+    await byTestId('nesting-add-files').click();
+    await browser.waitUntil(async () => (await $$('[data-testid^="nesting-file-quantity-"]')).length === 2, {
+      timeout: 15000,
+      timeoutMsg: 'The trusted test fixture picker did not provide two DXF files',
+    });
+
+    await byTestId('nesting-setting-sheet_width_mm').setValue('100');
+    await byTestId('nesting-setting-sheet_height_mm').setValue('100');
+    await byTestId('nesting-confirm-cut-contours').click();
+
+    const exportToggle = byTestId('nesting-export-enabled');
+    if (await exportToggle.isSelected()) await exportToggle.click();
+    assert.equal(await exportToggle.isSelected(), false, 'DXF export must be disabled for this scenario');
+
+    await byTestId('nesting-start').click();
+    await byTestId('nesting-result').waitForDisplayed({ timeout: 90000 });
+
+    const resultText = await byTestId('nesting-result').getText();
+    assert.match(resultText, /قطعه/);
+    await byTestId('nesting-sheet-0').waitForDisplayed({ timeout: 15000 });
+    assert.equal(await byTestId('nesting-export-success').isExisting(), false,
+      'the UI must not claim an export when export was disabled');
+  });
+
 });
