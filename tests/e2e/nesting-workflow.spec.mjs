@@ -1,0 +1,53 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+
+const byTestId = (id) => $(`[data-testid="${id}"]`);
+
+describe('LaserCalc Nesting V3 end-to-end workflow', () => {
+  it('imports multiple DXFs, applies quantities, nests, previews sheets and exports verified DXFs', async () => {
+    await browser.setWindowSize(1440, 1000);
+    await byTestId('nav-nesting-tab').waitForDisplayed({ timeout: 15000 });
+    await byTestId('nav-nesting-tab').click();
+
+    await byTestId('nesting-add-files').click();
+    await browser.waitUntil(async () => (await $$('[data-testid^="nesting-file-quantity-"]')).length === 2, {
+      timeout: 15000,
+      timeoutMsg: 'The trusted test fixture picker did not provide two DXF files',
+    });
+
+    const quantityInputs = await $$('[data-testid^="nesting-file-quantity-"]');
+    await quantityInputs[0].setValue('2');
+    await quantityInputs[1].setValue('1');
+
+    await byTestId('nesting-output-folder').click();
+    await browser.waitUntil(async () => (await $('body').getText()).includes('nesting-output'), {
+      timeout: 10000,
+      timeoutMsg: 'The trusted E2E output folder was not selected',
+    });
+
+    await byTestId('nesting-job-name').setValue('nesting_e2e');
+    await byTestId('nesting-start').click();
+
+    await byTestId('nesting-result').waitForDisplayed({ timeout: 90000 });
+    const resultText = await byTestId('nesting-result').getText();
+    assert.match(resultText, /۳ قطعه|3 قطعه|۳/);
+    assert.match(resultText, /ورق ۱|ورق 1/);
+    await byTestId('nesting-sheet-0').waitForDisplayed({ timeout: 15000 });
+    await byTestId('nesting-sheet-preview-0').waitForDisplayed({ timeout: 15000 });
+    await byTestId('nesting-export-success').waitForDisplayed({ timeout: 15000 });
+
+    const outputDirectory = process.env.LASERCALC_NESTING_E2E_OUTPUT;
+    assert.ok(outputDirectory, 'Nesting E2E output directory must be provided by the CI workflow');
+    const outputs = fs.readdirSync(outputDirectory);
+    const exportedDxfs = outputs.filter((name) => name.endsWith('.dxf'));
+    const manifests = outputs.filter((name) => name.endsWith('_manifest.json'));
+    assert.equal(exportedDxfs.length, 1, 'one DXF should be created for the single produced sheet');
+    assert.equal(manifests.length, 1, 'a source/provenance manifest should accompany the sheet DXF');
+    assert.ok(fs.statSync(path.join(outputDirectory, exportedDxfs[0])).size > 0);
+    const manifest = JSON.parse(fs.readFileSync(path.join(outputDirectory, manifests[0]), 'utf8'));
+    assert.equal(manifest.sheet_count, 1);
+    assert.equal(manifest.sheets[0].file_name, exportedDxfs[0]);
+    assert.equal(manifest.sheets[0].parts.length, 3);
+  });
+});
