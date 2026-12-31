@@ -19,7 +19,7 @@
 - [x] Reject open paths, degenerate rings, and self-intersecting contours with explicit diagnostics.
 - [x] Test nested INSERT transform composition and source provenance, including nested LWPOLYLINE parent/child transforms.
 - [x] Group disjoint closed contours as independent parts; recognize internal voids only when shared INSERT provenance proves the relationship.
-- [x] Block readiness for nested contours from unrelated entities; never expose void rings as placement regions.
+- [x] Block readiness for nested contours from unrelated entities and duplicate boundaries; never expose void rings as placement regions.
 
 ## Explicitly not implemented in this first slice
 
@@ -79,5 +79,5 @@ These are not silently assumed to work. They remain separate Phase 1 tasks or la
 - Nested rings from unrelated modelspace entities produce an explicit ambiguity diagnostic; the importer does not guess.
 - Internal voids remain attached to `PartGeometry.internal_voids` for collision geometry. The API exposes no placement region inside a void.
 - Open paths and invalid contours block grouping readiness.
-- Added dedicated tests for disjoint parts, proven internal voids, ambiguous nested entities, and open paths.
+- Added dedicated tests for disjoint parts, proven internal voids, ambiguous nested entities, duplicate boundaries, and open paths.
 - CI must pass the new grouping tests before this slice is accepted.
