@@ -162,10 +162,11 @@ def validate_placement_candidate(
         if not isinstance(existing, PlacedPartGeometry):
             raise PlacementGeometryError("placed_parts must contain PlacedPartGeometry values")
         existing_shape = _polygon(existing.outer_points)
-        if candidate_shape.intersects(existing_shape):
+        intersection_area = candidate_shape.intersection(existing_shape).area
+        if intersection_area > epsilon:
             diagnostics.append(PlacementDiagnostic(
                 "part_overlap",
-                "Part outer regions overlap or touch; internal voids are forbidden placement areas.",
+                "Part outer material envelopes overlap; internal voids are forbidden placement areas.",
                 index,
             ))
         elif spacing > 0.0 and candidate_shape.distance(existing_shape) + epsilon < spacing:
