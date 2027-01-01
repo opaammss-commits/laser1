@@ -782,6 +782,13 @@ class RpcServer:
                         placement_snapshot_callback=placement_snapshot,
                         **kwargs,
                     )
+                    # Keep the final complete snapshot actionable briefly after the
+                    # optimizer returns. The WebView receives progress notifications
+                    # over IPC and polls them asynchronously; without this grace
+                    # period a fast job can close acceptance before the operator can
+                    # render and click the last valid snapshot.
+                    if result.complete and not handle.is_accepted():
+                        handle.accept_event.wait(timeout=1.5)
                 except NestingAcceptedError as accepted:
                     result = build_result_from_accepted_snapshot(
                         accepted.sheets,
