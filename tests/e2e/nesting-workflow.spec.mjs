@@ -120,6 +120,9 @@ describe('LaserCalc Nesting V3 end-to-end workflow', () => {
       return true;
     }, { timeout: 60000, interval: 100, timeoutMsg: 'A complete live layout was never available for operator acceptance' });
     await byTestId('nesting-result').waitForDisplayed({ timeout: 60000 });
+    assert.equal(await byTestId('nesting-live-preview').isDisplayed(), true,
+      'the final live preview must remain mounted after completion to prevent a page-height collapse');
+    assert.match(await byTestId('nesting-live-preview').getText(), /آخرین پیش‌نمایش حفظ‌شده/);
     const resultText = await byTestId('nesting-result').getText();
     assert.match(resultText, /اعتبارسنجی کامل|کامل/);
     assert.match(await $('body').getText(), /چیدمان زنده‌ای که تأیید کردی/);
