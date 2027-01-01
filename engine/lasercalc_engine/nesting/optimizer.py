@@ -36,18 +36,25 @@ def _metrics(part: PartGeometry) -> tuple[float, float, float, float]:
 
 def _objective(result: NestingResult) -> tuple[float, ...]:
     waste = sum(sheet.waste_area_mm2 for sheet in result.sheets)
-    height = sum(
-        max((placed.bounds_mm[3] - sheet.usable_bounds.min_y_mm for placed in sheet.placements), default=0.0)
-        for sheet in result.sheets
-    )
+    envelope_area = 0.0
+    occupied_height = 0.0
+    for sheet in result.sheets:
+        if not sheet.placements:
+            continue
+        min_x = min(item.bounds_mm[0] for item in sheet.placements)
+        min_y = min(item.bounds_mm[1] for item in sheet.placements)
+        max_x = max(item.bounds_mm[2] for item in sheet.placements)
+        max_y = max(item.bounds_mm[3] for item in sheet.placements)
+        envelope_area += (max_x - min_x) * (max_y - min_y)
+        occupied_height += max_y - sheet.usable_bounds.min_y_mm
     return (
         float(len(result.unplaced_parts)),
         float(len(result.sheets)),
         waste,
-        height,
+        envelope_area,
+        occupied_height,
         float(result.candidate_evaluations),
     )
-
 
 def _strategies(parts: Sequence[PartGeometry]) -> tuple[tuple[str, tuple[int, ...]], ...]:
     metrics = tuple(_metrics(part) for part in parts)
