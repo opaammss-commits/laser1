@@ -33,7 +33,11 @@ from lasercalc_engine.nesting import (
     export_nesting_result,
     DxfExportCancelledError,
 )
-from lasercalc_engine.nesting.placement_engine import NestingCancelledError
+from lasercalc_engine.nesting.placement_engine import (
+    NestingCancelledError,
+    NestingAcceptedError,
+    build_result_from_accepted_snapshot,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -55,6 +59,7 @@ CAPABILITIES = [
     "dxf.preview",
     "raster.estimate",
     "nesting.run",
+    "nesting.accept",
 ]
 
 
@@ -129,6 +134,12 @@ class RpcServer:
                 self._estimate_raster(req_id, params)
             elif method == "nesting.run":
                 self._start_nesting_job(req_id, params)
+            elif method == "nesting.accept":
+                job_id = params.get("job_id")
+                if not isinstance(job_id, str) or not job_id:
+                    self._send_error(req_id, ERR_INVALID_PARAMS, "job_id string is required")
+                    return
+                self._send_result(req_id, {"job_id": job_id, "accepted": self._jobs.accept(job_id)})
             elif method == "job.cancel":
                 job_id = params.get("job_id")
                 if not isinstance(job_id, str) or not job_id:
@@ -480,9 +491,9 @@ class RpcServer:
         if "max_optimization_strategies" in settings and (
             isinstance(settings["max_optimization_strategies"], bool)
             or not isinstance(settings["max_optimization_strategies"], int)
-            or not 1 <= settings["max_optimization_strategies"] <= 5
+            or not 1 <= settings["max_optimization_strategies"] <= 9
         ):
-            self._send_error(req_id, ERR_INVALID_PARAMS, "max_optimization_strategies must be an integer between 1 and 5")
+            self._send_error(req_id, ERR_INVALID_PARAMS, "max_optimization_strategies must be an integer between 1 and 9")
             return
         if "max_candidates_per_part" in settings and (
             isinstance(settings["max_candidates_per_part"], bool)
@@ -645,6 +656,8 @@ class RpcServer:
                     notify("optimization", percent, "running", f"Comparing layout strategies: {index} of {total} part evaluations")
 
                 last_snapshot_emit = [0.0]
+                latest_emitted_snapshot: list[tuple[tuple[Any, ...], ...] | None] = [None]
+                latest_emitted_count = [0]
 
                 def placement_snapshot(index: int, total: int, strategy: str, working_sheets: tuple[tuple[Any, ...], ...]) -> None:
                     # Batch real placement updates to keep IPC and WebView rendering responsive.
@@ -702,6 +715,10 @@ class RpcServer:
                             "waste_percent": (waste / usable_area * 100.0) if usable_area else 0.0,
                             "parts": parts,
                         })
+                    # Retain the exact internal geometry corresponding to the
+                    # most recent snapshot actually sent to the UI.
+                    latest_emitted_snapshot[0] = tuple(tuple(sheet) for sheet in working_sheets)
+                    latest_emitted_count[0] = placed_count
                     notify(
                         "live_placement",
                         30 + int((index / max(total, 1)) * 50),
@@ -717,13 +734,33 @@ class RpcServer:
                         },
                     )
 
-                result = nest_parts_optimized(
-                    imported_parts,
-                    cancel_check=handle.is_cancelled,
-                    progress_callback=placement_progress,
-                    placement_snapshot_callback=placement_snapshot,
-                    **kwargs,
-                )
+                def check_placement_stop() -> bool:
+                    if handle.is_accepted():
+                        accepted_sheets = latest_emitted_snapshot[0]
+                        if accepted_sheets is None or latest_emitted_count[0] != len(imported_parts):
+                            raise ValueError("Only a fully placed live snapshot can be accepted.")
+                        raise NestingAcceptedError(accepted_sheets)
+                    return handle.is_cancelled()
+
+                accepted_by_user = False
+                try:
+                    result = nest_parts_optimized(
+                        imported_parts,
+                        cancel_check=check_placement_stop,
+                        progress_callback=placement_progress,
+                        placement_snapshot_callback=placement_snapshot,
+                        **kwargs,
+                    )
+                except NestingAcceptedError as accepted:
+                    result = build_result_from_accepted_snapshot(
+                        accepted.sheets,
+                        sheet_width_mm=kwargs["sheet_width_mm"],
+                        sheet_height_mm=kwargs["sheet_height_mm"],
+                        edge_margin_mm=kwargs["edge_margin_mm"],
+                        spacing_mm=kwargs["spacing_mm"],
+                        candidate_evaluations=accepted.candidate_evaluations,
+                    )
+                    accepted_by_user = True
                 if handle.is_cancelled():
                     finish_cancelled("Job cancelled after placement")
                     return
@@ -800,6 +837,7 @@ class RpcServer:
                 payload = {
                     "schema_version": "nesting-result-v1",
                     "complete": result.complete,
+                    "accepted_snapshot": accepted_by_user,
                     "candidate_evaluations": result.candidate_evaluations,
                     "part_count": len(imported_parts),
                     "placed_part_count": sum(len(sheet.placements) for sheet in result.sheets),
@@ -827,7 +865,8 @@ class RpcServer:
                         ],
                     },
                 }
-                notify("completed", 100, "completed" if result.complete else "incomplete", "Nesting job finished")
+                notify("completed", 100, "completed" if result.complete else "incomplete",
+                       "Operator-approved live layout frozen and revalidated" if accepted_by_user else "Nesting job finished")
                 self._send_notification("job.result", {"job_id": job_id, "result": payload})
             except (NestingCancelledError, DxfExportCancelledError) as exc:
                 finish_cancelled(str(exc))
