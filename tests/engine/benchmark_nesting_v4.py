@@ -96,7 +96,7 @@ def main() -> None:
     baseline_time = time.perf_counter() - started
 
     started = time.perf_counter()
-    optimized = nest_parts_optimized(parts, max_optimization_strategies=9, **options)
+    optimized = nest_parts_optimized(parts, max_optimization_strategies=12, **options)
     optimized_time = time.perf_counter() - started
 
     print("Nesting benchmark: 24 mixed convex/concave/thin parts; sheet 600x900 mm")
