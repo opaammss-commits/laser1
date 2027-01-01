@@ -671,6 +671,21 @@ class RpcServer:
                     if now - last_snapshot_emit[0] < 0.12 and index < total:
                         return
                     last_snapshot_emit[0] = now
+                    preview_point_count = sum(
+                        len(placed.outer_points)
+                        + sum(len(void) for void in placed.internal_voids)
+                        + sum(len(operation.points) for operation in placed.operation_paths)
+                        for sheet in working_sheets
+                        for placed in sheet
+                    )
+                    if preview_point_count > MAX_NESTING_PREVIEW_POINTS:
+                        notify(
+                            "live_preview_limited",
+                            30 + int((index / max(total, 1)) * 50),
+                            "running",
+                            "Live preview geometry exceeds the safe point limit; optimization continues and final validation will report the limit.",
+                        )
+                        return
                     sheet_width = float(settings["sheet_width_mm"])
                     sheet_height = float(settings["sheet_height_mm"])
                     margin = float(settings["edge_margin_mm"])
