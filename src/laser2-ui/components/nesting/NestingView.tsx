@@ -145,6 +145,7 @@ export function NestingView() {
   const [standardScoreLayer, setStandardScoreLayer] = useState('LASER_SCORE');
   const [jobId, setJobId] = useState<string | null>(null);
   const [progress, setProgress] = useState<NestingProgressEvent | null>(null);
+  const [liveSnapshot, setLiveSnapshot] = useState<NestingProgressEvent['snapshot']>(undefined);
   const [result, setResult] = useState<NestingRunResult | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -181,7 +182,9 @@ export function NestingView() {
         for (const event of events) {
           if (event.params.job_id !== jobId) continue;
           if (event.method === 'job.progress') {
-            setProgress(event.params as NestingProgressEvent);
+            const progressEvent = event.params as NestingProgressEvent;
+            setProgress(progressEvent);
+            if (progressEvent.snapshot) setLiveSnapshot(progressEvent.snapshot);
           } else if (event.method === 'job.result') {
             const payload = event.params as {
               job_id: string;
@@ -259,6 +262,7 @@ export function NestingView() {
     setError(null);
     setNotice(null);
     setResult(null);
+    setLiveSnapshot(undefined);
     if (!files.length) {
       setError('ابتدا حداقل یک فایل DXF انتخاب کنید.');
       return;
@@ -558,6 +562,39 @@ export function NestingView() {
           </section>
         </div>
       </div>
+
+      {isRunning && liveSnapshot && (
+        <section data-testid="nesting-live-preview" className="space-y-4" aria-live="polite">
+          <div className={panelClass}>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-lg font-bold text-slate-900 dark:text-[#edf0f5]">پیش‌نمایش زنده چیدمان</h2>
+                <p className="mt-1 text-xs text-slate-500 dark:text-[#8b96aa]">
+                  روش {liveSnapshot.strategy} · {liveSnapshot.placed_part_count.toLocaleString('fa-IR')} قطعه چیده‌شده · {liveSnapshot.sheet_count.toLocaleString('fa-IR')} ورق
+                </p>
+              </div>
+              <span className="rounded-lg bg-amber-500/10 px-3 py-2 text-xs font-semibold text-amber-700 dark:text-amber-300">
+                در حال بهینه‌سازی؛ این چیدمان هنوز موقت است
+              </span>
+            </div>
+            <div className="mt-4 grid gap-4 xl:grid-cols-2">
+              {liveSnapshot.sheets.map((sheet) => (
+                <article key={sheet.sheet_index} className="rounded-xl border border-slate-200 p-3 dark:border-[#343d4b]">
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="text-sm font-semibold text-slate-900 dark:text-[#edf0f5]">ورق {sheet.sheet_index + 1}</h3>
+                    <span className="text-xs text-slate-500 dark:text-[#8b96aa]">
+                      {sheet.parts.length.toLocaleString('fa-IR')} قطعه · پرت {formatPercent(sheet.waste_percent)}
+                    </span>
+                  </div>
+                  <div className="mt-3 h-64">
+                    <SheetPreview parts={sheet.parts} sheetBounds={sheet.usable_bounds} />
+                  </div>
+                </article>
+              ))}
+            </div>
+          </div>
+        </section>
+      )}
 
       {result && (
         <section data-testid="nesting-result" className="space-y-4" aria-labelledby="nesting-result-title">
