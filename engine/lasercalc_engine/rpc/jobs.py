@@ -14,22 +14,21 @@ class JobHandle:
     latest_snapshot_strategy: str | None = None
     latest_snapshot_complete: bool = False
     accepted_snapshot_strategy: str | None = None
+    published_snapshots: dict[int, tuple[str, bool]] = field(default_factory=dict, repr=False)
 
     def publish_snapshot(self, sequence: int, strategy: str, complete: bool) -> None:
         with self._snapshot_lock:
             self.latest_snapshot_sequence = sequence
             self.latest_snapshot_strategy = strategy
             self.latest_snapshot_complete = complete
+            self.published_snapshots[sequence] = (strategy, complete)
 
     def accept_snapshot(self, sequence: int) -> tuple[bool, str | None]:
         with self._snapshot_lock:
-            if (
-                self.latest_snapshot_sequence != sequence
-                or not self.latest_snapshot_complete
-                or not self.latest_snapshot_strategy
-            ):
+            published = self.published_snapshots.get(sequence)
+            if published is None or not published[1]:
                 return False, None
-            self.accepted_snapshot_strategy = self.latest_snapshot_strategy
+            self.accepted_snapshot_strategy = published[0]
             return True, self.accepted_snapshot_strategy
 
     def accepted_strategy(self) -> str | None:
