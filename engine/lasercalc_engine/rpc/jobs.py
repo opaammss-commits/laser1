@@ -9,12 +9,19 @@ from dataclasses import dataclass, field
 class JobHandle:
     job_id: str
     cancel_event: threading.Event = field(default_factory=threading.Event)
+    accept_event: threading.Event = field(default_factory=threading.Event)
 
     def cancel(self) -> None:
         self.cancel_event.set()
 
     def is_cancelled(self) -> bool:
         return self.cancel_event.is_set()
+
+    def accept(self) -> None:
+        self.accept_event.set()
+
+    def is_accepted(self) -> bool:
+        return self.accept_event.is_set()
 
 
 class JobRegistry:
@@ -34,6 +41,14 @@ class JobRegistry:
         if handle is None:
             return False
         handle.cancel()
+        return True
+
+    def accept(self, job_id: str) -> bool:
+        with self._lock:
+            handle = self._jobs.get(job_id)
+        if handle is None:
+            return False
+        handle.accept()
         return True
 
     def cancel_all(self) -> None:
