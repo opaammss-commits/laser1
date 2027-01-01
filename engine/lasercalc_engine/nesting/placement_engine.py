@@ -347,6 +347,7 @@ def nest_parts_multi_sheet(
                 angles=angles,
                 spacing=spacing,
                 max_candidates=max_candidates_per_part - (total_evaluations - part_start_evaluations),
+                candidate_generation_mode=candidate_generation_mode,
                 cancel_check=cancel_check,
             )
             total_evaluations += evaluated
