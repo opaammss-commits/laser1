@@ -78,6 +78,7 @@ def nest_parts_optimized(
     cancel_check: Callable[[], bool] | None = None,
     progress_callback: Callable[[int, int], None] | None = None,
     placement_snapshot_callback: Callable[[int, int, str, tuple[tuple[object, ...], ...]], None] | None = None,
+    accept_check: Callable[[], str | None] | None = None,
     **placement_options: object,
 ) -> NestingResult:
     """Compare deterministic ordering heuristics under one aggregate search budget."""
@@ -106,10 +107,17 @@ def nest_parts_optimized(
 
     best: NestingResult | None = None
     best_score: tuple[float, ...] | None = None
+    completed_strategies: dict[str, NestingResult] = {}
     total_candidate_evaluations = 0
     total = max(len(parts), 1) * len(strategies)
 
     for strategy_index, (_name, order) in enumerate(strategies):
+        if accept_check is not None:
+            accepted_name = accept_check()
+            if accepted_name in completed_strategies:
+                # Return the exact completed strategy whose final snapshot the
+                # operator approved. Do not finish or substitute another run.
+                return completed_strategies[accepted_name]
         if cancel_check is not None and cancel_check():
             raise NestingCancelledError("Nesting optimization cancelled between strategies")
         ordered_parts = tuple(parts[index] for index in order)
@@ -139,9 +147,15 @@ def nest_parts_optimized(
             candidate_evaluations=result.candidate_evaluations,
             layout_diagnostics=result.layout_diagnostics,
         )
-        score = _objective(result)
-        if best is None or score < best_score:
-            best, best_score = result, score
+        completed_strategies[_name] = result
+        if best is None or _objective(result) < best_score:
+            best, best_score = result, _objective(result)
+        if accept_check is not None:
+            accepted_name = accept_check()
+            if accepted_name in completed_strategies:
+                # The accepted preview is the final snapshot emitted by this
+                # completed strategy, so this result is its authoritative layout.
+                return completed_strategies[accepted_name]
 
     if best is None:
         raise ValueError("No nesting optimization strategy was available")
