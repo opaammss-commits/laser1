@@ -61,6 +61,17 @@ class V5ScatteredPartsRegressionTests(unittest.TestCase):
         )
         self.assertGreaterEqual(len(optimized.sheets), lower)
 
+    def test_optimizer_runs_seed_informed_global_repack_when_lower_bound_not_reached(self):
+        snapshots = []
+        optimized = nest_parts_optimized(
+            self.parts,
+            placement_snapshot_callback=lambda index, count, strategy, sheets, evaluations:
+                snapshots.append(strategy),
+            **self.settings,
+        )
+        self.assertTrue(optimized.complete)
+        self.assertIn("sparse_sheet_first_global_repack", snapshots)
+
     def test_optimizer_is_deterministic_for_identical_inputs_and_settings(self):
         first = nest_parts_optimized(self.parts, **self.settings)
         second = nest_parts_optimized(self.parts, **self.settings)
