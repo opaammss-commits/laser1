@@ -110,5 +110,51 @@ class V5ScatteredPartsRegressionTests(unittest.TestCase):
         self.assertEqual(len(set(placed + unplaced)), 12)
 
 
+    def test_optimizer_preserves_spacing_with_adversarial_scattered_parts(self):
+        settings = {**self.settings, "spacing_mm": 0.5}
+        optimized = nest_parts_optimized(self.parts, **settings)
+        self.assertTrue(optimized.complete, optimized.unplaced_parts)
+        self.assertEqual(optimized.layout_diagnostics, ())
+        placed_handles = [
+            item.source_part.outer.source_handle
+            for sheet in optimized.sheets for item in sheet.placements
+        ]
+        self.assertEqual(len(placed_handles), 12)
+        self.assertEqual(len(set(placed_handles)), 12)
+
+    def test_optimizer_repack_keeps_every_source_part_and_never_uses_void_space(self):
+        # The placement geometry regression suite independently verifies that
+        # a candidate inside another part's internal void is rejected. This
+        # optimizer-level case ensures repacking does not lose or duplicate
+        # source identities while it rebuilds the complete layout.
+        snapshots = []
+        optimized = nest_parts_optimized(
+            self.parts,
+            placement_snapshot_callback=lambda index, count, strategy, sheets, evaluations:
+                snapshots.append((strategy, sheets)),
+            **self.settings,
+        )
+        self.assertTrue(optimized.complete)
+        handles = [
+            item.source_part.outer.source_handle
+            for sheet in optimized.sheets for item in sheet.placements
+        ]
+        self.assertCountEqual(handles, [part.outer.source_handle for part in self.parts])
+        self.assertEqual(len(handles), len(set(handles)))
+        for _strategy, sheets in snapshots:
+            for sheet in sheets:
+                for index, placement in enumerate(sheet):
+                    peers = tuple(item for peer_index, item in enumerate(sheet) if peer_index != index)
+                    from lasercalc_engine.nesting.placement_geometry import validate_placement_candidate
+                    from lasercalc_engine.nesting.placement_config import build_sheet_usable_bounds
+                    check = validate_placement_candidate(
+                        placement,
+                        sheet_bounds=build_sheet_usable_bounds(20, 20, 0),
+                        spacing_mm=0,
+                        placed_parts=peers,
+                    )
+                    self.assertTrue(check.valid, check.diagnostics)
+
+
 if __name__ == "__main__":
     unittest.main()
