@@ -328,14 +328,23 @@ def nest_parts_multi_sheet(
         part_start_evaluations = total_evaluations
         chosen: tuple[int, PlacedPartGeometry] | None = None
         exhausted = False
+        # Reserve enough evaluations to test every permitted rotation on a
+        # fresh sheet. Exhausting the search on occupied sheets must never
+        # prevent a part that fits a new sheet from being placed.
+        new_sheet_reserve = min(max_candidates_per_part, max(1, len(angles)))
+        existing_sheet_budget = max(0, max_candidates_per_part - new_sheet_reserve)
         for sheet_index, sheet_placements in enumerate(working_sheets):
+            remaining_existing_budget = existing_sheet_budget - (total_evaluations - part_start_evaluations)
+            if remaining_existing_budget <= 0:
+                exhausted = True
+                break
             placement, evaluated, budget_exhausted = _find_best_candidate(
                 part,
                 bounds=bounds,
                 placed=tuple(sheet_placements),
                 angles=angles,
                 spacing=spacing,
-                max_candidates=max_candidates_per_part - (total_evaluations - part_start_evaluations),
+                max_candidates=remaining_existing_budget,
                 cancel_check=cancel_check,
             )
             total_evaluations += evaluated
@@ -346,14 +355,16 @@ def nest_parts_multi_sheet(
                 exhausted = True
                 break
 
-        if chosen is None and not exhausted:
+        if chosen is None:
+            remaining_part_budget = max_candidates_per_part - (total_evaluations - part_start_evaluations)
+            new_sheet_budget = max(new_sheet_reserve, remaining_part_budget)
             placement, evaluated, budget_exhausted = _find_best_candidate(
                 part,
                 bounds=bounds,
                 placed=(),
                 angles=angles,
                 spacing=spacing,
-                max_candidates=max_candidates_per_part - (total_evaluations - part_start_evaluations),
+                max_candidates=new_sheet_budget,
                 cancel_check=cancel_check,
             )
             total_evaluations += evaluated
