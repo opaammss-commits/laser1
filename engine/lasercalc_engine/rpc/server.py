@@ -736,6 +736,10 @@ class RpcServer:
                             "total_part_count": total,
                             "sheet_count": len(snapshot_sheets),
                             "material_area_mm2": material_total,
+                            "utilization_percent": (
+                                material_total / (usable_area * len(snapshot_sheets)) * 100.0
+                                if usable_area and snapshot_sheets else 0.0
+                            ),
                             "sheets": snapshot_sheets,
                         },
                     )
