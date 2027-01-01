@@ -15,3 +15,6 @@ Nesting V4 candidate: real placement snapshots are streamed from the geometry-va
 
 Final Nesting V4 QA build trigger. Source head at trigger: cc0dd135990c8e677c041716cf13ea5113545703.
 Includes real placement snapshots with global sequence IDs, exact-sequence operator acceptance, bounded snapshot history and geometry payloads, cooperative freeze/revalidation, nine deterministic optimizer orderings, bounded contour-vertex candidate generation, V3 edge-anchor benchmark baseline, and Linux/Windows benchmark workflow. Build and verify the offline Windows NSIS installer from this QA branch; do not publish a release.
+
+
+Final V4 installer source head: 329a83eda0eca00b454c23f37cf267627caeb1c4. This build includes the final UI metric formatting fix. Build, inspect, silently install, and smoke-test this exact QA branch head. Do not publish or merge.
