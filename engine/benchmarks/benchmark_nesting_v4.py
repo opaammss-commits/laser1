@@ -100,17 +100,28 @@ def main() -> int:
         "rotation_step_degrees": 30,
         "cases": [
             run_case(parts, "edge", 5),
+            run_case(parts, "contour_vertex", 5),
             run_case(parts, "contour_vertex", 9),
         ],
     }
-    report["comparison"] = {
-        "sheet_count_delta_v4_minus_v3": report["cases"][1]["sheet_count"] - report["cases"][0]["sheet_count"],
-        "utilization_delta_percentage_points": round(
-            report["cases"][1]["material_utilization_percent"] - report["cases"][0]["material_utilization_percent"], 4
-        ),
-        "elapsed_ratio_v4_over_v3": round(
-            report["cases"][1]["elapsed_seconds"] / max(report["cases"][0]["elapsed_seconds"], 1e-9), 4
-        ),
+    baseline = report["cases"][0]
+    report["comparisons"] = {
+        "v4_contour_5_vs_v3_edge_5": {
+            "placed_parts_delta": report["cases"][1]["placed_parts"] - baseline["placed_parts"],
+            "unplaced_parts_delta": report["cases"][1]["unplaced_parts"] - baseline["unplaced_parts"],
+            "utilization_delta_percentage_points": round(
+                report["cases"][1]["material_utilization_percent"] - baseline["material_utilization_percent"], 4
+            ),
+            "elapsed_ratio": round(report["cases"][1]["elapsed_seconds"] / max(baseline["elapsed_seconds"], 1e-9), 4),
+        },
+        "v4_contour_9_vs_v3_edge_5": {
+            "placed_parts_delta": report["cases"][2]["placed_parts"] - baseline["placed_parts"],
+            "unplaced_parts_delta": report["cases"][2]["unplaced_parts"] - baseline["unplaced_parts"],
+            "utilization_delta_percentage_points": round(
+                report["cases"][2]["material_utilization_percent"] - baseline["material_utilization_percent"], 4
+            ),
+            "elapsed_ratio": round(report["cases"][2]["elapsed_seconds"] / max(baseline["elapsed_seconds"], 1e-9), 4),
+        },
     }
     output = Path(args.output)
     output.parent.mkdir(parents=True, exist_ok=True)
