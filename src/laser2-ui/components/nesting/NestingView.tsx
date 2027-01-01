@@ -349,12 +349,19 @@ export function NestingView() {
   }
 
   async function acceptCurrentLayout() {
+    console.info('[Nesting] operator acceptance click', {
+      jobId,
+      snapshotSequence: liveSnapshot?.sequence,
+      placed: liveSnapshot?.placed_part_count,
+      total: liveSnapshot?.total_part_count,
+    });
     if (!jobId || !liveSnapshot || liveSnapshot.placed_part_count !== liveSnapshot.total_part_count) return;
     setAcceptingLayout(true);
     setError(null);
     try {
       setNotice('درخواست تأیید چیدمان در حال ارسال است…');
       const response = await acceptNestingLayout(jobId, liveSnapshot.sequence);
+      console.info('[Nesting] operator acceptance response', response);
       if (!response.accepted) {
         setNotice(null);
         setError('موتور دیگر در حال بهینه‌سازی نیست؛ نتیجه نهایی را بررسی کن.');
