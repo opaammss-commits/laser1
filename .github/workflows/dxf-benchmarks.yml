@@ -14,6 +14,8 @@ on:
     paths:
       - "engine/lasercalc_engine/dxf/**"
       - "engine/benchmarks/benchmark_dxf_import.py"
+      - "engine/benchmarks/benchmark_nesting_v4.py"
+      - "engine/lasercalc_engine/nesting/**"
       - "engine/pyproject.toml"
       - "engine/uv.lock"
 
@@ -35,10 +37,14 @@ jobs:
           python -m pip install --no-deps --no-build-isolation -e ./engine
       - name: Run 20,000-entity DXF benchmark
         run: python engine/benchmarks/benchmark_dxf_import.py --entities 20000 --seed 2026 --output artifacts/dxf-import-benchmark-linux.json
+      - name: Compare V3 and V4 nesting engines on identical irregular fixtures
+        run: python engine/benchmarks/benchmark_nesting_v4.py --output artifacts/nesting-v4-benchmark-linux.json
       - uses: actions/upload-artifact@v4
         with:
-          name: dxf-import-benchmark-linux
-          path: artifacts/dxf-import-benchmark-linux.json
+          name: dxf-and-nesting-benchmarks-linux
+          path: |
+            artifacts/dxf-import-benchmark-linux.json
+            artifacts/nesting-v4-benchmark-linux.json
           if-no-files-found: error
           retention-days: 30
 
@@ -59,9 +65,13 @@ jobs:
           python -m pip install --no-deps --no-build-isolation -e ./engine
       - name: Run 20,000-entity DXF benchmark
         run: python engine/benchmarks/benchmark_dxf_import.py --entities 20000 --seed 2026 --output artifacts/dxf-import-benchmark-windows.json
+      - name: Compare V3 and V4 nesting engines on identical irregular fixtures
+        run: python engine/benchmarks/benchmark_nesting_v4.py --output artifacts/nesting-v4-benchmark-windows.json
       - uses: actions/upload-artifact@v4
         with:
-          name: dxf-import-benchmark-windows
-          path: artifacts/dxf-import-benchmark-windows.json
+          name: dxf-and-nesting-benchmarks-windows
+          path: |
+            artifacts/dxf-import-benchmark-windows.json
+            artifacts/nesting-v4-benchmark-windows.json
           if-no-files-found: error
           retention-days: 30
