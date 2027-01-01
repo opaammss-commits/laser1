@@ -192,7 +192,31 @@ def _candidate_origins(
         and x <= bounds.max_x_mm + spacing
         and y <= bounds.max_y_mm + spacing
     )
-    return tuple(sorted(set(valid_range), key=lambda point: (point[1], point[0])))
+    if placed:
+        placed_min_x = min(item.bounds_mm[0] for item in placed)
+        placed_min_y = min(item.bounds_mm[1] for item in placed)
+        placed_max_x = max(item.bounds_mm[2] for item in placed)
+        placed_max_y = max(item.bounds_mm[3] for item in placed)
+    else:
+        placed_min_x = placed_min_y = placed_max_x = placed_max_y = 0.0
+
+    def estimated_envelope_score(point: tuple[float, float]) -> tuple[float, float, float, float, float]:
+        x, y = point
+        min_x = min(placed_min_x, x) if placed else x
+        min_y = min(placed_min_y, y) if placed else y
+        max_x = max(placed_max_x, x + candidate_width) if placed else x + candidate_width
+        max_y = max(placed_max_y, y + candidate_height) if placed else y + candidate_height
+        return (
+            (max_x - min_x) * (max_y - min_y),
+            max_y,
+            max_x,
+            y,
+            x,
+        )
+
+    # Evaluate the most compact-looking candidates first so a bounded search
+    # budget is spent on useful placements rather than merely low Y coordinates.
+    return tuple(sorted(set(valid_range), key=estimated_envelope_score))
 
 
 def _find_best_candidate(
