@@ -108,7 +108,7 @@ def _candidate_origins(
         (point.x_mm - candidate_min_x, point.y_mm - candidate_min_y)
         for point in candidate_points
     )
-    for item in placed:
+    for item_index, item in enumerate(placed):
         min_x, min_y, max_x, max_y = item.bounds_mm
         # Stable edge-aligned anchors retained as a low-cost fallback.
         origins.update({
@@ -124,8 +124,12 @@ def _candidate_origins(
         # candidates from the expanded NFP boundary, then let the independent
         # Shapely validator make the final decision. The outer contour is used
         # as a solid polygon, so holes can never become placement space.
+        # NFP work is focused on a bounded recent frontier. All placements,
+        # including older ones, are still checked by the independent validator.
+        if item_index < max(0, len(placed) - 8):
+            continue
         scale = 10_000
-        nfp_vertex_limit = 128
+        nfp_vertex_limit = 64
 
         def sample_vertices(points):
             values = points[:-1] if len(points) > 1 and points[0] == points[-1] else points
@@ -151,9 +155,14 @@ def _candidate_origins(
                 offsetter = pyclipper.PyclipperOffset(2.0, max(1.0, scale * 0.0001))
                 offsetter.AddPaths(forbidden, pyclipper.JT_ROUND, pyclipper.ET_CLOSEDPOLYGON)
                 forbidden = offsetter.Execute(round(spacing * scale))
-            for contour in forbidden:
-                for x_scaled, y_scaled in contour:
-                    origins.add((x_scaled / scale, y_scaled / scale))
+            nfp_points = [
+                (x_scaled, y_scaled)
+                for contour in forbidden
+                for x_scaled, y_scaled in contour
+            ]
+            nfp_stride = max(1, (len(nfp_points) + 255) // 256)
+            for x_scaled, y_scaled in nfp_points[::nfp_stride]:
+                origins.add((x_scaled / scale, y_scaled / scale))
         except (pyclipper.ClipperException, OverflowError, ValueError):
             # Keep deterministic vertex/edge anchors as a safe fallback. Every
             # candidate is still checked by validate_placement_candidate.
