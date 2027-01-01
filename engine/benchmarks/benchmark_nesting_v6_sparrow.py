@@ -76,7 +76,7 @@ def main() -> int:
             parts,
             **options,
             max_merge_attempts=6,
-            sparrow_time_limit_seconds=2,
+            sparrow_time_limit_seconds=1,
             sparrow_executable=executable,
             sheet_mode="fixed",
         ),
