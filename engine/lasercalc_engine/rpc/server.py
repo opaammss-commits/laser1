@@ -700,16 +700,28 @@ class RpcServer:
                     sheet_width = effective_sheet_width
                     sheet_height = effective_sheet_height
                     margin = float(settings["edge_margin_mm"])
-                    usable_bounds = {
-                        "min_x_mm": margin, "min_y_mm": margin,
-                        "max_x_mm": sheet_width - margin, "max_y_mm": sheet_height - margin,
-                    }
-                    usable_area = max(0.0, (sheet_width - 2 * margin) * (sheet_height - 2 * margin))
                     snapshot_sheets = []
                     placed_count = 0
                     material_total = 0.0
                     snapshot_point_count = 0
                     for sheet_index, sheet_placements in enumerate(working_sheets):
+                        if auto_sheet_mode and strategy == "sparrow_v6_final" and sheet_placements:
+                            all_points = [point for placed_item in sheet_placements for point in placed_item.outer_points]
+                            min_x = min(point.x_mm for point in all_points)
+                            min_y = min(point.y_mm for point in all_points)
+                            max_x = max(point.x_mm for point in all_points)
+                            max_y = max(point.y_mm for point in all_points)
+                            usable_bounds = {
+                                "min_x_mm": margin, "min_y_mm": margin,
+                                "max_x_mm": max_x - min_x + margin,
+                                "max_y_mm": max_y - min_y + margin,
+                            }
+                        else:
+                            usable_bounds = {
+                                "min_x_mm": margin, "min_y_mm": margin,
+                                "max_x_mm": sheet_width - margin, "max_y_mm": sheet_height - margin,
+                            }
+                        usable_area = max(0.0, (usable_bounds["max_x_mm"] - margin) * (usable_bounds["max_y_mm"] - margin))
                         parts = []
                         material_area = 0.0
                         for placed in sheet_placements:
