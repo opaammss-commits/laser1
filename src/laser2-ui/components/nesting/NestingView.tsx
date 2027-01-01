@@ -45,6 +45,9 @@ type NestingFileRow = NestingSelectedFile & {
 };
 
 const defaultSettings: NestingSettings = {
+  sheet_mode: 'fixed',
+  bed_width_mm: 600,
+  bed_height_mm: 900,
   sheet_width_mm: 600,
   sheet_height_mm: 900,
   edge_margin_mm: 1,
@@ -440,12 +443,24 @@ export function NestingView() {
               <Settings2 className="h-5 w-5 text-slate-400" />
               <h2 id="nesting-settings-title" className="font-semibold text-slate-900 dark:text-[#edf0f5]">تنظیمات چیدمان</h2>
             </div>
+            <label className="mt-4 block text-xs font-medium text-slate-600 dark:text-[#a5b0c2]">
+              حالت اندازه ورق
+              <select data-testid="nesting-sheet-mode" className={fieldClass} value={settings.sheet_mode} disabled={isRunning}
+                onChange={(event) => updateSetting('sheet_mode', event.target.value as 'fixed' | 'auto')}>
+                <option value="fixed">ورق با ابعاد ثابت</option>
+                <option value="auto">اندازه خودکار ورق تا حداکثر ابعاد میز دستگاه</option>
+              </select>
+            </label>
             <div className="mt-4 grid gap-4 sm:grid-cols-2">
               {([
-                ['sheet_width_mm', 'عرض ورق (میلی‌متر)', 1, 5000, 1],
-                ['sheet_height_mm', 'طول ورق (میلی‌متر)', 1, 5000, 1],
+                ...(settings.sheet_mode === 'fixed' ? [
+                  ['sheet_width_mm', 'عرض ورق خام (میلی‌متر)', 1, 5000, 1],
+                  ['sheet_height_mm', 'طول ورق خام (میلی‌متر)', 1, 5000, 1],
+                ] as const : []),
+                ['bed_width_mm', 'حداکثر عرض میز دستگاه (میلی‌متر)', 1, 5000, 1],
+                ['bed_height_mm', 'حداکثر طول میز دستگاه (میلی‌متر)', 1, 5000, 1],
                 ['spacing_mm', 'فاصله بین قطعات (میلی‌متر)', 0, 100, 0.1],
-                ['edge_margin_mm', 'حاشیه ورق (میلی‌متر)', 0, 100, 0.1],
+                ['edge_margin_mm', 'حاشیه لبه ورق (میلی‌متر)', 0, 100, 0.1],
                 ['rotation_step_degrees', 'گام چرخش (درجه)', 0.1, 360, 0.1],
                 ['tolerance_mm', 'دقت منحنی (میلی‌متر)', 0.001, 10, 0.001],
               ] as const).map(([key, label, min, max, step]) => (
@@ -467,7 +482,7 @@ export function NestingView() {
               </select>
             </label>
             <p className="mt-3 text-xs leading-5 text-slate-500 dark:text-[#7f8b9e]">
-              تنظیمات فقط روی اجرای بعدی اثر دارند. چرخش با گام دلخواه انجام می‌شود؛ حفره‌ها فقط فضای خالی قطعه‌اند و محل مجاز چیدمان نیستند.
+              در حالت ثابت، ابعاد ورق خام حفظ می‌شود. در حالت خودکار، هر ورق به کوچک‌ترین مستطیل پیرامون قطعات به‌علاوه حاشیه برش داده می‌شود و هرگز از ابعاد میز دستگاه بزرگ‌تر نخواهد شد. چرخش با گام دلخواه انجام می‌شود؛ حفره‌ها محل مجاز چیدمان نیستند.
             </p>
             <div className="mt-4 rounded-xl border border-sky-500/25 bg-sky-500/5 p-3" data-testid="nesting-layer-mapping">
               <div className="flex items-center justify-between gap-2">
