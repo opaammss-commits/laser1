@@ -35,7 +35,7 @@ class JobRegistryTests(unittest.TestCase):
         self.assertFalse(second.is_accepted())
         self.assertFalse(registry.accept("missing", 12))
         registry.finish("first")
-        self.assertFalse(registry.accept("first"))
+        self.assertFalse(registry.accept("first", 13))
 
     def test_cancel_all_signals_every_active_job(self) -> None:
         registry = JobRegistry()
