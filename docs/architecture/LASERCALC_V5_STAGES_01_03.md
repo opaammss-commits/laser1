@@ -27,7 +27,7 @@ Isolation: all changes in this record are on the V5 branch; no merge to main or 
 - [x] Reserved one strategy slot for the consolidation pass so the aggregate candidate budget remains bounded.
 - [x] Added a regression assertion that the consolidation pass is actually exercised when the lower bound has not been reached.
 - [x] Expanded adversarial coverage for nonzero part spacing, optimizer-level internal-void exclusion, and validation of every published placement snapshot.
-- [ ] Add additional concave-shape and mixed-rotation fixtures where they expose a distinct failure mode.
+- [x] Added a concave L-shaped contour plus triangle, tall-thin, wide-thin, and square mixed-shape regression fixture.
 - [ ] Run the updated tests and benchmark on the final Stage 2 commit and record runtime/candidate-budget impact.
 
 **Status: implementation added; validation remains open.** This is a bounded whole-layout repack heuristic, not a mathematical global optimizer and not a guarantee that every sparse sheet can be eliminated.
@@ -42,14 +42,15 @@ Isolation: all changes in this record are on the V5 branch; no merge to main or 
 - [x] Added the regression module to the full Python CI command.
 - [x] Added a deterministic identical-input/settings regression and a lower-bound sanity assertion.
 - [x] Added a regression that verifies the seed-informed consolidation pass is reached when a complete layout remains above the area lower bound.
-- [x] Added spacing-preservation, optimizer-level hole-exclusion, and per-snapshot geometry-validation regressions.
+- [x] Added spacing-preservation, optimizer-level hole-exclusion, per-snapshot geometry-validation, and concave/mixed-shape regressions.
+- [x] Corrected the global-repack trigger test after CI exposed that the original fixture hit the area lower bound and correctly early-stopped before repacking. The replacement fixture uses three 60×20 bars on a 100×50 sheet: area lower bound 1, geometric minimum 2.
 - [x] Updated benchmark output to identify the consolidation heuristic explicitly.
 
-**Verification boundary:** the earlier successful V5 run `53177662016` predates the lower-bound early-stop, deterministic test, global-repack changes, and the newest adversarial regressions. The latest branch head is `da15bd4139f212f1c2b935f046e893ef30466486`. GitHub currently reports no push-triggered workflow run and no commit status checks for that head. The latest code is therefore not yet CI-verified. Do not mark Stage 3 finally closed until the current branch head passes the V5 workflow and the full CI matrix.
+**Verification boundary:** V5 run `53179093272` on `feec6c5753feceb221006003d51d81a0a9c42f94` ran 72 tests and exposed one invalid test expectation: its fixture had already reached the area lower bound, so the optimizer correctly skipped consolidation. The trigger fixture was replaced in `4e574b2cdc182e04a7a98ae1c7b2fb2385704710`. The V5 workflow and full CI have been triggered again for this corrected head; final pass/fail evidence is still pending. Do not mark Stage 3 closed until both runs complete successfully.
 
 ## Current gate
 
 - Stage 1: implementation and fixed-fixture evidence complete.
-- Stage 2: multi-start, bounded global repack, lower-bound early stopping, spacing and hole safeguards are implemented; further concave/mixed-rotation coverage and final runtime validation remain open.
-- Stage 3: regression coverage is expanded; latest branch head still requires V5 workflow and full CI verification.
+- Stage 2: multi-start, bounded global repack, lower-bound early stopping, spacing and hole safeguards, plus concave/mixed-shape coverage are implemented; final runtime validation remains open.
+- Stage 3: expanded regression suite is in place. CI caught and corrected a test-fixture assumption; rerun of V5 tests and full CI on the corrected head remains open.
 - No merge or PR to main/V4 is authorized.
