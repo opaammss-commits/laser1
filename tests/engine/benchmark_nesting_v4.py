@@ -1,4 +1,4 @@
-"""Reproducible V3 source-order vs V4 multi-start/NFP nesting benchmark.
+"""Reproducible single-start vs V4 multi-start/NFP nesting benchmark.
 
 Run with:
     python tests/engine/benchmark_nesting_v4.py
@@ -100,7 +100,7 @@ def main() -> None:
     optimized_time = time.perf_counter() - started
 
     print("Nesting benchmark: 24 mixed convex/concave/thin parts; sheet 600x900 mm")
-    print("V3 source-order:", _metrics(baseline, baseline_time))
+    print("single-start:", _metrics(baseline, baseline_time))
     print("V4 NFP + multi-start:", _metrics(optimized, optimized_time))
     print("V4 complete:", optimized.complete)
     if not optimized.complete:
