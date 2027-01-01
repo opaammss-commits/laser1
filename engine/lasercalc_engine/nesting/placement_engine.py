@@ -272,12 +272,15 @@ def _candidate_origins(
                                  existing_point.y_mm - qy + normal_y * offset))
             if len(origins) >= MAX_CONTOUR_CANDIDATE_ORIGINS:
                 break
+    # Discard anchors whose bounding box cannot fit on the usable sheet.
+    # Keeping outside-sheet anchors wastes the bounded candidate budget on
+    # placements that the authoritative validator will inevitably reject.
     valid_range = tuple(
         (x, y) for x, y in origins
-        if x >= bounds.min_x_mm - candidate_width - spacing
-        and y >= bounds.min_y_mm - candidate_height - spacing
-        and x <= bounds.max_x_mm + spacing
-        and y <= bounds.max_y_mm + spacing
+        if x >= bounds.min_x_mm - 1e-9
+        and y >= bounds.min_y_mm - 1e-9
+        and x + candidate_width <= bounds.max_x_mm + 1e-9
+        and y + candidate_height <= bounds.max_y_mm + 1e-9
     )
     return tuple(sorted(set(valid_range), key=lambda point: (point[1], point[0])))
 
