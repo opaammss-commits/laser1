@@ -89,7 +89,7 @@ def main() -> None:
         "edge_margin_mm": 5,
         "spacing_mm": 1,
         "rotation_step_degrees": 90,
-        "max_candidates_per_part": 800,
+        "max_candidates_per_part": 2500,
     }
     started = time.perf_counter()
     baseline = nest_parts_multi_sheet(parts, **options)
