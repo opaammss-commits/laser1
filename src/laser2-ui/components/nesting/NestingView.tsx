@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowDownToLine,
@@ -155,10 +155,42 @@ export function NestingView() {
   const [notice, setNotice] = useState<string | null>(null);
   const activeJobIdRef = useRef<string | null>(null);
   const eventPollInFlightRef = useRef(false);
+  const livePreviewScrollRef = useRef({ x: 0, y: 0 });
 
   useEffect(() => {
     activeJobIdRef.current = jobId;
   }, [jobId]);
+
+  // Live snapshots can resize content above the viewport's current anchor.
+  // Disable document-level scroll anchoring for the duration of a nesting job
+  // so WebView2 keeps the operator's viewport stable while sheets are added.
+  useEffect(() => {
+    if (!jobId) return undefined;
+    const root = document.documentElement;
+    const body = document.body;
+    const previousRootValue = root.style.overflowAnchor;
+    const previousBodyValue = body.style.overflowAnchor;
+    root.style.overflowAnchor = 'none';
+    body.style.overflowAnchor = 'none';
+    return () => {
+      root.style.overflowAnchor = previousRootValue;
+      body.style.overflowAnchor = previousBodyValue;
+    };
+  }, [jobId]);
+
+  // Restore the operator's last viewport immediately after each live-preview
+  // DOM commit. This also covers WebView2 implementations where CSS scroll
+  // anchoring suppression alone does not prevent native viewport adjustments.
+  useLayoutEffect(() => {
+    if (!jobId || liveSnapshot === undefined) return;
+    const { x, y } = livePreviewScrollRef.current;
+    if (Math.abs(window.scrollY - y) > 1 || Math.abs(window.scrollX - x) > 1) {
+      // The app globally enables smooth scrolling. A normal scrollTo here would
+      // animate the correction and expose an intermediate 49px viewport shift.
+      // Use an instant scroll so live snapshot commits never animate the page.
+      window.scrollTo({ left: x, top: y, behavior: 'instant' });
+    }
+  }, [jobId, liveSnapshot]);
 
   useEffect(() => () => {
     const activeJobId = activeJobIdRef.current;
@@ -202,6 +234,7 @@ export function NestingView() {
               return progressEvent;
             });
             if (progressEvent.snapshot) {
+              livePreviewScrollRef.current = { x: window.scrollX, y: window.scrollY };
               setLiveSnapshot((current) => {
                 const next = progressEvent.snapshot!;
                 if (!current) return next;
