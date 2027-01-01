@@ -189,7 +189,18 @@ export function NestingView() {
           if (event.params.job_id !== jobId) continue;
           if (event.method === 'job.progress') {
             const progressEvent = event.params as NestingProgressEvent;
-            setProgress((current) => !current || current.job_id !== jobId || progressEvent.percent >= current.percent ? progressEvent : current);
+            setProgress((current) => {
+              if (!current || current.job_id !== jobId) return progressEvent;
+              const currentSequence = current.snapshot?.sequence ?? -1;
+              const nextSequence = progressEvent.snapshot?.sequence ?? currentSequence;
+              if (progressEvent.percent < current.percent) return current;
+              if (
+                progressEvent.percent === current.percent
+                && progressEvent.stage === current.stage
+                && nextSequence <= currentSequence
+              ) return current;
+              return progressEvent;
+            });
             if (progressEvent.snapshot) {
               setLiveSnapshot((current) => {
                 const next = progressEvent.snapshot!;
@@ -199,7 +210,10 @@ export function NestingView() {
                 // Keep the last fully placed preview actionable while later
                 // strategies are still producing partial snapshots.
                 if (currentIsComplete && !nextIsComplete) return current;
-                return next.sequence >= current.sequence ? next : current;
+                // The event endpoint can replay the latest snapshot on every
+                // poll. Ignore duplicate sequence numbers to avoid redundant
+                // React updates and WebView layout/scroll churn.
+                return next.sequence > current.sequence ? next : current;
               });
             }
           } else if (event.method === 'job.result') {
@@ -607,7 +621,7 @@ export function NestingView() {
       </div>
 
       {liveSnapshot && (
-        <section data-testid="nesting-live-preview" className="space-y-4" aria-live="polite">
+        <section data-testid="nesting-live-preview" data-sequence={liveSnapshot.sequence} className="space-y-4" aria-live="polite">
           <div className={panelClass}>
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
