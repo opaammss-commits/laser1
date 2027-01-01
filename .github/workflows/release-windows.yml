@@ -15,7 +15,12 @@ on:
       - .github/workflows/release-windows.yml
       - engine/build_sidecar.py
       - engine/lasercalc_engine/nesting/sparrow_bridge.py
+      - engine/lasercalc_engine/nesting/sparrow_engine.py
+      - engine/lasercalc_engine/nesting/__init__.py
+      - engine/lasercalc_engine/rpc/server.py
       - engine/licenses/**
+      - src/laser2-ui/components/nesting/NestingView.tsx
+      - src/laser2-ui/services/desktopApi.ts
 
 jobs:
   build-windows:
