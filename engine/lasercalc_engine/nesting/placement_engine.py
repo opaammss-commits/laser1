@@ -201,17 +201,13 @@ def _candidate_origins(
         pair_budget = 512
         pair_count = len(item.outer_points) * len(normalized)
         stride = max(1, (pair_count + pair_budget - 1) // pair_budget)
-        pair_index = 0
-        for existing_point in item.outer_points:
-            for local_x, local_y in normalized:
-                if pair_index % stride == 0:
-                    origins.add((existing_point.x_mm - local_x - spacing, existing_point.y_mm - local_y))
-                    origins.add((existing_point.x_mm - local_x + spacing, existing_point.y_mm - local_y))
-                    origins.add((existing_point.x_mm - local_x, existing_point.y_mm - local_y - spacing))
-                    origins.add((existing_point.x_mm - local_x, existing_point.y_mm - local_y + spacing))
-                pair_index += 1
-                if len(origins) >= MAX_CONTOUR_CANDIDATE_ORIGINS:
-                    break
+        for pair_index in range(0, pair_count, stride):
+            existing_point = item.outer_points[pair_index // len(normalized)]
+            local_x, local_y = normalized[pair_index % len(normalized)]
+            origins.add((existing_point.x_mm - local_x - spacing, existing_point.y_mm - local_y))
+            origins.add((existing_point.x_mm - local_x + spacing, existing_point.y_mm - local_y))
+            origins.add((existing_point.x_mm - local_x, existing_point.y_mm - local_y - spacing))
+            origins.add((existing_point.x_mm - local_x, existing_point.y_mm - local_y + spacing))
             if len(origins) >= MAX_CONTOUR_CANDIDATE_ORIGINS:
                 break
     valid_range = tuple(
