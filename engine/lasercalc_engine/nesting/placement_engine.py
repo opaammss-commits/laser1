@@ -163,6 +163,7 @@ def nest_parts_multi_sheet(
     max_candidates_per_part: int = DEFAULT_MAX_CANDIDATES_PER_PART,
     cancel_check: Callable[[], bool] | None = None,
     progress_callback: Callable[[int, int], None] | None = None,
+    placement_snapshot_callback: Callable[[int, int, tuple[tuple[PlacedPartGeometry, ...], ...]], None] | None = None,
 ) -> NestingResult:
     """Place parts in deterministic order across as many sheets as required.
 
@@ -238,6 +239,14 @@ def nest_parts_multi_sheet(
             sheet_index, placement = chosen
             if sheet_index < len(working_sheets) and placement not in working_sheets[sheet_index]:
                 working_sheets[sheet_index].append(placement)
+            # Publish only actual, independently validated placements.
+            # Immutable tuples ensure an emitted preview cannot be mutated later.
+            if placement_snapshot_callback is not None:
+                placement_snapshot_callback(
+                    part_index + 1,
+                    len(parts),
+                    tuple(tuple(sheet) for sheet in working_sheets),
+                )
         else:
             if exhausted:
                 unplaced.append(UnplacedPart(
