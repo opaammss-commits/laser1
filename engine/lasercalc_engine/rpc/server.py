@@ -814,7 +814,7 @@ class RpcServer:
                         progress_callback=placement_progress,
                         placement_snapshot_callback=placement_snapshot,
                         max_merge_attempts=6,
-                        sparrow_time_limit_seconds=2,
+                        sparrow_time_limit_seconds=1,
                         sheet_mode=settings["sheet_mode"],
                         **kwargs,
                     )
