@@ -56,15 +56,29 @@ def estimate_sheet_lower_bound(
 
 
 def _objective(result: NestingResult) -> tuple[float, ...]:
-    waste = sum(sheet.waste_area_mm2 for sheet in result.sheets)
-    height = sum(
-        max((placed.bounds_mm[3] - sheet.usable_bounds.min_y_mm for placed in sheet.placements), default=0.0)
-        for sheet in result.sheets
-    )
+    """Rank complete layouts by feasibility, sheet count, then compactness.
+
+    Total sheet waste is constant for a fixed sheet size and fixed part set,
+    so it cannot distinguish two layouts that use the same number of sheets.
+    Use bounding-envelope waste as a deterministic fragmentation proxy:
+    envelope area minus actual part material area, summed per sheet.
+    """
+    fragmentation = 0.0
+    height = 0.0
+    for sheet in result.sheets:
+        if not sheet.placements:
+            continue
+        min_x = min(placed.bounds_mm[0] for placed in sheet.placements)
+        min_y = min(placed.bounds_mm[1] for placed in sheet.placements)
+        max_x = max(placed.bounds_mm[2] for placed in sheet.placements)
+        max_y = max(placed.bounds_mm[3] for placed in sheet.placements)
+        envelope_area = max(0.0, (max_x - min_x) * (max_y - min_y))
+        fragmentation += max(0.0, envelope_area - sheet.material_area_mm2)
+        height += max(0.0, max_y - sheet.usable_bounds.min_y_mm)
     return (
         float(len(result.unplaced_parts)),
         float(len(result.sheets)),
-        waste,
+        fragmentation,
         height,
         float(result.candidate_evaluations),
     )
@@ -191,15 +205,9 @@ def nest_parts_optimized(
     best_score: tuple[float, ...] | None = None
     total_candidate_evaluations = 0
     total = max(len(parts), 1) * strategy_slots
-    # Once a complete layout reaches the conservative area lower bound, no
-    # later ordering can reduce its sheet count. Stop instead of spending the
-    # remaining candidate budget on redundant sheet-count searches.
-    sheet_lower_bound = estimate_sheet_lower_bound(
-        parts,
-        sheet_width_mm=float(placement_options["sheet_width_mm"]),
-        sheet_height_mm=float(placement_options["sheet_height_mm"]),
-        edge_margin_mm=float(placement_options["edge_margin_mm"]),
-    )
+    # Continue comparing bounded strategies even after reaching the area lower
+    # bound: later arrangements can still reduce fragmentation at the same
+    # sheet count. The aggregate candidate budget bounds the extra work.
 
     run_orders = list(strategies)
     for strategy_index, (_name, order) in enumerate(run_orders):
@@ -235,14 +243,7 @@ def nest_parts_optimized(
         score = _objective(result)
         if best is None or score < best_score:
             best, best_score = result, score
-        if best.complete and len(best.sheets) == sheet_lower_bound:
-            if progress_callback is not None:
-                progress_callback(total, total)
-            break
-
-    if consolidation_slot and best is not None and not (
-        best.complete and len(best.sheets) == sheet_lower_bound
-    ):
+    if consolidation_slot and best is not None:
         if cancel_check is not None and cancel_check():
             raise NestingCancelledError("Nesting optimization cancelled before global consolidation")
         repack_order = _sheet_consolidation_order(parts, best)
