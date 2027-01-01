@@ -232,21 +232,27 @@ def nest_parts_sparrow_multisheet(
     # could not place. Try the complete remainder first, then individual parts.
     remaining_unplaced = list(baseline.unplaced_parts)
     if remaining_unplaced:
-        valid_indices = [
-            item.part_index for item in remaining_unplaced
-            if 0 <= item.part_index < len(parts)
-        ]
-        if len(valid_indices) != len(remaining_unplaced):
+        if any(not 0 <= item.part_index < len(parts) for item in remaining_unplaced):
             raise ValueError("Baseline returned an invalid unplaced part index")
-        remainder_parts = tuple(parts[index] for index in valid_indices)
+        # Keep recovery bounded on very large files: prioritize the largest
+        # solid contours, which are the most consequential placement failures.
+        recovery_records = sorted(
+            remaining_unplaced,
+            key=lambda item: (-parts[item.part_index].outer.area_mm2, item.part_index),
+        )[:8]
+        recovery_ids = {item.part_index for item in recovery_records}
+        deferred_unplaced = [
+            item for item in remaining_unplaced if item.part_index not in recovery_ids
+        ]
+        remainder_parts = tuple(parts[item.part_index] for item in recovery_records)
         combined_candidate = solve_bin(remainder_parts, 7000)
         if combined_candidate is not None:
             bins.append(remainder_parts)
             layouts.append(replace(combined_candidate, sheet_index=len(layouts)))
-            remaining_unplaced.clear()
+            remaining_unplaced = deferred_unplaced
         else:
-            still_unplaced: list[UnplacedPart] = []
-            for record in remaining_unplaced:
+            still_unplaced: list[UnplacedPart] = list(deferred_unplaced)
+            for record in recovery_records:
                 if cancel_check is not None and cancel_check():
                     raise NestingCancelledError("Nesting job cancelled")
                 candidate = solve_bin((parts[record.part_index],), 8000 + record.part_index)
