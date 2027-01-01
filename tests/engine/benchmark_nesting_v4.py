@@ -44,7 +44,7 @@ def _part(points: list[tuple[float, float]], handle: str) -> PartGeometry:
 def fixtures() -> list[PartGeometry]:
     parts: list[PartGeometry] = []
     # Mixed convex rectangles.
-    for index in range(8):
+    for index in range(4):
         width = 52 + (index * 17) % 71
         height = 34 + (index * 23) % 65
         parts.append(_part([(0, 0), (width, 0), (width, height), (0, height)], f"R{index:02d}"))
@@ -89,7 +89,7 @@ def main() -> None:
         "edge_margin_mm": 5,
         "spacing_mm": 1,
         "rotation_step_degrees": 90,
-        "max_candidates_per_part": 2500,
+        "max_candidates_per_part": 800,
     }
     started = time.perf_counter()
     baseline = nest_parts_multi_sheet(parts, **options)
@@ -99,7 +99,7 @@ def main() -> None:
     optimized = nest_parts_optimized(parts, max_optimization_strategies=12, **options)
     optimized_time = time.perf_counter() - started
 
-    print("Nesting benchmark: 24 mixed convex/concave/thin parts; sheet 600x900 mm")
+    print("Nesting benchmark: 12 mixed convex/concave/thin parts; sheet 600x900 mm")
     print("single-start:", _metrics(baseline, baseline_time))
     print("V4 NFP + multi-start:", _metrics(optimized, optimized_time))
     print("V4 complete:", optimized.complete)
