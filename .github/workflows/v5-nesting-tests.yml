@@ -1,0 +1,34 @@
+name: LaserCalc V5 Nesting Regression
+
+on:
+  push:
+    branches:
+      - "v5/**"
+    paths:
+      - "engine/**"
+      - "tests/engine/test_nesting*.py"
+      - ".github/workflows/v5-nesting-tests.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  python-nesting:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - name: Install geometry and test dependencies
+        run: |
+          uv export --locked --project engine --extra dev --extra geometry --no-emit-project --format requirements-txt --output-file /tmp/lasercalc-requirements.txt
+          python -m pip install -r /tmp/lasercalc-requirements.txt
+          python -m pip install --no-deps --no-build-isolation -e ./engine
+      - name: Run all nesting engine tests
+        run: python -m unittest discover -s tests/engine -p 'test_nesting*.py' -v
