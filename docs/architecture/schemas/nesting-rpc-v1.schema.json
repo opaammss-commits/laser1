@@ -94,6 +94,9 @@
           "type": "object",
           "additionalProperties": false,
           "required": [
+            "sheet_mode",
+            "bed_width_mm",
+            "bed_height_mm",
             "sheet_width_mm",
             "sheet_height_mm",
             "edge_margin_mm",
@@ -102,6 +105,17 @@
             "tolerance_mm"
           ],
           "properties": {
+            "sheet_mode": {
+              "enum": ["fixed", "auto"]
+            },
+            "bed_width_mm": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
+            "bed_height_mm": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            },
             "sheet_width_mm": {
               "type": "number",
               "exclusiveMinimum": 0
