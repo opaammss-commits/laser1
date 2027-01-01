@@ -33,6 +33,10 @@ class NestingCancelledError(RuntimeError):
     """Raised when a running nesting job is cooperatively cancelled."""
 
 
+class NestingAcceptedError(RuntimeError):
+    """Raised to stop a later strategy after an earlier snapshot was approved."""
+
+
 @dataclass(frozen=True, slots=True)
 class SheetLayout:
     sheet_index: int
@@ -228,6 +232,7 @@ def nest_parts_multi_sheet(
     cancel_check: Callable[[], bool] | None = None,
     progress_callback: Callable[[int, int], None] | None = None,
     placement_snapshot_callback: Callable[[int, int, tuple[tuple[PlacedPartGeometry, ...], ...]], None] | None = None,
+    stop_check: Callable[[], bool] | None = None,
 ) -> NestingResult:
     """Place parts in deterministic order across as many sheets as required.
 
@@ -257,6 +262,8 @@ def nest_parts_multi_sheet(
     total_evaluations = 0
 
     for part_index, part in enumerate(parts):
+        if stop_check is not None and stop_check():
+            raise NestingAcceptedError("Nesting stopped because an earlier complete layout was approved")
         if cancel_check is not None and cancel_check():
             raise NestingCancelledError("Nesting job cancelled before placing next part")
         if progress_callback is not None:
