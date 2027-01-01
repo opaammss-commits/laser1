@@ -747,6 +747,7 @@ class RpcServer:
                     return handle.is_cancelled()
 
                 accepted_by_user = False
+                handle.enable_acceptance()
                 try:
                     result = nest_parts_optimized(
                         imported_parts,
@@ -765,6 +766,8 @@ class RpcServer:
                         candidate_evaluations=accepted.candidate_evaluations,
                     )
                     accepted_by_user = True
+                finally:
+                    handle.disable_acceptance()
                 if handle.is_cancelled():
                     finish_cancelled("Job cancelled after placement")
                     return
