@@ -13,7 +13,9 @@ class JobSnapshotAcceptanceTests(unittest.TestCase):
         self.assertEqual(handle.accept_snapshot(1), (False, None))
 
         handle.publish_snapshot(2, "perimeter", True)
+        handle.publish_snapshot(3, "compactness", True)
         self.assertEqual(handle.accept_snapshot(1), (False, None))
+        # The operator may still be looking at sequence 2 when sequence 3 arrives.
         self.assertEqual(handle.accept_snapshot(2), (True, "perimeter"))
         self.assertEqual(handle.accepted_strategy(), "perimeter")
 
