@@ -1,7 +1,7 @@
 name: Build Windows Installer (Offline WebView2)
 
 # The installer workflow only checks out source and uploads an artifact.
-# Re-run V6 qualification after the latest geometry and packaging fixes.
+# Final V6 installer qualification on the regression-tested Sparrow engine commit.
 # Phase 8 qualification also runs this offline installer build on the QA branch; it does not publish a release.
 permissions:
   contents: read
