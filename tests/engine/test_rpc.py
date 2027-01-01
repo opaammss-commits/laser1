@@ -37,6 +37,22 @@ class JobRegistryTests(unittest.TestCase):
         registry.finish("first")
         self.assertFalse(registry.accept("first", 13))
 
+    def test_acceptance_close_is_atomic_and_returns_last_accepted_snapshot(self) -> None:
+        registry = JobRegistry()
+        job = registry.register("race")
+        job.enable_acceptance()
+        self.assertTrue(registry.accept("race", 27))
+        self.assertEqual(job.close_acceptance_and_get_sequence(), 27)
+        self.assertFalse(registry.accept("race", 28))
+        self.assertEqual(job.close_acceptance_and_get_sequence(), 27)
+
+    def test_close_without_acceptance_returns_none(self) -> None:
+        registry = JobRegistry()
+        job = registry.register("not-accepted")
+        job.enable_acceptance()
+        self.assertIsNone(job.close_acceptance_and_get_sequence())
+        self.assertFalse(registry.accept("not-accepted", 1))
+
     def test_cancel_all_signals_every_active_job(self) -> None:
         registry = JobRegistry()
         first = registry.register("first")
