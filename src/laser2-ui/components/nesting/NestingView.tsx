@@ -464,8 +464,6 @@ export function NestingView() {
                 <option value={1}>سریع — ۱ روش</option>
                 <option value={3}>متعادل — ۳ روش</option>
                 <option value={5}>کیفیت بالا — ۵ روش</option>
-                <option value={7}>خیلی بالا — ۷ روش</option>
-                <option value={9}>حداکثر — ۹ روش</option>
               </select>
             </label>
             <p className="mt-3 text-xs leading-5 text-slate-500 dark:text-[#7f8b9e]">
