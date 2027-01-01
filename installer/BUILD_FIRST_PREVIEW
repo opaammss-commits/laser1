@@ -31,3 +31,8 @@ Final V5 Stage 4 release qualification source head: 38d17f30ea0c13cae2e0faec17bf
 
 
 Final V5 QA source head: 38d17f30ea0c13cae2e0faec17bfb1f5181dc895. This build retains the last live layout after completion to prevent page-height collapse, serializes event polling and rejects stale snapshots, and preserves exact-sequence operator approval with a bounded five-second grace period for the final complete snapshot. The acceptance UI provides explicit sending/accepted/error feedback. Windows WebView2 E2E, Rust core, frontend/Python contracts, and dependency audit all passed in CI run 53184934844. Build the offline Windows x64 NSIS installer from this exact QA branch head; inspect PE imports, verify the embedded offline WebView2 runtime, record installer size and SHA-256, and run clean-runner silent-install/startup smoke checks. QA only: do not publish, merge, or modify main/V4.
+
+
+V5 continuation Stage 7 qualification source commit: eaf2aca8d80b82ce62bf4df3691c30910d7ffa23.
+This source passed full CI, including 183 Python tests, Rust/SQLite/sidecar checks, dependency audit, frontend type/build checks, and Windows WebView2 E2E. The nesting E2E suite passed its live-scroll stability audit with a measured 0 px scroll delta. The V5 nesting suite passed 75 tests and its synthetic 12-part benchmark improved from 4 sheets to 3.
+The original production DXF that produced the 15-sheet V4 result is still required for real-world acceptance. Build the current HEAD of v5/continuation-stage1-7 as an offline Windows x64 NSIS QA artifact, inspect PE imports, verify the embedded signed WebView2 runtime, record installer size and SHA-256, and run the clean-runner silent-install/startup smoke checks. Do not publish, merge, or install on the user's computer.

@@ -1,7 +1,7 @@
 name: Build Windows Installer (Offline WebView2)
 
 # The installer workflow only checks out source and uploads an artifact.
-# Phase 8 qualification also runs this offline installer build on the QA branch; it does not publish a release.
+# It supports isolated QA and V5 continuation branches for Stage 7 qualification; it never publishes a release.
 permissions:
   contents: read
 
@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
   # One-time first-preview build trigger; future commits do not rebuild installers.
   push:
-    branches: [feature/dxf-import-foundation, "qa/**"]
+    branches: [feature/dxf-import-foundation, "qa/**", "v5/**"]
     paths:
       - installer/BUILD_FIRST_PREVIEW
       - .github/workflows/release-windows.yml

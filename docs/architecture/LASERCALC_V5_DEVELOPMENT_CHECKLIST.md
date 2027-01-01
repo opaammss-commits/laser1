@@ -58,10 +58,10 @@ Repository: `opaammss-commits/laser1`
 - [x] Existing UI keeps the latest complete live snapshot available for approval and preserves the approved snapshot for final validation.
 - [x] Existing tests cover snapshot acceptance, stale event handling, cancellation, and export-disabled workflow.
 - [x] UI polling serializes event requests and ignores stale job snapshots.
-- [ ] Add and pass a WebView2 test that scrolls during repeated live snapshot updates and asserts the user's scroll position remains stable.
+- [x] Added and passed a WebView2 test that scrolls during repeated live snapshot updates; the measured document scroll delta was 0 px.
 - [ ] Verify the actual root cause of the reported scroll jump in WebView2; do not mark fixed based only on component inspection.
 
-**Stage 4 status: RPC and approval flow implemented; scroll-jump acceptance is not yet verified.**
+**Stage 4 status: RPC and approval flow implemented; WebView2 scroll-stability and cancellation E2E checks passed.**
 
 ## Stage 5 — DXF import, classification, and export
 
@@ -81,7 +81,7 @@ Repository: `opaammss-commits/laser1`
 - [x] Candidate budget and cooperative cancellation remain bounded.
 - [x] Identical-input determinism is covered by regression tests.
 - [ ] Measure memory and responsiveness on high-vertex and high-part-count real files.
-- [ ] Confirm cancellation and recovery under Windows WebView2 load.
+- [x] Confirmed cancellation and recovery through the Windows WebView2 E2E workflow.
 - [ ] Establish production performance thresholds using representative workshop files.
 
 **Stage 6 status: architecture and deterministic budget controls present; production-scale performance qualification remains open.**
@@ -92,15 +92,17 @@ Repository: `opaammss-commits/laser1`
 - [x] The same run's deterministic 12-part benchmark passed with zero unplaced parts and zero layout diagnostics.
 - [x] 12-part benchmark: V4-compatible baseline = 4 sheets, 66.375% utilization, 0.210 s; V5 = 3 sheets, 88.5% utilization, 0.905 s. V5 placed all 12 parts; bounding-envelope waste decreased from 210 to 138 mm². This is a synthetic fixture only, not evidence that the 15-sheet real-world failure is fixed.
 - [x] Traced the TypeScript syntax failure to a missing closing brace for the WebDriver E2E `describe` suite; carried forward the verified QA fix and added an explicit `node --check` guard. The full TypeScript project scan remains enabled.
-- [ ] Complete full CI run `53186344896` on commit `9c0e63da4e9d95468b769f37c38e89bc1af924cd`.
-- [ ] Verify Rust tests, Windows WebView2 E2E, and sidecar integration on the final candidate commit.
-- [ ] Run complete nesting regression and benchmark suite after final engine changes.
-- [ ] Build and verify Windows x64 NSIS installer with offline WebView2 packaging.
-- [ ] Verify installer integrity and SHA-256.
-- [ ] Run clean Windows VM installation if available.
+- [x] Full CI run `53187012404` passed on commit `eaf2aca8d80b82ce62bf4df3691c30910d7ffa23`.
+- [x] Full Python suite: 183 tests passed; TypeScript, Node E2E syntax, and Vite production build passed.
+- [x] Rust core, SQLite repository, refund ledger, Rust-to-Python sidecar integration, and dependency vulnerability audit passed.
+- [x] Windows WebView2 E2E: 6/6 spec files passed; nesting workflow 4/4 tests passed, including scroll stability and cancellation.
+- [x] Dedicated V5 nesting workflow: 75 tests passed; 12-part synthetic benchmark improved from 4 sheets to 3 with zero unplaced parts and zero validation diagnostics.
+- [ ] Build and verify Windows x64 NSIS installer from the current continuation branch with offline WebView2 packaging.
+- [ ] Verify installer integrity and SHA-256 for the current continuation build.
+- [ ] Run clean Windows VM installation without network access if infrastructure supports it.
 - [ ] Execute the exact 15-sheet production DXF acceptance benchmark.
 
-**Stage 7 status: nesting regression workflow passed; full CI and release qualification remain open.**
+**Stage 7 status: full CI and WebView2 E2E passed; current-branch installer qualification and the original production DXF benchmark remain open.**
 
 ## Stage 8 — User installation and acceptance
 
@@ -112,9 +114,9 @@ Repository: `opaammss-commits/laser1`
 ## Current verified continuation state
 
 - Branch: `v5/continuation-stage1-7`
-- Latest commit at checklist update: `f9fc0006fda7301e6bed0207aabf7a14d9e6031b`
+- CI-qualified source commit: `eaf2aca8d80b82ce62bf4df3691c30910d7ffa23`
 - Base: QA head `b6544b3d2f6c1aa3e4017e05a285db18e3114482`
-- V5 nesting workflow: passed, 75 tests on `9c0e63d`; rerun required after subsequent QA fixes.
-- Full CI: rerun required after the subsequent QA fixes; the previous full run was interrupted by newer commits.
+- V5 nesting workflow: passed, 75 tests; full Python/Frontend/Rust/Security/WebView2 CI passed on `eaf2aca`.
+- Installer build from the continuation branch: pending.
 - Main/V4/source branches: unchanged.
 - Stage 8: locked.
