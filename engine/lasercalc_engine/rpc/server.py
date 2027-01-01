@@ -793,6 +793,11 @@ class RpcServer:
                     )
                     accepted_by_user = True
                 finally:
+                    # A complete optimizer run can finish before the WebView has
+                    # rendered its final snapshot and delivered the operator click.
+                    # Keep the final approval window open briefly to close that race.
+                    if result.complete and not handle.is_accepted() and not handle.is_cancelled():
+                        handle.accept_event.wait(timeout=3.0)
                     # Close acceptance atomically with reading the accepted sequence.
                     # A click can arrive after the optimizer's final cancellation
                     # checkpoint but before it returns; that click must still freeze
