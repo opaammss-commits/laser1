@@ -397,7 +397,7 @@ export function NestingView() {
       </header>
 
       {error && <div className="flex items-start gap-2 rounded-xl border border-rose-500/25 bg-rose-500/5 p-3 text-sm text-rose-700 dark:text-rose-300" role="alert"><XCircle className="mt-0.5 h-4 w-4 shrink-0" />{error}</div>}
-      {notice && <div className="rounded-xl border border-emerald-500/20 bg-emerald-500/5 p-3 text-sm text-emerald-700 dark:text-emerald-300" role="status">{notice}</div>}
+      {notice && <div data-testid="nesting-notice" className="rounded-xl border border-emerald-500/20 bg-emerald-500/5 p-3 text-sm text-emerald-700 dark:text-emerald-300" role="status">{notice}</div>}
 
       <div className="grid gap-5 xl:grid-cols-[minmax(0,1.15fr)_minmax(340px,0.85fr)]">
         <div className="space-y-5">
