@@ -78,17 +78,12 @@ describe('LaserCalc Nesting V3 end-to-end workflow', () => {
   });
 
   it('streams real placement snapshots and freezes the exact operator-approved layout', async () => {
-    await browser.refresh();
+    // Reuse the two imported files from the preceding export scenario.
+    // This keeps the fixture picker out of the second run and isolates the
+    // live-snapshot approval flow from native-dialog state.
     await browser.setWindowSize(1440, 1000);
-    await byTestId('nav-nesting-tab').waitForDisplayed({ timeout: 15000 });
-    await byTestId('nav-nesting-tab').click();
-
-    await byTestId('nesting-add-files').click();
-    await browser.waitUntil(async () => (await $('[data-testid^="nesting-file-quantity-"]')).length === 2, {
-      timeout: 15000,
-      timeoutMsg: 'The trusted test fixture picker did not provide two DXF files',
-    });
     const quantities = await $('[data-testid^="nesting-file-quantity-"]');
+    assert.equal(quantities.length, 2, 'the prior scenario should leave both fixture files loaded');
     await quantities[0].setValue('4');
     await quantities[1].setValue('4');
     await byTestId('nesting-setting-sheet_width_mm').setValue('100');
