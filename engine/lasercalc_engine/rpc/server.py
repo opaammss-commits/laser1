@@ -788,7 +788,12 @@ class RpcServer:
                     # over IPC and polls them asynchronously; without this grace
                     # period a fast job can close acceptance before the operator can
                     # render and click the last valid snapshot.
-                    if not handle.is_accepted() and not handle.is_cancelled():
+                    latest_snapshot = emitted_snapshots.get(next_snapshot_sequence[0])
+                    has_complete_snapshot = (
+                        latest_snapshot is not None
+                        and latest_snapshot[1] == latest_snapshot[2] == len(imported_parts)
+                    )
+                    if has_complete_snapshot and not handle.is_accepted() and not handle.is_cancelled():
                         # Poll cancellation as well as acceptance so a cancel
                         # request is not held behind the final UI grace period.
                         acceptance_deadline = time.monotonic() + 3.0
