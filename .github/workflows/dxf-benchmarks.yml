@@ -12,6 +12,7 @@ on:
   push:
     branches: [main, "qa/**", "integration/first-complete-release"]
     paths:
+      - ".github/workflows/dxf-benchmarks.yml"
       - "engine/lasercalc_engine/dxf/**"
       - "engine/benchmarks/benchmark_dxf_import.py"
       - "engine/benchmarks/benchmark_nesting_v4.py"
