@@ -27,7 +27,6 @@ from lasercalc_engine.nesting.placement_geometry import (
     validate_placement_candidate,
 )
 from lasercalc_engine.nesting.sparrow_bridge import (
-    SparrowError,
     SparrowStripResult,
     run_sparrow_strip,
 )
@@ -61,8 +60,8 @@ def _rebuild_sheet(
             candidate = transform_part_geometry(
                 parts[transform.part_index],
                 rotation_degrees=transform.rotation_degrees,
-                offset_x_mm=transform.offset_x_mm,
-                offset_y_mm=transform.offset_y_mm,
+                offset_x_mm=transform.offset_x_mm + edge_margin_mm,
+                offset_y_mm=transform.offset_y_mm + edge_margin_mm,
             )
             checked = validate_placement_candidate(
                 candidate,
@@ -143,8 +142,7 @@ def nest_parts_sparrow_multisheet(
             raise NestingCancelledError("Nesting job cancelled")
         if not bin_parts:
             return None
-        try:
-            candidate = run_sparrow_strip(
+        candidate = run_sparrow_strip(
                 bin_parts,
                 strip_height_mm=sheet_height_mm - 2.0 * edge_margin_mm,
                 spacing_mm=spacing_mm,
@@ -155,8 +153,6 @@ def nest_parts_sparrow_multisheet(
                 executable=sparrow_executable,
                 cancel_check=cancel_check,
             )
-        except SparrowError:
-            return None
         return _rebuild_sheet(
             bin_parts,
             candidate,
