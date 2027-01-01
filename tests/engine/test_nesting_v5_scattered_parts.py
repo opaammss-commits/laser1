@@ -1,0 +1,75 @@
+"""V5 regression coverage for the reported 10–15 scattered-part sheet inflation."""
+from __future__ import annotations
+
+import sys
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "engine"))
+
+from lasercalc_engine.nesting.optimizer import estimate_sheet_lower_bound, nest_parts_optimized
+from lasercalc_engine.nesting.placement_engine import nest_parts_multi_sheet
+from lasercalc_engine.nesting.geometry import Point2D
+from lasercalc_engine.nesting.grouping import PartGeometry
+from lasercalc_engine.nesting.topology import ValidatedContour
+
+
+def make_part(width: float, height: float, handle: str) -> PartGeometry:
+    pts = (Point2D(0, 0), Point2D(width, 0), Point2D(width, height),
+           Point2D(0, height), Point2D(0, 0))
+    contour = ValidatedContour(
+        points=pts, area_mm2=width * height,
+        bounds_mm=(0.0, 0.0, width, height),
+        source_entity_type="LWPOLYLINE", source_handle=handle,
+    )
+    return PartGeometry(outer=contour, internal_voids=())
+
+
+class V5ScatteredPartsRegressionTests(unittest.TestCase):
+    def setUp(self):
+        shapes = [(11, 9), (12, 8), (3, 9), (11, 12)]
+        self.parts = [
+            make_part(w, h, f"SCATTER-{i:02d}")
+            for i, (w, h) in enumerate(shapes * 3)
+        ]
+        self.settings = dict(
+            sheet_width_mm=20, sheet_height_mm=20,
+            edge_margin_mm=0, spacing_mm=0,
+            rotation_step_degrees=90,
+            max_candidates_per_part=5000,
+        )
+
+    def test_lower_bound_is_conservative_and_nonzero(self):
+        lower = estimate_sheet_lower_bound(
+            self.parts, sheet_width_mm=20, sheet_height_mm=20,
+            edge_margin_mm=0,
+        )
+        self.assertGreaterEqual(lower, 1)
+        self.assertLessEqual(lower, len(self.parts))
+
+    def test_optimizer_does_not_regress_source_order_sheet_count(self):
+        baseline = nest_parts_multi_sheet(self.parts, **self.settings)
+        optimized = nest_parts_optimized(self.parts, **self.settings)
+        self.assertLessEqual(len(optimized.sheets), len(baseline.sheets))
+        self.assertLessEqual(len(optimized.unplaced_parts), len(baseline.unplaced_parts))
+        self.assertEqual(optimized.layout_diagnostics, ())
+
+    def test_all_twelve_parts_are_accounted_for_exactly_once(self):
+        optimized = nest_parts_optimized(self.parts, **self.settings)
+        placed = [
+            item.source_part.outer.source_handle
+            for sheet in optimized.sheets for item in sheet.placements
+        ]
+        unplaced = [
+            self.parts[item.part_index].outer.source_handle
+            for item in optimized.unplaced_parts
+        ]
+        expected = [item.outer.source_handle for item in self.parts]
+        self.assertEqual(sorted(placed + unplaced), sorted(expected))
+        self.assertEqual(len(placed + unplaced), 12)
+        self.assertEqual(len(set(placed + unplaced)), 12)
+
+
+if __name__ == "__main__":
+    unittest.main()
