@@ -1,0 +1,248 @@
+"""Sparrow-backed multi-sheet optimizer with LaserCalc-owned validation.
+
+The existing bounded multi-sheet optimizer supplies a safe initial bin assignment.
+Sparrow then re-optimizes each bin and attempts bounded pairwise sheet consolidation.
+Every proposed result is transformed back into LaserCalc geometry and revalidated;
+Sparrow output is never trusted as the final geometry authority.
+"""
+from __future__ import annotations
+
+from dataclasses import replace
+from math import isfinite
+from typing import Callable, Sequence
+
+from lasercalc_engine.nesting.grouping import PartGeometry
+from lasercalc_engine.nesting.placement_config import build_sheet_usable_bounds
+from lasercalc_engine.nesting.placement_engine import (
+    LayoutValidationDiagnostic,
+    NestingCancelledError,
+    NestingResult,
+    SheetLayout,
+    UnplacedPart,
+    nest_parts_optimized,
+)
+from lasercalc_engine.nesting.placement_geometry import (
+    PlacedPartGeometry,
+    transform_part_geometry,
+    validate_placement_candidate,
+)
+from lasercalc_engine.nesting.sparrow_bridge import (
+    SparrowError,
+    SparrowStripResult,
+    run_sparrow_strip,
+)
+
+
+def _material_area(part: PartGeometry) -> float:
+    return max(0.0, part.outer.area_mm2 - sum(void.area_mm2 for void in part.internal_voids))
+
+
+def _rebuild_sheet(
+    parts: Sequence[PartGeometry],
+    solution: SparrowStripResult,
+    *,
+    sheet_index: int,
+    sheet_width_mm: float,
+    sheet_height_mm: float,
+    edge_margin_mm: float,
+    spacing_mm: float,
+) -> SheetLayout | None:
+    bounds = build_sheet_usable_bounds(sheet_width_mm, sheet_height_mm, edge_margin_mm)
+    if solution.strip_width_mm > bounds.width_mm + 1e-5:
+        return None
+    if len(solution.transforms) != len(parts):
+        return None
+
+    placed: list[PlacedPartGeometry] = []
+    for transform in solution.transforms:
+        if not 0 <= transform.part_index < len(parts):
+            return None
+        try:
+            candidate = transform_part_geometry(
+                parts[transform.part_index],
+                rotation_degrees=transform.rotation_degrees,
+                offset_x_mm=transform.offset_x_mm,
+                offset_y_mm=transform.offset_y_mm,
+            )
+            checked = validate_placement_candidate(
+                candidate,
+                sheet_bounds=bounds,
+                spacing_mm=spacing_mm,
+                placed_parts=tuple(placed),
+            )
+        except (TypeError, ValueError):
+            return None
+        if not checked.valid:
+            return None
+        placed.append(candidate)
+
+    usable_area = bounds.width_mm * bounds.height_mm
+    material_area = sum(_material_area(item.source_part) for item in placed)
+    return SheetLayout(
+        sheet_index=sheet_index,
+        usable_bounds=bounds,
+        placements=tuple(placed),
+        usable_area_mm2=usable_area,
+        material_area_mm2=material_area,
+        waste_area_mm2=max(0.0, usable_area - material_area),
+    )
+
+
+def nest_parts_sparrow_multisheet(
+    parts: tuple[PartGeometry, ...] | list[PartGeometry],
+    *,
+    sheet_width_mm: float,
+    sheet_height_mm: float,
+    edge_margin_mm: float,
+    spacing_mm: float,
+    rotation_step_degrees: float,
+    max_merge_attempts: int = 12,
+    sparrow_time_limit_seconds: int = 3,
+    sparrow_workers: int | None = None,
+    sparrow_executable: str | None = None,
+    cancel_check: Callable[[], bool] | None = None,
+    progress_callback: Callable[[int, int], None] | None = None,
+    placement_snapshot_callback: Callable[[int, int, str, tuple[tuple[object, ...], ...], int], None] | None = None,
+    **baseline_options: object,
+) -> NestingResult:
+    """Run Sparrow on baseline sheet bins, then attempt bounded bin consolidation.
+
+    The baseline allocator is retained as a feasibility fallback during V6
+    qualification. A Sparrow proposal is accepted only after independent checks.
+    """
+    if isinstance(max_merge_attempts, bool) or not isinstance(max_merge_attempts, int) or not 0 <= max_merge_attempts <= 100:
+        raise ValueError("max_merge_attempts must be an integer between 0 and 100")
+    if isinstance(sparrow_time_limit_seconds, bool) or not isinstance(sparrow_time_limit_seconds, int) or not 1 <= sparrow_time_limit_seconds <= 60:
+        raise ValueError("sparrow_time_limit_seconds must be an integer between 1 and 60")
+
+    baseline = nest_parts_optimized(
+        parts,
+        cancel_check=cancel_check,
+        progress_callback=progress_callback,
+        placement_snapshot_callback=placement_snapshot_callback,
+        sheet_width_mm=sheet_width_mm,
+        sheet_height_mm=sheet_height_mm,
+        edge_margin_mm=edge_margin_mm,
+        spacing_mm=spacing_mm,
+        rotation_step_degrees=rotation_step_degrees,
+        **baseline_options,
+    )
+    if not baseline.sheets or cancel_check is not None and cancel_check():
+        if cancel_check is not None and cancel_check():
+            raise NestingCancelledError("Nesting job cancelled")
+        return baseline
+
+    bins: list[tuple[PartGeometry, ...]] = [
+        tuple(placed.source_part for placed in sheet.placements)
+        for sheet in baseline.sheets
+    ]
+    layouts: list[SheetLayout] = list(baseline.sheets)
+
+    def solve_bin(bin_parts: tuple[PartGeometry, ...], sheet_index: int) -> SheetLayout | None:
+        if cancel_check is not None and cancel_check():
+            raise NestingCancelledError("Nesting job cancelled")
+        if not bin_parts:
+            return None
+        try:
+            candidate = run_sparrow_strip(
+                bin_parts,
+                strip_height_mm=sheet_height_mm - 2.0 * edge_margin_mm,
+                spacing_mm=spacing_mm,
+                rotation_step_degrees=rotation_step_degrees,
+                time_limit_seconds=sparrow_time_limit_seconds,
+                seed=sheet_index + 20270102,
+                workers=sparrow_workers,
+                executable=sparrow_executable,
+                cancel_check=cancel_check,
+            )
+        except SparrowError:
+            return None
+        return _rebuild_sheet(
+            bin_parts,
+            candidate,
+            sheet_index=sheet_index,
+            sheet_width_mm=sheet_width_mm,
+            sheet_height_mm=sheet_height_mm,
+            edge_margin_mm=edge_margin_mm,
+            spacing_mm=spacing_mm,
+        )
+
+    # Re-optimize each existing sheet without changing the number of bins.
+    for index, bin_parts in enumerate(bins):
+        candidate = solve_bin(bin_parts, index)
+        if candidate is not None:
+            layouts[index] = candidate
+
+    # Try consolidating the least-filled sheets first. Each accepted merge
+    # strictly reduces the sheet count; attempts and per-attempt time are bounded.
+    attempts = 0
+    while len(bins) > 1 and attempts < max_merge_attempts:
+        if cancel_check is not None and cancel_check():
+            raise NestingCancelledError("Nesting job cancelled")
+        order = sorted(
+            range(len(layouts)),
+            key=lambda i: (
+                layouts[i].material_area_mm2 / max(layouts[i].usable_area_mm2, 1e-9),
+                i,
+            ),
+        )
+        merged = False
+        for left_pos in range(len(order)):
+            for right_pos in range(left_pos + 1, len(order)):
+                if attempts >= max_merge_attempts:
+                    break
+                left, right = order[left_pos], order[right_pos]
+                attempts += 1
+                combined = bins[left] + bins[right]
+                candidate = solve_bin(combined, attempts + 1000)
+                if candidate is None:
+                    continue
+                # Reassign stable sheet indices after removing the second bin.
+                bins[left] = combined
+                bins.pop(right)
+                layouts[left] = replace(candidate, sheet_index=left)
+                layouts.pop(right)
+                layouts = [replace(item, sheet_index=i) for i, item in enumerate(layouts)]
+                merged = True
+                break
+            if merged or attempts >= max_merge_attempts:
+                break
+        if not merged:
+            break
+
+    diagnostics: list[LayoutValidationDiagnostic] = []
+    final_layouts: list[SheetLayout] = []
+    for sheet_index, layout in enumerate(layouts):
+        bounds = layout.usable_bounds
+        checked_parts: list[PlacedPartGeometry] = []
+        for placement_index, placement in enumerate(layout.placements):
+            validation = validate_placement_candidate(
+                placement,
+                sheet_bounds=bounds,
+                spacing_mm=spacing_mm,
+                placed_parts=tuple(checked_parts),
+            )
+            for diagnostic in validation.diagnostics:
+                diagnostics.append(LayoutValidationDiagnostic(
+                    sheet_index, placement_index, diagnostic.code, diagnostic.message
+                ))
+            checked_parts.append(placement)
+        final_layouts.append(replace(layout, sheet_index=sheet_index))
+
+    # If any final validation unexpectedly fails, return the untouched baseline.
+    if diagnostics:
+        return baseline
+
+    if placement_snapshot_callback is not None:
+        placement_snapshot_callback(
+            len(parts), len(parts), "sparrow_v6_final",
+            tuple(tuple(sheet.placements) for sheet in final_layouts),
+            baseline.candidate_evaluations,
+        )
+
+    return NestingResult(
+        sheets=tuple(final_layouts),
+        unplaced_parts=baseline.unplaced_parts,
+        candidate_evaluations=baseline.candidate_evaluations,
+        layout_diagnostics=(),
+    )
