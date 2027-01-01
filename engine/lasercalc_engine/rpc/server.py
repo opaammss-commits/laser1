@@ -658,8 +658,11 @@ class RpcServer:
                 if "max_optimization_strategies" in settings:
                     kwargs["max_optimization_strategies"] = settings["max_optimization_strategies"]
 
+                last_progress_percent = [30]
+
                 def placement_progress(index: int, total: int) -> None:
                     percent = 30 + int((index / max(total, 1)) * 50)
+                    last_progress_percent[0] = percent
                     notify("optimization", percent, "running", f"Comparing layout strategies: {index} of {total} part evaluations")
 
                 last_snapshot_emit = [0.0]
@@ -741,7 +744,7 @@ class RpcServer:
                     handle.publish_snapshot(sequence, strategy, placed_count == total)
                     notify(
                         "live_placement",
-                        30 + int((index / max(total, 1)) * 50),
+                        last_progress_percent[0],
                         "running",
                         f"{strategy}: {placed_count} parts placed across {len(snapshot_sheets)} sheets",
                         {
