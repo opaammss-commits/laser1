@@ -13,6 +13,9 @@ on:
     paths:
       - installer/BUILD_FIRST_PREVIEW
       - .github/workflows/release-windows.yml
+      - engine/build_sidecar.py
+      - engine/lasercalc_engine/nesting/sparrow_bridge.py
+      - engine/licenses/**
 
 jobs:
   build-windows:
