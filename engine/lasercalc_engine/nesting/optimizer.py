@@ -13,8 +13,8 @@ from lasercalc_engine.nesting.placement_engine import (
     nest_parts_multi_sheet,
 )
 
-DEFAULT_OPTIMIZATION_STRATEGIES = 5
-MAX_OPTIMIZATION_STRATEGIES = 5
+DEFAULT_OPTIMIZATION_STRATEGIES = 9
+MAX_OPTIMIZATION_STRATEGIES = 9
 DEFAULT_MAX_TOTAL_CANDIDATE_EVALUATIONS = 2_000_000
 MAX_TOTAL_CANDIDATE_EVALUATIONS = 20_000_000
 
@@ -56,6 +56,10 @@ def _strategies(parts: Sequence[PartGeometry]) -> tuple[tuple[str, tuple[int, ..
         ("longest_side", tuple(sorted(indices, key=lambda i: (-metrics[i][2], -metrics[i][0], i)))),
         ("perimeter", tuple(sorted(indices, key=lambda i: (-metrics[i][1], -metrics[i][0], i)))),
         ("compactness", tuple(sorted(indices, key=lambda i: (metrics[i][3], -metrics[i][0], i)))),
+        ("smallest_area", tuple(sorted(indices, key=lambda i: (metrics[i][0], -metrics[i][1], i)))),
+        ("shortest_side", tuple(sorted(indices, key=lambda i: (metrics[i][2], -metrics[i][0], i)))),
+        ("thin_parts_first", tuple(sorted(indices, key=lambda i: (-metrics[i][3], -metrics[i][1], i)))),
+        ("perimeter_first", tuple(sorted(indices, key=lambda i: (-metrics[i][1], metrics[i][0], i)))),
     )
     seen: set[tuple[int, ...]] = set()
     unique = []
