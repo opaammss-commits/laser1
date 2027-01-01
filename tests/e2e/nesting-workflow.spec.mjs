@@ -88,7 +88,7 @@ describe('LaserCalc Nesting V3 end-to-end workflow', () => {
     await quantities[1].setValue('20');
     await byTestId('nesting-setting-sheet_width_mm').setValue('100');
     await byTestId('nesting-setting-sheet_height_mm').setValue('100');
-    await byTestId('nesting-optimization-effort').selectByAttribute('value', '3');
+    await byTestId('nesting-optimization-effort').selectByAttribute('value', '5');
 
     await browser.waitUntil(async () => (await $$('[data-testid^="nesting-layer-operation-"]')).length === 5, {
       timeout: 15000,
@@ -119,6 +119,10 @@ describe('LaserCalc Nesting V3 end-to-end workflow', () => {
       await button.click();
       return true;
     }, { timeout: 60000, interval: 100, timeoutMsg: 'A complete live layout was never available for operator acceptance' });
+    await browser.waitUntil(async () => {
+      const body = await $('body').getText();
+      return body.includes('درخواست تأیید ارسال شد') || body.includes('چیدمان زنده‌ای که تأیید کردی');
+    }, { timeout: 10000, interval: 100, timeoutMsg: 'The UI did not acknowledge the operator acceptance request' });
     await byTestId('nesting-result').waitForDisplayed({ timeout: 60000 });
     assert.equal(await byTestId('nesting-live-preview').isDisplayed(), true,
       'the final live preview must remain mounted after completion to prevent a page-height collapse');
