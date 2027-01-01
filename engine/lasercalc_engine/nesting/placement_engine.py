@@ -87,22 +87,49 @@ def _part_material_area(part: PartGeometry) -> float:
 def _candidate_origins(
     bounds: SheetUsableBounds,
     placed: tuple[PlacedPartGeometry, ...],
+    candidate_points: tuple[Point2D, ...],
     candidate_width: float,
     candidate_height: float,
     spacing: float,
 ) -> tuple[tuple[float, float], ...]:
-    xs = {bounds.min_x_mm}
-    ys = {bounds.min_y_mm}
+    """Generate bottom-left, edge, and real contour-vertex alignment anchors.
+
+    Vertex anchors are candidates only; the independent polygon validator remains
+    authoritative for overlap, spacing, sheet bounds, and the no-hole rule.
+    """
+    origins: set[tuple[float, float]] = {(bounds.min_x_mm, bounds.min_y_mm)}
+    candidate_min_x = min(point.x_mm for point in candidate_points)
+    candidate_min_y = min(point.y_mm for point in candidate_points)
+    normalized = tuple(
+        (point.x_mm - candidate_min_x, point.y_mm - candidate_min_y)
+        for point in candidate_points
+    )
     for item in placed:
         min_x, min_y, max_x, max_y = item.bounds_mm
-        xs.add(max_x + spacing)
-        xs.add(min_x - candidate_width - spacing)
-        ys.add(max_y + spacing)
-        ys.add(min_y - candidate_height - spacing)
-    return tuple(sorted(
-        ((x, y) for x in xs for y in ys),
-        key=lambda point: (point[1], point[0]),
-    ))
+        # Stable edge-aligned anchors retained as a low-cost fallback.
+        origins.update({
+            (max_x + spacing, min_y),
+            (min_x, max_y + spacing),
+            (min_x - candidate_width - spacing, min_y),
+            (min_x, min_y - candidate_height - spacing),
+            (max_x + spacing, max_y + spacing),
+        })
+        # Align actual contour vertices. The validator rejects all colliding
+        # and under-spaced candidates, so concave boundaries remain safe.
+        for existing_point in item.outer_points:
+            for local_x, local_y in normalized:
+                origins.add((existing_point.x_mm - local_x - spacing, existing_point.y_mm - local_y))
+                origins.add((existing_point.x_mm - local_x + spacing, existing_point.y_mm - local_y))
+                origins.add((existing_point.x_mm - local_x, existing_point.y_mm - local_y - spacing))
+                origins.add((existing_point.x_mm - local_x, existing_point.y_mm - local_y + spacing))
+    valid_range = tuple(
+        (x, y) for x, y in origins
+        if x >= bounds.min_x_mm - candidate_width - spacing
+        and y >= bounds.min_y_mm - candidate_height - spacing
+        and x <= bounds.max_x_mm + spacing
+        and y <= bounds.max_y_mm + spacing
+    )
+    return tuple(sorted(set(valid_range), key=lambda point: (point[1], point[0])))
 
 
 def _find_best_candidate(
@@ -123,7 +150,7 @@ def _find_best_candidate(
         )
         min_x, min_y, max_x, max_y = rotated.bounds_mm
         width, height = max_x - min_x, max_y - min_y
-        origins = _candidate_origins(bounds, placed, width, height, spacing)
+        origins = _candidate_origins(bounds, placed, rotated.outer_points, width, height, spacing)
         for anchor_x, anchor_y in origins:
             if evaluated % 128 == 0 and cancel_check is not None and cancel_check():
                 raise NestingCancelledError("Nesting job cancelled during candidate search")
