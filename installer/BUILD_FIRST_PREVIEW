@@ -24,3 +24,5 @@ Final V4 release-candidate source head: 866a9d469525ac824380c3054b6409bab1c65539
 
 
 Final V4 release candidate source head: bca009f56a8450fb786657be3e0d097ac0c13d66. This exact build contains the benchmark-validated five-strategy UI, exact visible-snapshot acceptance, V4 contour-contact candidate search with V3 baseline anchors, and scaled experimental nine-strategy backend budget. The UI intentionally exposes only the benchmark-validated 1/3/5 strategy levels. Build the offline Windows NSIS installer and run embedded WebView2 and clean-runner startup checks.
+
+V5 nesting release qualification source head: 8e71e4808a573c98d1099f154a806c814706f660. This QA build adds bounded multi-start optimization, sparse-sheet-first whole-layout repacking, area lower-bound early stopping, scattered-parts regression evidence, mixed/concave geometry coverage, and preserves the strict no-hole-nesting rule. Build the offline Windows x64 NSIS installer, inspect PE imports, verify embedded offline WebView2, record installer size and SHA-256, and run clean-runner silent-install/startup smoke checks. This is QA only; do not publish or merge.
