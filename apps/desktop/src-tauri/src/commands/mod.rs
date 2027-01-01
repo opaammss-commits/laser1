@@ -367,7 +367,7 @@ pub async fn accept_nesting_layout(
     if job_id.trim().is_empty() { return Err("Nesting job ID is required.".to_string()); }
     let sup = Arc::clone(supervisor.inner());
     tauri::async_runtime::spawn_blocking(move || {
-        sup.call("nesting.accept", serde_json::json!({"job_id": job_id}), Duration::from_secs(5))
+        sup.call("nesting.accept", serde_json::json!({"job_id": job_id, "snapshot_sequence": snapshot_sequence}), Duration::from_secs(5))
     })
     .await
     .map_err(|error| format!("Nesting acceptance task failed: {error}"))?
