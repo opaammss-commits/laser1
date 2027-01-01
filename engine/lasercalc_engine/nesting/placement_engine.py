@@ -77,7 +77,7 @@ class NestingResult:
 @dataclass(frozen=True, slots=True)
 class _Candidate:
     placement: PlacedPartGeometry
-    score: tuple[float, float, float, float, float]
+    score: tuple[float, float, float, float, float, float]
 
 
 def _outer_polygon(placement: PlacedPartGeometry) -> Polygon:
@@ -232,8 +232,19 @@ def _find_best_candidate(
             if not validation.valid:
                 continue
             bx1, by1, bx2, by2 = candidate.bounds_mm
-            # Compact toward the bottom-left, then use rotation as a stable tie-break.
-            score = (by2, bx2, by1, bx1, angle)
+            if placed:
+                envelope_min_x = min(item.bounds_mm[0] for item in placed)
+                envelope_min_y = min(item.bounds_mm[1] for item in placed)
+                envelope_max_x = max([bx2, *(item.bounds_mm[2] for item in placed)])
+                envelope_max_y = max([by2, *(item.bounds_mm[3] for item in placed)])
+                envelope_min_x = min(envelope_min_x, bx1)
+                envelope_min_y = min(envelope_min_y, by1)
+            else:
+                envelope_min_x, envelope_min_y = bx1, by1
+                envelope_max_x, envelope_max_y = bx2, by2
+            envelope_area = (envelope_max_x - envelope_min_x) * (envelope_max_y - envelope_min_y)
+            # Prefer the smallest occupied envelope, then bottom-left stability.
+            score = (envelope_area, envelope_max_y, envelope_max_x, by1, bx1, angle)
             if best is None or score < best.score:
                 best = _Candidate(candidate, score)
     return (best.placement if best else None), evaluated, False
