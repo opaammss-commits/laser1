@@ -193,7 +193,7 @@ class NestingPlacementEngineTests(unittest.TestCase):
             edge_margin_mm=1,
             spacing_mm=0.1,
             rotation_step_degrees=90,
-            placement_snapshot_callback=lambda index, total, sheets: snapshots.append((index, total, sheets)),
+            placement_snapshot_callback=lambda index, total, sheets, evaluations: snapshots.append((index, total, sheets, evaluations)),
         )
         self.assertTrue(result.complete)
         self.assertEqual([item[0] for item in snapshots], [1, 2])
@@ -228,8 +228,8 @@ class NestingPlacementEngineTests(unittest.TestCase):
             spacing_mm=0.1,
             rotation_step_degrees=90,
             max_optimization_strategies=3,
-            placement_snapshot_callback=lambda index, total, strategy, sheets: snapshots.append(
-                (index, total, strategy, sheets)
+            placement_snapshot_callback=lambda index, total, strategy, sheets, evaluations: snapshots.append(
+                (index, total, strategy, sheets, evaluations)
             ),
         )
         self.assertTrue(result.complete)
