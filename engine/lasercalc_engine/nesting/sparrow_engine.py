@@ -7,6 +7,7 @@ Sparrow output is never trusted as the final geometry authority.
 """
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from typing import Callable, Sequence
 
@@ -214,7 +215,11 @@ def nest_parts_sparrow_multisheet(
     ]
     layouts: list[SheetLayout] = list(baseline.sheets)
 
-    def solve_bin(bin_parts: tuple[PartGeometry, ...], sheet_index: int) -> SheetLayout | None:
+    def solve_bin(
+        bin_parts: tuple[PartGeometry, ...],
+        sheet_index: int,
+        workers_override: int | None = None,
+    ) -> SheetLayout | None:
         if cancel_check is not None and cancel_check():
             raise NestingCancelledError("Nesting job cancelled")
         if not bin_parts:
@@ -226,7 +231,7 @@ def nest_parts_sparrow_multisheet(
                 rotation_step_degrees=rotation_step_degrees,
                 time_limit_seconds=sparrow_time_limit_seconds,
                 seed=sheet_index + 20270102,
-                workers=sparrow_workers,
+                workers=sparrow_workers if workers_override is None else workers_override,
                 executable=sparrow_executable,
                 cancel_check=cancel_check,
             )
@@ -240,13 +245,25 @@ def nest_parts_sparrow_multisheet(
             spacing_mm=spacing_mm,
         )
 
-    # A single-sheet job can spend its bounded Sparrow budget directly on
-    # quality. For multi-sheet jobs, preserve the proven baseline bins and
-    # spend Sparrow time only where a consolidation is geometrically possible.
+    # Sparrow re-optimizes every baseline bin in parallel. Each process is
+    # restricted to one native worker to avoid CPU oversubscription; the whole
+    # sheet portfolio runs with a bounded pool and deterministic per-sheet seeds.
     if len(bins) == 1:
         candidate = solve_bin(bins[0], 0)
         if candidate is not None:
             layouts[0] = candidate
+    elif bins:
+        with ThreadPoolExecutor(max_workers=min(4, len(bins))) as pool:
+            futures = {
+                index: pool.submit(solve_bin, bin_parts, index, 1)
+                for index, bin_parts in enumerate(bins)
+            }
+            for index in sorted(futures):
+                candidate = futures[index].result()
+                if candidate is not None:
+                    layouts[index] = candidate
+                if progress_callback is not None:
+                    progress_callback(index + 1, len(bins) + max_merge_attempts)
 
     # Give Sparrow a bounded second chance at parts the baseline allocator
     # could not place. Try the complete remainder first, then individual parts.
