@@ -185,11 +185,11 @@ class SparrowMultiSheetValidationTests(unittest.TestCase):
         )
         sparrow_candidate = run_sparrow_strip(
             parts,
-            strip_height_mm=10.0,
+            strip_height_mm=10.1,
             spacing_mm=0.0,
             rotation_step_degrees=90.0,
             time_limit_seconds=1,
-            seed=1001,
+            seed=20271103,
             executable=os.environ["LASERCALC_SPARROW_EXECUTABLE"],
         )
         rebuilt = _rebuild_sheet(
@@ -205,8 +205,8 @@ class SparrowMultiSheetValidationTests(unittest.TestCase):
         with patch("lasercalc_engine.nesting.sparrow_engine.nest_parts_optimized", return_value=baseline):
             result = nest_parts_sparrow_multisheet(
                 parts,
-                sheet_width_mm=10.0,
-                sheet_height_mm=10.0,
+                sheet_width_mm=10.1,
+                sheet_height_mm=10.1,
                 edge_margin_mm=0.0,
                 spacing_mm=0.0,
                 rotation_step_degrees=90.0,
