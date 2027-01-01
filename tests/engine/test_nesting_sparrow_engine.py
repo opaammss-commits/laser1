@@ -2,10 +2,14 @@ from __future__ import annotations
 
 import os
 import unittest
+from unittest.mock import patch
 
 from lasercalc_engine.nesting.geometry import Point2D
 from lasercalc_engine.nesting.grouping import PartGeometry, PartOperationPath
 from lasercalc_engine.nesting.sparrow_bridge import SparrowStripResult, SparrowTransform
+from lasercalc_engine.nesting.placement_config import build_sheet_usable_bounds
+from lasercalc_engine.nesting.placement_engine import NestingResult, SheetLayout
+from lasercalc_engine.nesting.placement_geometry import transform_part_geometry
 from lasercalc_engine.nesting.sparrow_engine import _rebuild_sheet, _shrink_layout_to_contents, nest_parts_sparrow_multisheet
 from lasercalc_engine.nesting.topology import ValidatedContour
 
@@ -148,35 +152,53 @@ class SparrowMultiSheetValidationTests(unittest.TestCase):
         os.environ.get("LASERCALC_SPARROW_EXECUTABLE"),
         "Sparrow executable is supplied by the V6 native CI workflow",
     )
-    def test_real_sparrow_reoptimizes_multiple_sheets_in_parallel(self) -> None:
-        def square9(handle: str) -> PartGeometry:
-            points = tuple(Point2D(x, y) for x, y in ((0, 0), (9, 0), (9, 9), (0, 9), (0, 0)))
+    def test_real_sparrow_consolidates_two_area_feasible_baseline_sheets(self) -> None:
+        def square5(handle: str) -> PartGeometry:
+            points = tuple(Point2D(x, y) for x, y in ((0, 0), (5, 0), (5, 5), (0, 5), (0, 0)))
             outer = ValidatedContour(
                 points=points,
-                area_mm2=81.0,
-                bounds_mm=(0.0, 0.0, 9.0, 9.0),
+                area_mm2=25.0,
+                bounds_mm=(0.0, 0.0, 5.0, 5.0),
                 source_entity_type="LWPOLYLINE",
                 source_handle=handle,
             )
             return PartGeometry(outer=outer, internal_voids=())
 
-        result = nest_parts_sparrow_multisheet(
-            (square9("P1"), square9("P2")),
-            sheet_width_mm=12.0,
-            sheet_height_mm=12.0,
-            edge_margin_mm=1.0,
-            spacing_mm=0.1,
-            rotation_step_degrees=90.0,
-            max_merge_attempts=0,
-            sparrow_time_limit_seconds=1,
-            sparrow_executable=os.environ["LASERCALC_SPARROW_EXECUTABLE"],
-            sheet_mode="fixed",
-            max_optimization_strategies=1,
-            max_total_candidate_evaluations=1000,
+        parts = (square5("P1"), square5("P2"))
+        bounds = build_sheet_usable_bounds(10.0, 10.0, 0.0)
+        baseline_sheets = tuple(
+            SheetLayout(
+                sheet_index=index,
+                usable_bounds=bounds,
+                placements=(transform_part_geometry(part, rotation_degrees=0.0, offset_x_mm=0.0, offset_y_mm=0.0),),
+                usable_area_mm2=100.0,
+                material_area_mm2=25.0,
+                waste_area_mm2=75.0,
+            )
+            for index, part in enumerate(parts)
         )
+        baseline = NestingResult(
+            sheets=baseline_sheets,
+            unplaced_parts=(),
+            candidate_evaluations=0,
+            layout_diagnostics=(),
+        )
+        with patch("lasercalc_engine.nesting.sparrow_engine.nest_parts_optimized", return_value=baseline):
+            result = nest_parts_sparrow_multisheet(
+                parts,
+                sheet_width_mm=10.0,
+                sheet_height_mm=10.0,
+                edge_margin_mm=0.0,
+                spacing_mm=0.0,
+                rotation_step_degrees=90.0,
+                max_merge_attempts=1,
+                sparrow_time_limit_seconds=1,
+                sparrow_executable=os.environ["LASERCALC_SPARROW_EXECUTABLE"],
+                sheet_mode="fixed",
+            )
         self.assertTrue(result.complete)
-        self.assertEqual(len(result.sheets), 2)
-        self.assertEqual(sum(len(sheet.placements) for sheet in result.sheets), 2)
+        self.assertEqual(len(result.sheets), 1)
+        self.assertEqual(len(result.sheets[0].placements), 2)
 
 
 if __name__ == "__main__":
