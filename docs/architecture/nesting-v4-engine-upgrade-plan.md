@@ -6,8 +6,8 @@ Baseline: Nesting V3 Phase 9.
 V4 is a QA candidate, not yet a release. SmartCAD parity has not been established.
 
 ## Implemented in the current candidate
-- Deterministic nine-order multi-start optimization with an aggregate candidate-evaluation budget.
-- Candidate generation from actual contour-vertex alignments plus the retained V3 axis-aligned edge-anchor baseline.
+- Deterministic multi-start optimization with a balanced five-order default and an optional nine-order high-effort mode, under an aggregate candidate-evaluation budget.
+- Candidate generation from actual contour-vertex and vertex-to-edge/edge-to-vertex contact anchors, with a prioritized V3 axis-aligned edge-anchor baseline.
 - Deterministic sampling and a hard cap of 4,096 generated contour anchors per candidate search.
 - Every candidate continues to pass the independent polygon collision and sheet-boundary validator.
 - The solid outer contour remains the collision obstacle; internal voids are never available nesting space.
@@ -26,7 +26,7 @@ V4 is a QA candidate, not yet a release. SmartCAD parity has not been establishe
 - Keep candidate generation bounded for dense flattened curves and reject oversized preview payloads.
 
 ## Current search strategy and limitations
-V4 currently uses bounded contour-vertex candidate generation and nine deterministic input-order heuristics. It is a stronger search than V3's edge-only candidate generator, but it is not a full No-Fit Polygon implementation and is not a proof of global optimality. The candidate generator and multi-start search must be benchmarked on identical inputs before claiming a quality improvement. No SmartCAD parity or superiority claim is allowed without a direct controlled comparison.
+V4 currently uses bounded contour-contact candidate generation and five deterministic input-order heuristics by default (up to nine in high-effort mode). It is a stronger search than V3's edge-only candidate generator, but it is not a full No-Fit Polygon implementation and is not a proof of global optimality. The candidate generator and multi-start search must be benchmarked on identical inputs before claiming a quality improvement. No SmartCAD parity or superiority claim is allowed without a direct controlled comparison.
 
 ## Benchmark plan
 `engine/benchmarks/benchmark_nesting_v4.py` compares:
