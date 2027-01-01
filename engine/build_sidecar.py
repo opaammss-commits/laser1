@@ -65,6 +65,8 @@ def main() -> int:
             ROOT / "licenses" / "Jagua-rs-MPL-2.0.txt",
             ROOT / "licenses" / "THIRD_PARTY_NOTICES.md",
             ROOT / "licenses" / "jagua-rs-v1.0.0-source.zip",
+            ROOT / "licenses" / "RUST_DEPENDENCIES.json",
+            ROOT / "licenses" / "rust-vendor-source.zip",
         )
         missing_licenses = [str(path) for path in license_sources if not path.is_file()]
         if missing_licenses:
