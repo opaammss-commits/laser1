@@ -16,6 +16,7 @@ from lasercalc_engine.nesting import (
 from lasercalc_engine.nesting.geometry import Point2D
 from lasercalc_engine.nesting.grouping import PartGeometry
 from lasercalc_engine.nesting.topology import ValidatedContour
+from lasercalc_engine.nesting.placement_engine import build_result_from_accepted_snapshot
 
 
 def rectangle(width, height, handle):
@@ -200,6 +201,22 @@ class NestingPlacementEngineTests(unittest.TestCase):
         self.assertEqual([sum(len(sheet) for sheet in item[2]) for item in snapshots], [1, 2])
         self.assertIsInstance(snapshots[-1][2], tuple)
         self.assertIsInstance(snapshots[-1][2][0], tuple)
+
+    def test_accepted_snapshot_is_revalidated_and_preserved_exactly(self):
+        result = self.run_nesting([part(10, 10, "A"), part(8, 12, "B")])
+        frozen = build_result_from_accepted_snapshot(
+            tuple(tuple(sheet.placements) for sheet in result.sheets),
+            sheet_width_mm=40,
+            sheet_height_mm=40,
+            edge_margin_mm=2,
+            spacing_mm=1,
+        )
+        self.assertTrue(frozen.complete)
+        self.assertEqual(
+            tuple(tuple(sheet.placements) for sheet in frozen.sheets),
+            tuple(tuple(sheet.placements) for sheet in result.sheets),
+        )
+        self.assertEqual(frozen.layout_diagnostics, ())
 
     def test_optimizer_forwards_live_snapshots_with_strategy_name(self):
         snapshots = []
