@@ -693,6 +693,9 @@ export interface NestingFileInput {
 }
 
 export interface NestingSettings {
+  sheet_mode: 'fixed' | 'auto';
+  bed_width_mm: number;
+  bed_height_mm: number;
   sheet_width_mm: number;
   sheet_height_mm: number;
   edge_margin_mm: number;
