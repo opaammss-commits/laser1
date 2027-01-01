@@ -139,6 +139,28 @@ def build_result_from_accepted_snapshot(
     )
 
 
+def _edge_candidate_origins(
+    bounds: SheetUsableBounds,
+    placed: tuple[PlacedPartGeometry, ...],
+    candidate_width: float,
+    candidate_height: float,
+    spacing: float,
+) -> tuple[tuple[float, float], ...]:
+    """Original V3 axis-aligned edge-anchor generator, retained for benchmarks."""
+    xs = {bounds.min_x_mm}
+    ys = {bounds.min_y_mm}
+    for item in placed:
+        min_x, min_y, max_x, max_y = item.bounds_mm
+        xs.add(max_x + spacing)
+        xs.add(min_x - candidate_width - spacing)
+        ys.add(max_y + spacing)
+        ys.add(min_y - candidate_height - spacing)
+    return tuple(sorted(
+        ((x, y) for x in xs for y in ys),
+        key=lambda point: (point[1], point[0]),
+    ))
+
+
 def _candidate_origins(
     bounds: SheetUsableBounds,
     placed: tuple[PlacedPartGeometry, ...],
@@ -203,6 +225,7 @@ def _find_best_candidate(
     angles: tuple[float, ...],
     spacing: float,
     max_candidates: int,
+    candidate_generation_mode: str = "contour_vertex",
     cancel_check: Callable[[], bool] | None = None,
 ) -> tuple[PlacedPartGeometry | None, int, bool]:
     best: _Candidate | None = None
@@ -213,7 +236,11 @@ def _find_best_candidate(
         )
         min_x, min_y, max_x, max_y = rotated.bounds_mm
         width, height = max_x - min_x, max_y - min_y
-        origins = _candidate_origins(bounds, placed, rotated.outer_points, width, height, spacing)
+        origins = (
+            _edge_candidate_origins(bounds, placed, width, height, spacing)
+            if candidate_generation_mode == "edge"
+            else _candidate_origins(bounds, placed, rotated.outer_points, width, height, spacing)
+        )
         for anchor_x, anchor_y in origins:
             if evaluated % 128 == 0 and cancel_check is not None and cancel_check():
                 raise NestingCancelledError("Nesting job cancelled during candidate search")
@@ -254,6 +281,7 @@ def nest_parts_multi_sheet(
     cancel_check: Callable[[], bool] | None = None,
     progress_callback: Callable[[int, int], None] | None = None,
     placement_snapshot_callback: Callable[[int, int, tuple[tuple[PlacedPartGeometry, ...], ...], int], None] | None = None,
+    candidate_generation_mode: str = "contour_vertex",
 ) -> NestingResult:
     """Place parts in deterministic order across as many sheets as required.
 
@@ -271,6 +299,8 @@ def nest_parts_multi_sheet(
         raise PlacementGeometryError(
             f"max_candidates_per_part must be between 1 and {MAX_CANDIDATES_PER_PART}"
         )
+    if candidate_generation_mode not in {"edge", "contour_vertex"}:
+        raise PlacementGeometryError("candidate_generation_mode must be 'edge' or 'contour_vertex'")
     try:
         bounds = build_sheet_usable_bounds(sheet_width_mm, sheet_height_mm, edge_margin_mm)
         spacing = validate_part_spacing_mm(spacing_mm)
@@ -298,6 +328,7 @@ def nest_parts_multi_sheet(
                 angles=angles,
                 spacing=spacing,
                 max_candidates=max_candidates_per_part - (total_evaluations - part_start_evaluations),
+                candidate_generation_mode=candidate_generation_mode,
                 cancel_check=cancel_check,
             )
             total_evaluations += evaluated
