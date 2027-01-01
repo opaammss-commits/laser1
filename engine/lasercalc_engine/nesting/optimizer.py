@@ -73,6 +73,7 @@ def nest_parts_optimized(
     max_total_candidate_evaluations: int = DEFAULT_MAX_TOTAL_CANDIDATE_EVALUATIONS,
     cancel_check: Callable[[], bool] | None = None,
     progress_callback: Callable[[int, int], None] | None = None,
+    placement_snapshot_callback: Callable[[int, int, str, tuple[tuple[object, ...], ...]], None] | None = None,
     **placement_options: object,
 ) -> NestingResult:
     """Compare deterministic ordering heuristics under one aggregate search budget."""
@@ -113,10 +114,15 @@ def nest_parts_optimized(
             if progress_callback is not None:
                 progress_callback(strategy_index * max(count, 1) + index, total)
 
+        def report_snapshot(index: int, count: int, sheets: tuple[tuple[object, ...], ...]) -> None:
+            if placement_snapshot_callback is not None:
+                placement_snapshot_callback(index, count, _name, sheets)
+
         result = nest_parts_multi_sheet(
             ordered_parts,
             cancel_check=cancel_check,
             progress_callback=report_progress,
+            placement_snapshot_callback=report_snapshot if placement_snapshot_callback is not None else None,
             **placement_options,
         )
         total_candidate_evaluations += result.candidate_evaluations
