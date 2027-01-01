@@ -220,6 +220,20 @@ class NestingPlacementEngineTests(unittest.TestCase):
         self.assertTrue(all(item[2] for item in snapshots))
         self.assertTrue(all(isinstance(item[3], tuple) for item in snapshots))
 
+    def test_budget_exhaustion_on_occupied_sheet_still_checks_fresh_sheet(self):
+        result = nest_parts_multi_sheet(
+            [part(30, 30, "A"), part(30, 30, "B")],
+            sheet_width_mm=40,
+            sheet_height_mm=40,
+            edge_margin_mm=1,
+            spacing_mm=0,
+            rotation_step_degrees=90,
+            max_candidates_per_part=1,
+        )
+        self.assertTrue(result.complete)
+        self.assertEqual(len(result.sheets), 2)
+        self.assertEqual(sum(len(sheet.placements) for sheet in result.sheets), 2)
+
     def test_optimizer_stops_on_exact_operator_approved_strategy(self):
         approved = {"strategy": None}
         progress = []
