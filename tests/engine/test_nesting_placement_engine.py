@@ -239,6 +239,7 @@ class NestingPlacementEngineTests(unittest.TestCase):
             progress_callback=lambda index, total: progress.append((index, total)),
             placement_snapshot_callback=snapshot,
             accept_check=lambda: approved["strategy"],
+            accept_finalize=lambda: approved["strategy"],
         )
         self.assertTrue(result.complete)
         self.assertIsNotNone(approved["strategy"])
