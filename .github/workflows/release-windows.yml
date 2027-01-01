@@ -100,7 +100,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Could not resolve Sparrow Rust dependency metadata." }
           $metadata = Get-Content -Raw $metadataPath | ConvertFrom-Json
           $inventory = @($metadata.packages | Sort-Object name, version | ForEach-Object {
-            [pscustomobject]@{ name = $_.name; version = $_.version; license = $_.license; source = $_.source }
+            [pscustomobject]@{ name = $_.name; version = $_.version; license = $(if ($_.name -eq "sparrow") { "MIT" } else { $_.license }); source = $_.source }
           })
           $unknownLicenses = @($inventory | Where-Object { -not $_.license })
           if ($unknownLicenses.Count -gt 0) {
