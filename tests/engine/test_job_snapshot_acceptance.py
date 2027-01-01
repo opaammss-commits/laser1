@@ -7,7 +7,7 @@ from lasercalc_engine.rpc.jobs import JobHandle, JobRegistry
 
 
 class JobSnapshotAcceptanceTests(unittest.TestCase):
-    def test_only_latest_complete_snapshot_can_be_accepted(self):
+    def test_any_displayed_complete_snapshot_can_be_accepted_once(self):
         handle = JobHandle("job-1")
         handle.publish_snapshot(1, "largest_area", False)
         self.assertEqual(handle.accept_snapshot(1), (False, None))
