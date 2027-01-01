@@ -543,12 +543,21 @@ class RpcServer:
         handle = self._jobs.register(job_id)
         self._send_result(req_id, {"job_id": job_id, "status": "accepted", "schema_version": "nesting-result-v1"})
 
-        def notify(stage: str, percent: int, status: str = "running", message: str = "") -> None:
-            self._send_notification("job.progress", {
+        def notify(
+            stage: str,
+            percent: int,
+            status: str = "running",
+            message: str = "",
+            snapshot: dict[str, Any] | None = None,
+        ) -> None:
+            payload = {
                 "job_id": job_id, "job_type": "nesting", "stage": stage,
                 "percent": max(0, min(100, int(percent))), "status": status,
                 "message": message,
-            })
+            }
+            if snapshot is not None:
+                payload["snapshot"] = snapshot
+            self._send_notification("job.progress", payload)
 
         def finish_cancelled(message: str) -> None:
             notify("cancelled", 100, "cancelled", message)
@@ -635,10 +644,84 @@ class RpcServer:
                     percent = 30 + int((index / max(total, 1)) * 50)
                     notify("optimization", percent, "running", f"Comparing layout strategies: {index} of {total} part evaluations")
 
+                last_snapshot_emit = [0.0]
+
+                def placement_snapshot(index: int, total: int, strategy: str, working_sheets: tuple[tuple[Any, ...], ...]) -> None:
+                    # Batch real placement updates to keep IPC and WebView rendering responsive.
+                    now = time.monotonic()
+                    if now - last_snapshot_emit[0] < 0.12 and index < total:
+                        return
+                    last_snapshot_emit[0] = now
+                    sheet_width = float(settings["sheet_width_mm"])
+                    sheet_height = float(settings["sheet_height_mm"])
+                    margin = float(settings["edge_margin_mm"])
+                    usable_bounds = {
+                        "min_x_mm": margin, "min_y_mm": margin,
+                        "max_x_mm": sheet_width - margin, "max_y_mm": sheet_height - margin,
+                    }
+                    usable_area = max(0.0, (sheet_width - 2 * margin) * (sheet_height - 2 * margin))
+                    snapshot_sheets = []
+                    placed_count = 0
+                    material_total = 0.0
+                    for sheet_index, sheet_placements in enumerate(working_sheets):
+                        parts = []
+                        material_area = 0.0
+                        for placed in sheet_placements:
+                            source = placed.source_part
+                            material_area += max(0.0, source.outer.area_mm2 - sum(v.area_mm2 for v in source.internal_voids))
+                            parts.append({
+                                "source_file_name": source.outer.source_file_name,
+                                "source_entity_handle": source.outer.source_handle,
+                                "source_layer": source.outer.source_layer,
+                                "source_index": source.outer.source_index,
+                                "rotation_degrees": placed.rotation_degrees,
+                                "offset_x_mm": placed.offset_x_mm,
+                                "offset_y_mm": placed.offset_y_mm,
+                                "bounds_mm": list(placed.bounds_mm),
+                                "outer_points": [{"x_mm": point.x_mm, "y_mm": point.y_mm} for point in placed.outer_points],
+                                "internal_voids": [
+                                    [{"x_mm": point.x_mm, "y_mm": point.y_mm} for point in contour]
+                                    for contour in placed.internal_voids
+                                ],
+                                "operation_paths": [
+                                    {"operation": operation.operation, "source_layer": operation.source_layer,
+                                     "source_entity_handle": operation.source_handle, "closed": operation.closed,
+                                     "points": [{"x_mm": point.x_mm, "y_mm": point.y_mm} for point in operation.points]}
+                                    for operation in placed.operation_paths
+                                ],
+                            })
+                        placed_count += len(parts)
+                        material_total += material_area
+                        waste = max(0.0, usable_area - material_area)
+                        snapshot_sheets.append({
+                            "sheet_index": sheet_index,
+                            "usable_bounds": usable_bounds,
+                            "usable_area_mm2": usable_area,
+                            "material_area_mm2": material_area,
+                            "waste_area_mm2": waste,
+                            "waste_percent": (waste / usable_area * 100.0) if usable_area else 0.0,
+                            "parts": parts,
+                        })
+                    notify(
+                        "live_placement",
+                        30 + int((index / max(total, 1)) * 50),
+                        "running",
+                        f"{strategy}: {placed_count} parts placed across {len(snapshot_sheets)} sheets",
+                        {
+                            "sequence": index,
+                            "strategy": strategy,
+                            "placed_part_count": placed_count,
+                            "sheet_count": len(snapshot_sheets),
+                            "material_area_mm2": material_total,
+                            "sheets": snapshot_sheets,
+                        },
+                    )
+
                 result = nest_parts_optimized(
                     imported_parts,
                     cancel_check=handle.is_cancelled,
                     progress_callback=placement_progress,
+                    placement_snapshot_callback=placement_snapshot,
                     **kwargs,
                 )
                 if handle.is_cancelled():
