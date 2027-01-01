@@ -220,6 +220,34 @@ class NestingPlacementEngineTests(unittest.TestCase):
         self.assertTrue(all(item[2] for item in snapshots))
         self.assertTrue(all(isinstance(item[3], tuple) for item in snapshots))
 
+    def test_optimizer_stops_on_exact_operator_approved_strategy(self):
+        approved = {"strategy": None}
+        progress = []
+
+        def snapshot(index, total, strategy, sheets):
+            if index == total and sum(len(sheet) for sheet in sheets) == total:
+                approved["strategy"] = strategy
+
+        result = nest_parts_optimized(
+            [part(10, 10, "A"), part(8, 12, "B")],
+            sheet_width_mm=40,
+            sheet_height_mm=40,
+            edge_margin_mm=1,
+            spacing_mm=0.1,
+            rotation_step_degrees=90,
+            max_optimization_strategies=5,
+            progress_callback=lambda index, total: progress.append((index, total)),
+            placement_snapshot_callback=snapshot,
+            accept_check=lambda: approved["strategy"],
+        )
+        self.assertTrue(result.complete)
+        self.assertIsNotNone(approved["strategy"])
+        self.assertEqual(len(progress), 2)
+        self.assertEqual(
+            {placed.source_part.outer.source_handle for sheet in result.sheets for placed in sheet.placements},
+            {"A", "B"},
+        )
+
     def test_cancellation_is_checked_before_and_during_candidate_search(self):
         checks = []
         def cancel_after_first_check():
