@@ -84,8 +84,8 @@ def _metrics(result, elapsed: float) -> dict[str, float | int]:
 def main() -> None:
     parts = fixtures()
     options = {
-        "sheet_width_mm": 600,
-        "sheet_height_mm": 900,
+        "sheet_width_mm": 250,
+        "sheet_height_mm": 250,
         "edge_margin_mm": 5,
         "spacing_mm": 1,
         "rotation_step_degrees": 90,
@@ -99,7 +99,7 @@ def main() -> None:
     optimized = nest_parts_optimized(parts, max_optimization_strategies=12, **options)
     optimized_time = time.perf_counter() - started
 
-    print("Nesting benchmark: 12 mixed convex/concave/thin parts; sheet 600x900 mm")
+    print("Nesting benchmark: 12 mixed convex/concave/thin parts; sheet 250x250 mm")
     print("single-start:", _metrics(baseline, baseline_time))
     print("V4 NFP + multi-start:", _metrics(optimized, optimized_time))
     print("V4 complete:", optimized.complete)
