@@ -621,7 +621,7 @@ export function NestingView() {
       </div>
 
       {liveSnapshot && (
-        <section data-testid="nesting-live-preview" data-sequence={liveSnapshot.sequence} className="space-y-4" aria-live="polite">
+        <section data-testid="nesting-live-preview" data-sequence={liveSnapshot.sequence} className="space-y-4" style={{ overflowAnchor: 'none' }} aria-live="polite">
           <div className={panelClass}>
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
