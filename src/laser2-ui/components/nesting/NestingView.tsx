@@ -150,6 +150,7 @@ export function NestingView() {
   const [result, setResult] = useState<NestingRunResult | null>(null);
   const [busy, setBusy] = useState(false);
   const [acceptingLayout, setAcceptingLayout] = useState(false);
+  const [acceptRequested, setAcceptRequested] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const activeJobIdRef = useRef<string | null>(null);
@@ -267,6 +268,7 @@ export function NestingView() {
     setNotice(null);
     setResult(null);
     setLiveSnapshot(undefined);
+    setAcceptRequested(false);
     if (!files.length) {
       setError('ابتدا حداقل یک فایل DXF انتخاب کنید.');
       return;
@@ -339,6 +341,7 @@ export function NestingView() {
       if (!response.accepted) {
         setError('موتور دیگر در حال بهینه‌سازی نیست؛ نتیجه نهایی را بررسی کن.');
       } else {
+        setAcceptRequested(true);
         setNotice('درخواست تأیید ارسال شد؛ موتور همین چیدمان قابل‌مشاهده را منجمد و اعتبارسنجی می‌کند.');
       }
     } catch (eventError) {
@@ -605,12 +608,12 @@ export function NestingView() {
                   type="button"
                   data-testid="nesting-accept-live-layout"
                   className={primaryButton}
-                  disabled={acceptingLayout || liveSnapshot.placed_part_count !== liveSnapshot.total_part_count}
+                  disabled={acceptingLayout || acceptRequested || liveSnapshot.placed_part_count !== liveSnapshot.total_part_count}
                   onClick={() => void acceptCurrentLayout()}
                   title={liveSnapshot.placed_part_count !== liveSnapshot.total_part_count ? 'برای تأیید باید تمام قطعات روی ورق‌ها جا شده باشند.' : 'همین چیدمان قابل‌مشاهده را تأیید و منجمد کن.'}
                 >
                   <CheckCircle2 className="h-4 w-4" />
-                  {acceptingLayout ? 'در حال تأیید…' : 'تأیید همین چیدمان'}
+                  {acceptingLayout || acceptRequested ? 'در حال تثبیت…' : 'تأیید همین چیدمان'}
                 </button>
               </div>
             </div>
@@ -625,7 +628,7 @@ export function NestingView() {
                   <div className="flex items-center justify-between gap-2">
                     <h3 className="text-sm font-semibold text-slate-900 dark:text-[#edf0f5]">ورق {sheet.sheet_index + 1}</h3>
                     <span className="text-xs text-slate-500 dark:text-[#8b96aa]">
-                      {sheet.parts.length.toLocaleString('fa-IR')} قطعه · پرت {formatPercent(sheet.waste_percent)}
+                      {sheet.parts.length.toLocaleString('fa-IR')} قطعه · بهره‌برداری {formatPercent(100 - sheet.waste_percent)} · پرت {formatPercent(sheet.waste_percent)}
                     </span>
                   </div>
                   <div className="mt-3 h-64">
