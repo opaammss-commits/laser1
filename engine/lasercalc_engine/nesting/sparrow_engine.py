@@ -8,7 +8,6 @@ Sparrow output is never trusted as the final geometry authority.
 from __future__ import annotations
 
 from dataclasses import replace
-from math import isfinite
 from typing import Callable, Sequence
 
 from lasercalc_engine.nesting.grouping import PartGeometry
@@ -19,8 +18,8 @@ from lasercalc_engine.nesting.placement_engine import (
     NestingResult,
     SheetLayout,
     UnplacedPart,
-    nest_parts_optimized,
 )
+from lasercalc_engine.nesting.optimizer import nest_parts_optimized
 from lasercalc_engine.nesting.placement_geometry import (
     PlacedPartGeometry,
     transform_part_geometry,
