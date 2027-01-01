@@ -32,6 +32,29 @@ def _metrics(part: PartGeometry) -> tuple[float, float, float, float]:
     return area, perimeter, max(width, height), max(width, height) / max(min(width, height), 1e-9)
 
 
+def estimate_sheet_lower_bound(
+    parts: Sequence[PartGeometry],
+    *,
+    sheet_width_mm: float,
+    sheet_height_mm: float,
+    edge_margin_mm: float,
+) -> int:
+    """Return a conservative area-based lower bound, never a placement promise.
+
+    Part material area is outer area minus its internal void area. The void is
+    excluded from material demand but remains forbidden placement space. The
+    bound is useful for sizing the search target, not for claiming optimality.
+    """
+    from lasercalc_engine.nesting.placement_config import build_sheet_usable_bounds
+
+    bounds = build_sheet_usable_bounds(sheet_width_mm, sheet_height_mm, edge_margin_mm)
+    usable_area = bounds.width_mm * bounds.height_mm
+    material_area = sum(_metrics(part)[0] for part in parts)
+    if material_area <= 0.0:
+        return 0
+    return max(1, int((material_area + usable_area - 1e-9) // usable_area))
+
+
 def _objective(result: NestingResult) -> tuple[float, ...]:
     waste = sum(sheet.waste_area_mm2 for sheet in result.sheets)
     height = sum(
@@ -53,10 +76,12 @@ def _strategies(parts: Sequence[PartGeometry]) -> tuple[tuple[str, tuple[int, ..
     candidates = (
         ("source_order", indices),
         ("largest_area", tuple(sorted(indices, key=lambda i: (-metrics[i][0], -metrics[i][1], i)))),
+        ("largest_bbox", tuple(sorted(indices, key=lambda i: (-(metrics[i][2] ** 2), -metrics[i][3], i)))),
         ("longest_side", tuple(sorted(indices, key=lambda i: (-metrics[i][2], -metrics[i][0], i)))),
         ("perimeter", tuple(sorted(indices, key=lambda i: (-metrics[i][1], -metrics[i][0], i)))),
         ("compactness", tuple(sorted(indices, key=lambda i: (metrics[i][3], -metrics[i][0], i)))),
         ("smallest_area", tuple(sorted(indices, key=lambda i: (metrics[i][0], -metrics[i][1], i)))),
+        ("shortest_perimeter_density", tuple(sorted(indices, key=lambda i: (-(metrics[i][1] / max(metrics[i][0], 1e-9)), -metrics[i][0], i)))),
         ("shortest_side", tuple(sorted(indices, key=lambda i: (metrics[i][2], -metrics[i][0], i)))),
         ("thin_parts_first", tuple(sorted(indices, key=lambda i: (-metrics[i][3], -metrics[i][1], i)))),
         ("perimeter_first", tuple(sorted(indices, key=lambda i: (-metrics[i][1], metrics[i][0], i)))),
