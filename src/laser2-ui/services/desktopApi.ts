@@ -726,6 +726,7 @@ export interface NestingLiveSnapshot {
   total_part_count: number;
   sheet_count: number;
   material_area_mm2: number;
+  utilization_percent: number;
   sheets: NestingSheetResult[];
 }
 
