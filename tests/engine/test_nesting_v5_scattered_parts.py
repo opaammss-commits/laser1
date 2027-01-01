@@ -15,7 +15,7 @@ from lasercalc_engine.nesting.grouping import PartGeometry
 from lasercalc_engine.nesting.topology import ValidatedContour
 
 
-def make_part(width: float, height: float, handle: str) -> PartGeometry:
+def make_part(width: float, height: float, handle: str, hole: tuple[float, float, float, float] | None = None) -> PartGeometry:
     pts = (Point2D(0, 0), Point2D(width, 0), Point2D(width, height),
            Point2D(0, height), Point2D(0, 0))
     contour = ValidatedContour(
@@ -23,7 +23,19 @@ def make_part(width: float, height: float, handle: str) -> PartGeometry:
         bounds_mm=(0.0, 0.0, width, height),
         source_entity_type="LWPOLYLINE", source_handle=handle,
     )
-    return PartGeometry(outer=contour, internal_voids=())
+    voids = ()
+    if hole is not None:
+        x1, y1, x2, y2 = hole
+        hole_points = (Point2D(x1, y1), Point2D(x2, y1), Point2D(x2, y2),
+                       Point2D(x1, y2), Point2D(x1, y1))
+        voids = (ValidatedContour(
+            points=hole_points,
+            area_mm2=(x2 - x1) * (y2 - y1),
+            bounds_mm=(x1, y1, x2, y2),
+            source_entity_type="LWPOLYLINE",
+            source_handle=f"{handle}-VOID",
+        ),)
+    return PartGeometry(outer=contour, internal_voids=voids)
 
 
 class V5ScatteredPartsRegressionTests(unittest.TestCase):
@@ -122,11 +134,9 @@ class V5ScatteredPartsRegressionTests(unittest.TestCase):
         self.assertEqual(len(placed_handles), 12)
         self.assertEqual(len(set(placed_handles)), 12)
 
-    def test_optimizer_repack_keeps_every_source_part_and_never_uses_void_space(self):
-        # The placement geometry regression suite independently verifies that
-        # a candidate inside another part's internal void is rejected. This
-        # optimizer-level case ensures repacking does not lose or duplicate
-        # source identities while it rebuilds the complete layout.
+    def test_optimizer_repack_keeps_every_source_part_and_validates_snapshots(self):
+        # Ensure repacking does not lose or duplicate source identities while
+        # it rebuilds the complete layout, and every published snapshot remains valid.
         snapshots = []
         optimized = nest_parts_optimized(
             self.parts,
@@ -154,6 +164,27 @@ class V5ScatteredPartsRegressionTests(unittest.TestCase):
                         placed_parts=peers,
                     )
                     self.assertTrue(check.valid, check.diagnostics)
+
+
+    def test_optimizer_never_places_a_part_inside_an_internal_void(self):
+        owner = make_part(40, 40, "OWNER", hole=(10, 10, 30, 30))
+        small = make_part(5, 5, "SMALL")
+        optimized = nest_parts_optimized(
+            [owner, small],
+            sheet_width_mm=40,
+            sheet_height_mm=40,
+            edge_margin_mm=0,
+            spacing_mm=0,
+            rotation_step_degrees=90,
+            max_candidates_per_part=5000,
+        )
+        self.assertTrue(optimized.complete, optimized.unplaced_parts)
+        self.assertEqual(len(optimized.sheets), 2)
+        self.assertEqual(
+            {item.source_part.outer.source_handle
+             for sheet in optimized.sheets for item in sheet.placements},
+            {"OWNER", "SMALL"},
+        )
 
 
 if __name__ == "__main__":
