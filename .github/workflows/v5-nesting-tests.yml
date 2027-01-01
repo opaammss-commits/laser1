@@ -44,3 +44,6 @@ jobs:
 
       - name: Run reproducible scattered-parts benchmark
         run: python engine/benchmarks/benchmark_nesting_v5_scattered.py
+      - name: Run reproducible V6 Sparrow comparison benchmark
+        if: startsWith(github.ref, 'refs/heads/v6/')
+        run: python engine/benchmarks/benchmark_nesting_v6_sparrow.py
