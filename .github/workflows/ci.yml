@@ -64,6 +64,7 @@ jobs:
     # windows-latest currently resolves to a Windows Server 2025 WebView2
     # environment affected by DevToolsActivePort session startup failures.
     # Keep E2E on the known-working Windows Server 2022 runner image.
+    timeout-minutes: 25
     runs-on: windows-2022
     steps:
       - uses: actions/checkout@v4
@@ -130,6 +131,7 @@ jobs:
           "LASERCALC_NESTING_E2E_FIXTURE_DIR=$((Resolve-Path tests/e2e/fixtures).Path)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           "LASERCALC_NESTING_E2E_OUTPUT=$((Resolve-Path tests/e2e/fixtures/nesting-output).Path)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
       - name: Run interactive Windows WebView2 end-to-end tests
+        timeout-minutes: 15
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path test-results | Out-Null
