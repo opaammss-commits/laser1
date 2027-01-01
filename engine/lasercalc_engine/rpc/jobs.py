@@ -36,7 +36,7 @@ class JobHandle:
 
     def accept(self, snapshot_sequence: int) -> bool:
         with self._acceptance_lock:
-            if not self.acceptance_window.is_set():
+            if not self.acceptance_window.is_set() or self.accept_event.is_set():
                 return False
             self.accepted_snapshot_sequence = snapshot_sequence
             self.accept_event.set()
