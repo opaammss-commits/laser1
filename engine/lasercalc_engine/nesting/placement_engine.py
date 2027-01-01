@@ -28,7 +28,7 @@ from lasercalc_engine.nesting.placement_geometry import (
 DEFAULT_MAX_CANDIDATES_PER_PART = 20_000
 MAX_CANDIDATES_PER_PART = 100_000
 MAX_CONTOUR_CANDIDATE_ORIGINS = 4_096
-MAX_V3_BASELINE_ANCHORS = 256
+MAX_V3_BASELINE_ANCHORS = 512
 
 
 class NestingCancelledError(RuntimeError):
