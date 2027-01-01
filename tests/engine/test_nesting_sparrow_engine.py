@@ -144,6 +144,40 @@ class SparrowMultiSheetValidationTests(unittest.TestCase):
         )
         self.assertIsNone(result)
 
+    @unittest.skipUnless(
+        os.environ.get("LASERCALC_SPARROW_EXECUTABLE"),
+        "Sparrow executable is supplied by the V6 native CI workflow",
+    )
+    def test_real_sparrow_reoptimizes_multiple_sheets_in_parallel(self) -> None:
+        def square9(handle: str) -> PartGeometry:
+            points = tuple(Point2D(x, y) for x, y in ((0, 0), (9, 0), (9, 9), (0, 9), (0, 0)))
+            outer = ValidatedContour(
+                points=points,
+                area_mm2=81.0,
+                bounds_mm=(0.0, 0.0, 9.0, 9.0),
+                source_entity_type="LWPOLYLINE",
+                source_handle=handle,
+            )
+            return PartGeometry(outer=outer, internal_voids=())
+
+        result = nest_parts_sparrow_multisheet(
+            (square9("P1"), square9("P2")),
+            sheet_width_mm=12.0,
+            sheet_height_mm=12.0,
+            edge_margin_mm=1.0,
+            spacing_mm=0.1,
+            rotation_step_degrees=90.0,
+            max_merge_attempts=0,
+            sparrow_time_limit_seconds=1,
+            sparrow_executable=os.environ["LASERCALC_SPARROW_EXECUTABLE"],
+            sheet_mode="fixed",
+            max_optimization_strategies=1,
+            max_total_candidate_evaluations=1000,
+        )
+        self.assertTrue(result.complete)
+        self.assertEqual(len(result.sheets), 2)
+        self.assertEqual(sum(len(sheet.placements) for sheet in result.sheets), 2)
+
 
 if __name__ == "__main__":
     unittest.main()
