@@ -5,7 +5,7 @@ import unittest
 from lasercalc_engine.nesting.geometry import Point2D
 from lasercalc_engine.nesting.grouping import PartGeometry
 from lasercalc_engine.nesting.sparrow_bridge import SparrowStripResult, SparrowTransform
-from lasercalc_engine.nesting.sparrow_engine import _rebuild_sheet
+from lasercalc_engine.nesting.sparrow_engine import _rebuild_sheet, _shrink_layout_to_contents
 from lasercalc_engine.nesting.topology import ValidatedContour
 
 
@@ -58,6 +58,34 @@ class SparrowMultiSheetValidationTests(unittest.TestCase):
             spacing_mm=0.0,
         )
         self.assertIsNone(result)
+
+    def test_auto_sheet_mode_crops_to_part_envelope_plus_edge_margin(self) -> None:
+        full_bed_layout = _rebuild_sheet(
+            (_square(),),
+            SparrowStripResult(
+                strip_width_mm=10.0,
+                density=1.0,
+                runtime_seconds=1.0,
+                transforms=(SparrowTransform(0, 0.0, 0.0, 0.0),),
+            ),
+            sheet_index=0,
+            sheet_width_mm=600.0,
+            sheet_height_mm=900.0,
+            edge_margin_mm=1.0,
+            spacing_mm=0.1,
+        )
+        self.assertIsNotNone(full_bed_layout)
+        cropped = _shrink_layout_to_contents(
+            full_bed_layout,
+            edge_margin_mm=1.0,
+            bed_width_mm=600.0,
+            bed_height_mm=900.0,
+            spacing_mm=0.1,
+        )
+        self.assertAlmostEqual(cropped.usable_bounds.width_mm, 10.0)
+        self.assertAlmostEqual(cropped.usable_bounds.height_mm, 10.0)
+        self.assertAlmostEqual(cropped.placements[0].bounds_mm[0], 1.0)
+        self.assertAlmostEqual(cropped.placements[0].bounds_mm[1], 1.0)
 
 
 if __name__ == "__main__":
