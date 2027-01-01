@@ -4,7 +4,7 @@ import os
 import unittest
 
 from lasercalc_engine.nesting.geometry import Point2D
-from lasercalc_engine.nesting.grouping import PartGeometry
+from lasercalc_engine.nesting.grouping import PartGeometry, PartOperationPath
 from lasercalc_engine.nesting.sparrow_bridge import SparrowStripResult, SparrowTransform
 from lasercalc_engine.nesting.sparrow_engine import _rebuild_sheet, _shrink_layout_to_contents, nest_parts_sparrow_multisheet
 from lasercalc_engine.nesting.topology import ValidatedContour
@@ -113,6 +113,36 @@ class SparrowMultiSheetValidationTests(unittest.TestCase):
         for sheet in result.sheets:
             self.assertLessEqual(sheet.usable_bounds.width_mm, 30.0)
             self.assertLessEqual(sheet.usable_bounds.height_mm, 20.0)
+
+    def test_rejects_operation_path_outside_sheet_margin(self) -> None:
+        base = _square()
+        outside_operation = PartOperationPath(
+            operation="VECTOR_ENGRAVE",
+            points=(Point2D(20.0, 20.0), Point2D(21.0, 20.0)),
+            closed=False,
+            source_handle="OP1",
+            source_layer="ENGRAVE",
+        )
+        part_with_outside_operation = PartGeometry(
+            outer=base.outer,
+            internal_voids=(),
+            operation_paths=(outside_operation,),
+        )
+        result = _rebuild_sheet(
+            (part_with_outside_operation,),
+            SparrowStripResult(
+                strip_width_mm=10.0,
+                density=1.0,
+                runtime_seconds=1.0,
+                transforms=(SparrowTransform(0, 0.0, 0.0, 0.0),),
+            ),
+            sheet_index=0,
+            sheet_width_mm=20.0,
+            sheet_height_mm=20.0,
+            edge_margin_mm=2.0,
+            spacing_mm=0.1,
+        )
+        self.assertIsNone(result)
 
 
 if __name__ == "__main__":
