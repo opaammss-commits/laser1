@@ -331,7 +331,7 @@ export function NestingView() {
   }
 
   async function acceptCurrentLayout() {
-    if (!jobId || !liveSnapshot || liveSnapshot.placed_part_count !== requestedPartCount) return;
+    if (!jobId || !liveSnapshot || liveSnapshot.placed_part_count !== liveSnapshot.total_part_count) return;
     setAcceptingLayout(true);
     setError(null);
     try {
@@ -616,7 +616,7 @@ export function NestingView() {
             </div>
             {liveSnapshot.placed_part_count !== requestedPartCount && (
               <p className="mt-2 text-xs text-slate-500 dark:text-[#8b96aa]">
-                تأیید پس از قرارگیری همه قطعات فعال می‌شود؛ {liveSnapshot.placed_part_count.toLocaleString('fa-IR')} از {requestedPartCount.toLocaleString('fa-IR')} قطعه چیده شده است.
+                تأیید پس از قرارگیری همه قطعات فعال می‌شود؛ {liveSnapshot.placed_part_count.toLocaleString('fa-IR')} از {liveSnapshot.total_part_count.toLocaleString('fa-IR')} قطعه چیده شده است.
               </p>
             )}
             <div className="mt-4 grid gap-4 xl:grid-cols-2">
