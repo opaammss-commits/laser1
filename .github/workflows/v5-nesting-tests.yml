@@ -1,9 +1,10 @@
-name: LaserCalc V5 Nesting Regression
+name: LaserCalc V6 Nesting Baseline Regression
 
 on:
   push:
     branches:
       - "v5/**"
+      - "v6/**"
     paths:
       - "engine/**"
       - "tests/engine/test_nesting*.py"
