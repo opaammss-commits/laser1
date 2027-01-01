@@ -38,6 +38,26 @@ def make_part(width: float, height: float, handle: str, hole: tuple[float, float
     return PartGeometry(outer=contour, internal_voids=voids)
 
 
+def make_polygon_part(coords: tuple[tuple[float, float], ...], handle: str) -> PartGeometry:
+    points = tuple(Point2D(x, y) for x, y in coords)
+    if points[0] != points[-1]:
+        points = points + (points[0],)
+    area = abs(sum(
+        points[i].x_mm * points[i + 1].y_mm - points[i + 1].x_mm * points[i].y_mm
+        for i in range(len(points) - 1)
+    )) / 2
+    xs = [point.x_mm for point in points[:-1]]
+    ys = [point.y_mm for point in points[:-1]]
+    contour = ValidatedContour(
+        points=points,
+        area_mm2=area,
+        bounds_mm=(min(xs), min(ys), max(xs), max(ys)),
+        source_entity_type="LWPOLYLINE",
+        source_handle=handle,
+    )
+    return PartGeometry(outer=contour, internal_voids=())
+
+
 class V5ScatteredPartsRegressionTests(unittest.TestCase):
     def setUp(self):
         shapes = [(11, 9), (12, 8), (3, 9), (11, 12)]
@@ -185,6 +205,39 @@ class V5ScatteredPartsRegressionTests(unittest.TestCase):
              for sheet in optimized.sheets for item in sheet.placements},
             {"OWNER", "SMALL"},
         )
+
+
+    def test_optimizer_handles_concave_and_mixed_aspect_parts(self):
+        parts = [
+            make_polygon_part(
+                ((0, 0), (40, 0), (40, 10), (10, 10), (10, 40), (0, 40)),
+                "CONCAVE-L",
+            ),
+            make_polygon_part(
+                ((0, 0), (30, 0), (15, 8)),
+                "TRIANGLE",
+            ),
+            make_part(8, 32, "TALL-THIN"),
+            make_part(26, 9, "WIDE-THIN"),
+            make_part(14, 14, "SQUARE"),
+        ]
+        result = nest_parts_optimized(
+            parts,
+            sheet_width_mm=100,
+            sheet_height_mm=60,
+            edge_margin_mm=1,
+            spacing_mm=0.5,
+            rotation_step_degrees=90,
+            max_candidates_per_part=10000,
+        )
+        self.assertTrue(result.complete, result.unplaced_parts)
+        self.assertEqual(result.layout_diagnostics, ())
+        handles = [
+            item.source_part.outer.source_handle
+            for sheet in result.sheets for item in sheet.placements
+        ]
+        self.assertCountEqual(handles, [part.outer.source_handle for part in parts])
+        self.assertEqual(len(handles), len(set(handles)))
 
 
 if __name__ == "__main__":
