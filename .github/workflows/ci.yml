@@ -10,9 +10,9 @@ concurrency:
 
 on:
   push:
-    branches: [main, "qa/**", "integration/first-complete-release"]
+    branches: [main, "qa/**", "integration/first-complete-release", "feature/nesting-v4-live-optimization"]
   pull_request:
-    branches: [main, "feature/dxf-import-foundation"]
+    branches: [main, "feature/dxf-import-foundation", "qa/**"]
 
 jobs:
   security-audit:
