@@ -191,7 +191,16 @@ export function NestingView() {
             const progressEvent = event.params as NestingProgressEvent;
             setProgress((current) => !current || current.job_id !== jobId || progressEvent.percent >= current.percent ? progressEvent : current);
             if (progressEvent.snapshot) {
-              setLiveSnapshot((current) => !current || progressEvent.snapshot!.sequence >= current.sequence ? progressEvent.snapshot : current);
+              setLiveSnapshot((current) => {
+                const next = progressEvent.snapshot!;
+                if (!current) return next;
+                const currentIsComplete = current.placed_part_count === current.total_part_count;
+                const nextIsComplete = next.placed_part_count === next.total_part_count;
+                // Keep the last fully placed preview actionable while later
+                // strategies are still producing partial snapshots.
+                if (currentIsComplete && !nextIsComplete) return current;
+                return next.sequence >= current.sequence ? next : current;
+              });
             }
           } else if (event.method === 'job.result') {
             const payload = event.params as {
