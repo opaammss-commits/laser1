@@ -221,6 +221,8 @@ def run_sparrow_strip(
                 raise SparrowError("Sparrow exceeded its hard process timeout")
             time.sleep(0.05)
         stderr = process.stderr.read() if process.stderr is not None else ""
+        if process.stderr is not None:
+            process.stderr.close()
         if process.returncode != 0:
             raise SparrowError(f"Sparrow exited with code {process.returncode}: {stderr[-2000:]}")
         output_path = root / "output" / f"final_{name}.json"
