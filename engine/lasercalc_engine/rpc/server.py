@@ -673,7 +673,7 @@ class RpcServer:
                 def placement_snapshot(index: int, total: int, strategy: str, working_sheets: tuple[tuple[Any, ...], ...], candidate_evaluations: int) -> None:
                     # Batch real placement updates to keep IPC and WebView rendering responsive.
                     now = time.monotonic()
-                    if now - last_snapshot_emit[0] < 0.12 and index < total:
+                    if now - last_snapshot_emit[0] < 0.25 and index < total:
                         return
                     last_snapshot_emit[0] = now
                     sheet_width = float(settings["sheet_width_mm"])
