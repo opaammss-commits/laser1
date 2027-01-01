@@ -658,8 +658,9 @@ class RpcServer:
                 last_snapshot_emit = [0.0]
                 latest_emitted_snapshot: list[tuple[tuple[Any, ...], ...] | None] = [None]
                 latest_emitted_count = [0]
+                latest_candidate_evaluations = [0]
 
-                def placement_snapshot(index: int, total: int, strategy: str, working_sheets: tuple[tuple[Any, ...], ...]) -> None:
+                def placement_snapshot(index: int, total: int, strategy: str, working_sheets: tuple[tuple[Any, ...], ...], candidate_evaluations: int) -> None:
                     # Batch real placement updates to keep IPC and WebView rendering responsive.
                     now = time.monotonic()
                     if now - last_snapshot_emit[0] < 0.12 and index < total:
@@ -719,6 +720,7 @@ class RpcServer:
                     # most recent snapshot actually sent to the UI.
                     latest_emitted_snapshot[0] = tuple(tuple(sheet) for sheet in working_sheets)
                     latest_emitted_count[0] = placed_count
+                    latest_candidate_evaluations[0] = candidate_evaluations
                     notify(
                         "live_placement",
                         30 + int((index / max(total, 1)) * 50),
@@ -729,6 +731,7 @@ class RpcServer:
                             "strategy": strategy,
                             "placed_part_count": placed_count,
                             "total_part_count": total,
+                            "candidate_evaluations": candidate_evaluations,
                             "sheet_count": len(snapshot_sheets),
                             "material_area_mm2": material_total,
                             "sheets": snapshot_sheets,
@@ -740,7 +743,7 @@ class RpcServer:
                         accepted_sheets = latest_emitted_snapshot[0]
                         if accepted_sheets is None or latest_emitted_count[0] != len(imported_parts):
                             raise ValueError("Only a fully placed live snapshot can be accepted.")
-                        raise NestingAcceptedError(accepted_sheets)
+                        raise NestingAcceptedError(accepted_sheets, latest_candidate_evaluations[0])
                     return handle.is_cancelled()
 
                 accepted_by_user = False
