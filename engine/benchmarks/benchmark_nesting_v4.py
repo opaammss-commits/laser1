@@ -59,8 +59,8 @@ def run_case(parts: list[PartGeometry], mode: str, strategies: int) -> dict[str,
     started = time.perf_counter()
     result = nest_parts_optimized(
         parts,
-        sheet_width_mm=600,
-        sheet_height_mm=900,
+        sheet_width_mm=180,
+        sheet_height_mm=180,
         edge_margin_mm=1,
         spacing_mm=0.1,
         rotation_step_degrees=30,
@@ -95,7 +95,7 @@ def main() -> int:
         "benchmark": "nesting-v3-edge-vs-v4-contour-anchor",
         "fixture_part_count": len(parts),
         "seed": "deterministic-fixed-fixtures",
-        "sheet_mm": [600, 900],
+        "sheet_mm": [180, 180],
         "spacing_mm": 0.1,
         "rotation_step_degrees": 30,
         "cases": [
