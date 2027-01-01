@@ -788,7 +788,14 @@ class RpcServer:
                     # period a fast job can close acceptance before the operator can
                     # render and click the last valid snapshot.
                     if result.complete and not handle.is_accepted():
-                        handle.accept_event.wait(timeout=1.5)
+                        # Poll cancellation as well as acceptance so a cancel
+                        # request is not held behind the final UI grace period.
+                        acceptance_deadline = time.monotonic() + 3.0
+                        while not handle.is_accepted() and not handle.is_cancelled():
+                            remaining = acceptance_deadline - time.monotonic()
+                            if remaining <= 0:
+                                break
+                            handle.accept_event.wait(timeout=min(0.05, remaining))
                 except NestingAcceptedError as accepted:
                     result = build_result_from_accepted_snapshot(
                         accepted.sheets,
@@ -800,12 +807,6 @@ class RpcServer:
                     )
                     accepted_by_user = True
                 finally:
-                    # The final complete snapshot is emitted immediately before the
-                    # optimizer returns. The WebView polls notifications asynchronously,
-                    # so keep the window open briefly for the operator to see and accept
-                    # that final frame instead of closing it before the click arrives.
-                    if result.complete and not handle.is_accepted() and not handle.is_cancelled():
-                        handle.accept_event.wait(timeout=3.0)
                     # Close acceptance atomically with reading the accepted sequence.
                     accepted_sequence = handle.close_acceptance_and_get_sequence()
 
