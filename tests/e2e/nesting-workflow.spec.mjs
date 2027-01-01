@@ -106,14 +106,19 @@ describe('LaserCalc Nesting V3 end-to-end workflow', () => {
     }
 
     const exportToggle = byTestId('nesting-export-enabled');
+    await exportToggle.scrollIntoView({ block: 'center' });
     if (await exportToggle.isSelected()) await exportToggle.click();
     await byTestId('nesting-start').click();
     await byTestId('nesting-live-preview').waitForDisplayed({ timeout: 60000 });
     await browser.waitUntil(async () => {
       const button = byTestId('nesting-accept-live-layout');
-      return button.isDisplayed() && await button.isEnabled();
-    }, { timeout: 60000, timeoutMsg: 'A complete live layout was never available for operator acceptance' });
-    await byTestId('nesting-accept-live-layout').click();
+      if (!(await button.isDisplayed()) || !(await button.isEnabled())) return false;
+      // Accept inside the readiness poll to avoid losing the race to a fast
+      // optimizer that can finish between waitUntil and a separate click.
+      await button.scrollIntoView({ block: 'center' });
+      await button.click();
+      return true;
+    }, { timeout: 60000, interval: 100, timeoutMsg: 'A complete live layout was never available for operator acceptance' });
     await byTestId('nesting-result').waitForDisplayed({ timeout: 60000 });
     const resultText = await byTestId('nesting-result').getText();
     assert.match(resultText, /اعتبارسنجی کامل|کامل/);
