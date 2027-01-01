@@ -724,6 +724,7 @@ export interface NestingLiveSnapshot {
   strategy: string;
   placed_part_count: number;
   total_part_count: number;
+  candidate_evaluations: number;
   sheet_count: number;
   material_area_mm2: number;
   sheets: NestingSheetResult[];
