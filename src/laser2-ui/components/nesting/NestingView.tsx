@@ -213,7 +213,7 @@ export function NestingView() {
       }).catch((eventError) => {
         setError(eventError instanceof Error ? eventError.message : 'دریافت وضعیت چیدمان ناموفق بود.');
       });
-    }, 100);
+    }, 50);
     return () => window.clearInterval(timer);
   }, [jobId]);
 
