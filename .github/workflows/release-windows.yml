@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
   # One-time first-preview build trigger; future commits do not rebuild installers.
   push:
-    branches: [feature/dxf-import-foundation, "qa/**"]
+    branches: [feature/dxf-import-foundation, "qa/**", "v6/**"]
     paths:
       - installer/BUILD_FIRST_PREVIEW
       - .github/workflows/release-windows.yml
@@ -30,6 +30,13 @@ jobs:
         with:
           enable-cache: true
       - uses: dtolnay/rust-toolchain@stable
+      - name: Build pinned Sparrow 0.3.0 optimizer for Windows x64
+        shell: pwsh
+        run: |
+          cargo install --git https://github.com/JeroenGar/sparrow.git --tag v0.3.0 --root engine/.tools/sparrow --bin sparrow --features only_final_svg
+          if (-not (Test-Path "engine/.tools/sparrow/bin/sparrow.exe" -PathType Leaf)) {
+            throw "Pinned Sparrow optimizer executable was not produced."
+          }
       - run: npm ci
       - name: Install Python engine build dependencies from engine/pyproject.toml
         run: |
