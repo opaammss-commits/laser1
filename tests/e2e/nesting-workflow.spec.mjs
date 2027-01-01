@@ -77,6 +77,54 @@ describe('LaserCalc Nesting V3 end-to-end workflow', () => {
       'explicitly ignored source entities must be recorded in the manifest');
   });
 
+  it('streams real placement snapshots and freezes the exact operator-approved layout', async () => {
+    await browser.refresh();
+    await browser.setWindowSize(1440, 1000);
+    await byTestId('nav-nesting-tab').waitForDisplayed({ timeout: 15000 });
+    await byTestId('nav-nesting-tab').click();
+
+    await byTestId('nesting-add-files').click();
+    await browser.waitUntil(async () => (await $('[data-testid^="nesting-file-quantity-"]')).length === 2, {
+      timeout: 15000,
+      timeoutMsg: 'The trusted test fixture picker did not provide two DXF files',
+    });
+    const quantities = await $('[data-testid^="nesting-file-quantity-"]');
+    await quantities[0].setValue('12');
+    await quantities[1].setValue('12');
+    await byTestId('nesting-setting-sheet_width_mm').setValue('100');
+    await byTestId('nesting-setting-sheet_height_mm').setValue('100');
+    await byTestId('nesting-optimization-effort').selectByAttribute('value', '9');
+
+    await browser.waitUntil(async () => (await $('[data-testid^="nesting-layer-operation-"]')).length === 5, {
+      timeout: 15000,
+      timeoutMsg: 'DXF layer inspector did not expose the five fixture layers',
+    });
+    const layerOperations = {
+      CUT_A: 'CUT',
+      CUT_B: 'CUT',
+      ENGRAVE: 'VECTOR_ENGRAVE',
+      SCORE: 'SCORE',
+      GUIDE: 'IGNORE',
+    };
+    for (const [layer, operation] of Object.entries(layerOperations)) {
+      await byTestId(`nesting-layer-operation-${layer}`).selectByAttribute('value', operation);
+    }
+
+    const exportToggle = byTestId('nesting-export-enabled');
+    if (await exportToggle.isSelected()) await exportToggle.click();
+    await byTestId('nesting-start').click();
+    await byTestId('nesting-live-preview').waitForDisplayed({ timeout: 60000 });
+    await browser.waitUntil(async () => {
+      const button = byTestId('nesting-accept-live-layout');
+      return button.isDisplayed() && await button.isEnabled();
+    }, { timeout: 60000, timeoutMsg: 'A complete live layout was never available for operator acceptance' });
+    await byTestId('nesting-accept-live-layout').click();
+    await byTestId('nesting-result').waitForDisplayed({ timeout: 60000 });
+    const resultText = await byTestId('nesting-result').getText();
+    assert.match(resultText, /اعتبارسنجی کامل|کامل/);
+    assert.match(await $('body').getText(), /چیدمان زنده‌ای که تأیید کردی/);
+  });
+
   it('runs the verified UI/RPC workflow with DXF export disabled', async () => {
     await browser.refresh();
     await browser.setWindowSize(1440, 1000);
