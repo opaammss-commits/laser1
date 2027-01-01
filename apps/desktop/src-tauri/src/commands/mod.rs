@@ -359,6 +359,28 @@ pub async fn cancel_nesting_job(
 }
 
 #[tauri::command]
+pub async fn accept_nesting_snapshot(
+    supervisor: State<'_, Arc<SidecarSupervisor>>,
+    job_id: String,
+    sequence: u64,
+) -> Result<Value, String> {
+    if job_id.trim().is_empty() || sequence == 0 {
+        return Err("A valid nesting job ID and snapshot sequence are required.".to_string());
+    }
+    let sup = Arc::clone(supervisor.inner());
+    tauri::async_runtime::spawn_blocking(move || {
+        sup.call(
+            "job.accept_snapshot",
+            serde_json::json!({"job_id": job_id, "sequence": sequence}),
+            Duration::from_secs(5),
+        )
+    })
+    .await
+    .map_err(|error| format!("Nesting snapshot acceptance task failed: {error}"))?
+    .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
 pub fn get_nesting_events(supervisor: State<'_, Arc<SidecarSupervisor>>) -> Vec<Value> {
     supervisor.drain_notifications()
 }
