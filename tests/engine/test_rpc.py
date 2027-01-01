@@ -30,10 +30,10 @@ class JobRegistryTests(unittest.TestCase):
         first.enable_acceptance()
         second.enable_acceptance()
 
-        self.assertTrue(registry.accept("first"))
+        self.assertTrue(registry.accept("first", 12))
         self.assertTrue(first.is_accepted())
         self.assertFalse(second.is_accepted())
-        self.assertFalse(registry.accept("missing"))
+        self.assertFalse(registry.accept("missing", 12))
         registry.finish("first")
         self.assertFalse(registry.accept("first"))
 
