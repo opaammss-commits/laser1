@@ -119,12 +119,15 @@ describe('LaserCalc Nesting V3 end-to-end workflow', () => {
       await button.click();
       return true;
     }, { timeout: 60000, interval: 100, timeoutMsg: 'A complete live layout was never available for operator acceptance' });
+    const approvalNotice = $('div[role="status"]');
     await browser.waitUntil(async () => {
-      const body = await $('body').getText();
-      return body.includes('درخواست تأیید چیدمان در حال ارسال است')
-        || body.includes('درخواست تأیید ارسال شد')
-        || body.includes('چیدمان زنده‌ای که تأیید کردی')
-        || body.includes('موتور دیگر در حال بهینه‌سازی نیست');
+      if (!(await approvalNotice.isExisting())) return false;
+      await approvalNotice.scrollIntoView({ block: 'center' });
+      const noticeText = await approvalNotice.getText();
+      return noticeText.includes('درخواست تأیید چیدمان در حال ارسال است')
+        || noticeText.includes('درخواست تأیید ارسال شد')
+        || noticeText.includes('چیدمان زنده‌ای که تأیید کردی')
+        || noticeText.includes('موتور دیگر در حال بهینه‌سازی نیست');
     }, { timeout: 10000, interval: 100, timeoutMsg: 'The UI did not acknowledge the operator acceptance request' });
     await byTestId('nesting-result').waitForDisplayed({ timeout: 60000 });
     assert.equal(await byTestId('nesting-live-preview').isDisplayed(), true,
@@ -132,7 +135,8 @@ describe('LaserCalc Nesting V3 end-to-end workflow', () => {
     assert.match(await byTestId('nesting-live-preview').getText(), /آخرین پیش‌نمایش حفظ‌شده/);
     const resultText = await byTestId('nesting-result').getText();
     assert.match(resultText, /اعتبارسنجی کامل|کامل/);
-    assert.match(await $('body').getText(), /چیدمان زنده‌ای که تأیید کردی/);
+    await approvalNotice.scrollIntoView({ block: 'center' });
+    assert.match(await approvalNotice.getText(), /چیدمان زنده‌ای که تأیید کردی/);
   });
 
   it('runs the verified UI/RPC workflow with DXF export disabled', async () => {
