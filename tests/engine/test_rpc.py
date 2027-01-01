@@ -310,6 +310,7 @@ class SidecarSubprocessTests(unittest.TestCase):
             self.assertIn("dxf.preview", ping["result"]["capabilities"])
             self.assertIn("raster.estimate", ping["result"]["capabilities"])
             self.assertIn("nesting.run", ping["result"]["capabilities"])
+            self.assertIn("job.accept_snapshot", ping["result"]["capabilities"])
 
             # 2. DXF analysis returns a compact summary without per-entity payloads.
             import ezdxf
