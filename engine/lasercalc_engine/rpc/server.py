@@ -51,6 +51,7 @@ CAPABILITIES = [
     "engine.ping",
     "job.demo",
     "job.cancel",
+    "job.accept_snapshot",
     "dxf.analyze",
     "dxf.preview",
     "raster.estimate",
@@ -136,6 +137,23 @@ class RpcServer:
                     return
                 cancelled = self._jobs.cancel(job_id)
                 self._send_result(req_id, {"job_id": job_id, "cancelled": cancelled})
+            elif method == "job.accept_snapshot":
+                job_id = params.get("job_id")
+                sequence = params.get("sequence")
+                if not isinstance(job_id, str) or not job_id:
+                    self._send_error(req_id, ERR_INVALID_PARAMS, "job_id string is required")
+                    return
+                if isinstance(sequence, bool) or not isinstance(sequence, int) or sequence < 1:
+                    self._send_error(req_id, ERR_INVALID_PARAMS, "sequence must be a positive integer")
+                    return
+                accepted, strategy = self._jobs.accept_snapshot(job_id, sequence)
+                self._send_result(req_id, {
+                    "job_id": job_id,
+                    "sequence": sequence,
+                    "accepted": accepted,
+                    "strategy": strategy,
+                    "reason": None if accepted else "snapshot_is_stale_or_incomplete",
+                })
             elif method == "engine.shutdown":
                 self._send_result(req_id, {"shutting_down": True})
                 self._stop_event.set()
@@ -645,6 +663,7 @@ class RpcServer:
                     notify("optimization", percent, "running", f"Comparing layout strategies: {index} of {total} part evaluations")
 
                 last_snapshot_emit = [0.0]
+                snapshot_sequence = [0]
 
                 def placement_snapshot(index: int, total: int, strategy: str, working_sheets: tuple[tuple[Any, ...], ...]) -> None:
                     # Batch real placement updates to keep IPC and WebView rendering responsive.
@@ -702,13 +721,16 @@ class RpcServer:
                             "waste_percent": (waste / usable_area * 100.0) if usable_area else 0.0,
                             "parts": parts,
                         })
+                    snapshot_sequence[0] += 1
+                    sequence = snapshot_sequence[0]
+                    handle.publish_snapshot(sequence, strategy, placed_count == total)
                     notify(
                         "live_placement",
                         30 + int((index / max(total, 1)) * 50),
                         "running",
                         f"{strategy}: {placed_count} parts placed across {len(snapshot_sheets)} sheets",
                         {
-                            "sequence": index,
+                            "sequence": sequence,
                             "strategy": strategy,
                             "placed_part_count": placed_count,
                             "sheet_count": len(snapshot_sheets),
@@ -722,6 +744,7 @@ class RpcServer:
                     cancel_check=handle.is_cancelled,
                     progress_callback=placement_progress,
                     placement_snapshot_callback=placement_snapshot,
+                    accept_check=handle.accepted_strategy,
                     **kwargs,
                 )
                 if handle.is_cancelled():
