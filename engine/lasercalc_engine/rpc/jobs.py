@@ -10,6 +10,7 @@ class JobHandle:
     job_id: str
     cancel_event: threading.Event = field(default_factory=threading.Event)
     accept_event: threading.Event = field(default_factory=threading.Event)
+    acceptance_window: threading.Event = field(default_factory=threading.Event)
 
     def cancel(self) -> None:
         self.cancel_event.set()
@@ -17,8 +18,17 @@ class JobHandle:
     def is_cancelled(self) -> bool:
         return self.cancel_event.is_set()
 
-    def accept(self) -> None:
+    def enable_acceptance(self) -> None:
+        self.acceptance_window.set()
+
+    def disable_acceptance(self) -> None:
+        self.acceptance_window.clear()
+
+    def accept(self) -> bool:
+        if not self.acceptance_window.is_set():
+            return False
         self.accept_event.set()
+        return True
 
     def is_accepted(self) -> bool:
         return self.accept_event.is_set()
@@ -48,8 +58,7 @@ class JobRegistry:
             handle = self._jobs.get(job_id)
         if handle is None:
             return False
-        handle.accept()
-        return True
+        return handle.accept()
 
     def cancel_all(self) -> None:
         """Signal cancellation to every currently registered cooperative job."""
