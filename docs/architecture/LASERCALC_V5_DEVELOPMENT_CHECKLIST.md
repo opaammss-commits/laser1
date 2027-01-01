@@ -15,6 +15,7 @@ Repository: `opaammss-commits/laser1`
 ## Stage 1 — Repository audit and technical baseline
 
 - [x] Audited current remote refs, commit history, branch divergence, relevant repository tree, existing tests, workflows, and recent Actions runs.
+- [x] Rechecked QA after it advanced five commits beyond the original continuation point; selectively carried forward its acceptance-idempotency fix, E2E suite closure/selector fix, RPC regression test, and removal of temporary UI debug traces without merging branches.
 - [x] Confirmed the root architectural weakness: greedy per-order placement creates sheets sequentially; placements are not globally reconsidered inside an individual greedy run.
 - [x] Confirmed the current V5 engine includes deterministic ordering strategies, a conservative area lower bound, bounded candidate budgets, sparse-sheet-first global repacking, cancellation checks, and immutable source provenance.
 - [x] Confirmed collision validation treats every part's outer contour as solid; internal voids remain forbidden placement space.
@@ -90,7 +91,7 @@ Repository: `opaammss-commits/laser1`
 - [x] Dedicated V5 nesting regression workflow passed on commit `9c0e63da4e9d95468b769f37c38e89bc1af924cd`: 75 tests passed.
 - [x] The same run's deterministic 12-part benchmark passed with zero unplaced parts and zero layout diagnostics.
 - [x] 12-part benchmark: V4-compatible baseline = 4 sheets, 66.375% utilization, 0.210 s; V5 = 3 sheets, 88.5% utilization, 0.905 s. V5 placed all 12 parts; bounding-envelope waste decreased from 210 to 138 mm². This is a synthetic fixture only, not evidence that the 15-sheet real-world failure is fixed.
-- [x] Fixed the frontend typecheck scope so WebDriver E2E JavaScript is syntax-checked with Node rather than incorrectly included in TypeScript typechecking.
+- [x] Traced the TypeScript syntax failure to a missing closing brace for the WebDriver E2E `describe` suite; carried forward the verified QA fix and added an explicit `node --check` guard. The full TypeScript project scan remains enabled.
 - [ ] Complete full CI run `53186344896` on commit `9c0e63da4e9d95468b769f37c38e89bc1af924cd`.
 - [ ] Verify Rust tests, Windows WebView2 E2E, and sidecar integration on the final candidate commit.
 - [ ] Run complete nesting regression and benchmark suite after final engine changes.
@@ -111,9 +112,9 @@ Repository: `opaammss-commits/laser1`
 ## Current verified continuation state
 
 - Branch: `v5/continuation-stage1-7`
-- Latest commit at checklist creation: `9c0e63da4e9d95468b769f37c38e89bc1af924cd`
+- Latest commit at checklist update: `f9fc0006fda7301e6bed0207aabf7a14d9e6031b`
 - Base: QA head `b6544b3d2f6c1aa3e4017e05a285db18e3114482`
-- V5 nesting workflow: passed, 75 tests.
-- Full CI: running at checklist creation.
+- V5 nesting workflow: passed, 75 tests on `9c0e63d`; rerun required after subsequent QA fixes.
+- Full CI: rerun required after the subsequent QA fixes; the previous full run was interrupted by newer commits.
 - Main/V4/source branches: unchanged.
 - Stage 8: locked.
