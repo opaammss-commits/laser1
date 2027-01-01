@@ -25,6 +25,8 @@ class JobHandle:
 
     def accept_snapshot(self, sequence: int) -> tuple[bool, str | None]:
         with self._snapshot_lock:
+            if self.accepted_snapshot_strategy is not None:
+                return False, self.accepted_snapshot_strategy
             published = self.published_snapshots.get(sequence)
             if published is None or not published[1]:
                 return False, None
