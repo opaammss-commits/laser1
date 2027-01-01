@@ -27,6 +27,8 @@ class JobRegistryTests(unittest.TestCase):
         registry = JobRegistry()
         first = registry.register("first")
         second = registry.register("second")
+        first.enable_acceptance()
+        second.enable_acceptance()
 
         self.assertTrue(registry.accept("first"))
         self.assertTrue(first.is_accepted())
