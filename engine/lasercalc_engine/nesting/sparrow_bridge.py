@@ -175,6 +175,7 @@ def run_sparrow_strip(
             "The Sparrow V6 optimizer executable is not installed. "
             "Rebuild the Windows installer with the V6 Sparrow component."
         )
+    binary = binary.resolve()
     if isinstance(time_limit_seconds, bool) or not isinstance(time_limit_seconds, int) or not 1 <= time_limit_seconds <= 3600:
         raise SparrowError("Sparrow time limit must be an integer between 1 and 3600 seconds")
     if isinstance(seed, bool) or not isinstance(seed, int) or seed < 0:
