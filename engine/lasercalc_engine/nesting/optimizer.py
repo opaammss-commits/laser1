@@ -7,6 +7,7 @@ from typing import Callable, Sequence
 from lasercalc_engine.nesting.grouping import PartGeometry
 from lasercalc_engine.nesting.placement_engine import (
     DEFAULT_MAX_CANDIDATES_PER_PART,
+    NestingAcceptedError,
     NestingCancelledError,
     NestingResult,
     UnplacedPart,
@@ -130,13 +131,22 @@ def nest_parts_optimized(
             if placement_snapshot_callback is not None:
                 placement_snapshot_callback(index, count, _name, sheets)
 
-        result = nest_parts_multi_sheet(
-            ordered_parts,
-            cancel_check=cancel_check,
-            progress_callback=report_progress,
-            placement_snapshot_callback=report_snapshot if placement_snapshot_callback is not None else None,
-            **placement_options,
-        )
+        try:
+            result = nest_parts_multi_sheet(
+                ordered_parts,
+                cancel_check=cancel_check,
+                progress_callback=report_progress,
+                placement_snapshot_callback=report_snapshot if placement_snapshot_callback is not None else None,
+                stop_check=(
+                    lambda: accept_check() is not None and accept_check() != _name
+                ) if accept_check is not None else None,
+                **placement_options,
+            )
+        except NestingAcceptedError:
+            accepted_name = accept_check() if accept_check is not None else None
+            if accepted_name in completed_strategies:
+                return completed_strategies[accepted_name]
+            raise
         total_candidate_evaluations += result.candidate_evaluations
         result = NestingResult(
             sheets=result.sheets,
