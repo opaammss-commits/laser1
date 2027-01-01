@@ -17,6 +17,7 @@ class JobSnapshotAcceptanceTests(unittest.TestCase):
         self.assertEqual(handle.accept_snapshot(1), (False, None))
         # The operator may still be looking at sequence 2 when sequence 3 arrives.
         self.assertEqual(handle.accept_snapshot(2), (True, "perimeter"))
+        self.assertEqual(handle.accept_snapshot(3), (False, "perimeter"))
         self.assertEqual(handle.accepted_strategy(), "perimeter")
 
     def test_registry_routes_approval_to_active_job(self):
