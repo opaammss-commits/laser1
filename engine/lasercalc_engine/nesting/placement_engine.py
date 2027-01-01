@@ -28,7 +28,7 @@ from lasercalc_engine.nesting.placement_geometry import (
 )
 
 
-DEFAULT_MAX_CANDIDATES_PER_PART = 20_000
+DEFAULT_MAX_CANDIDATES_PER_PART = 800
 MAX_CANDIDATES_PER_PART = 100_000
 
 
