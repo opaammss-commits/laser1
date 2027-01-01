@@ -723,6 +723,7 @@ export interface NestingLiveSnapshot {
   sequence: number;
   strategy: string;
   placed_part_count: number;
+  total_part_count: number;
   sheet_count: number;
   material_area_mm2: number;
   sheets: NestingSheetResult[];
@@ -838,6 +839,16 @@ export async function runNestingJob(input: {
 
 export async function cancelNestingJob(jobId: string): Promise<{ job_id: string; cancelled: boolean }> {
   return invokeCommand('cancel_nesting_job', { jobId });
+}
+
+export async function acceptNestingSnapshot(
+  jobId: string,
+  sequence: number,
+): Promise<{ job_id: string; sequence: number; accepted: boolean; strategy: string | null; reason: string | null }> {
+  if (!jobId.trim() || !Number.isSafeInteger(sequence) || sequence < 1) {
+    throw new Error('شناسه کار یا شماره چیدمان معتبر نیست.');
+  }
+  return invokeCommand('accept_nesting_snapshot', { jobId, sequence });
 }
 
 export async function getNestingEvents(): Promise<NestingRpcEvent[]> {
