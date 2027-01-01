@@ -160,6 +160,23 @@ export function NestingView() {
     activeJobIdRef.current = jobId;
   }, [jobId]);
 
+  // Live snapshots can resize content above the viewport's current anchor.
+  // Disable document-level scroll anchoring for the duration of a nesting job
+  // so WebView2 keeps the operator's viewport stable while sheets are added.
+  useEffect(() => {
+    if (!jobId) return undefined;
+    const root = document.documentElement;
+    const body = document.body;
+    const previousRootValue = root.style.overflowAnchor;
+    const previousBodyValue = body.style.overflowAnchor;
+    root.style.overflowAnchor = 'none';
+    body.style.overflowAnchor = 'none';
+    return () => {
+      root.style.overflowAnchor = previousRootValue;
+      body.style.overflowAnchor = previousBodyValue;
+    };
+  }, [jobId]);
+
   useEffect(() => () => {
     const activeJobId = activeJobIdRef.current;
     if (activeJobId) {
@@ -621,7 +638,7 @@ export function NestingView() {
       </div>
 
       {liveSnapshot && (
-        <section data-testid="nesting-live-preview" data-sequence={liveSnapshot.sequence} className="space-y-4" style={{ overflowAnchor: 'none' }} aria-live="polite">
+        <section data-testid="nesting-live-preview" data-sequence={liveSnapshot.sequence} className="space-y-4" aria-live="polite">
           <div className={panelClass}>
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>

@@ -114,9 +114,9 @@ describe('LaserCalc Nesting V3 end-to-end workflow', () => {
     await livePreview.scrollIntoView({ block: 'center' });
     const overflowAnchor = await browser.execute(() => {
       const target = document.querySelector('[data-testid="nesting-live-preview"]');
-      return target ? getComputedStyle(target).overflowAnchor : null;
+      return target ? getComputedStyle(document.documentElement).overflowAnchor : null;
     });
-    assert.equal(overflowAnchor, 'none', 'live preview updates must not participate in browser scroll anchoring');
+    assert.equal(overflowAnchor, 'none', 'nesting updates must disable document-level browser scroll anchoring');
     const initialSequence = Number(await livePreview.getAttribute('data-sequence'));
     await browser.execute(() => {
       const initialY = window.scrollY;
