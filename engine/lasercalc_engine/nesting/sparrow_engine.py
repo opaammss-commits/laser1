@@ -35,6 +35,19 @@ def _material_area(part: PartGeometry) -> float:
     return max(0.0, part.outer.area_mm2 - sum(void.area_mm2 for void in part.internal_voids))
 
 
+
+def _operation_paths_within_bounds(candidate: PlacedPartGeometry, bounds: SheetUsableBounds) -> bool:
+    for operation in candidate.operation_paths:
+        for point in operation.points:
+            if (
+                point.x_mm < bounds.min_x_mm - 1e-8
+                or point.y_mm < bounds.min_y_mm - 1e-8
+                or point.x_mm > bounds.max_x_mm + 1e-8
+                or point.y_mm > bounds.max_y_mm + 1e-8
+            ):
+                return False
+    return True
+
 def _rebuild_sheet(
     parts: Sequence[PartGeometry],
     solution: SparrowStripResult,
@@ -70,7 +83,7 @@ def _rebuild_sheet(
             )
         except (TypeError, ValueError):
             return None
-        if not checked.valid:
+        if not checked.valid or not _operation_paths_within_bounds(candidate, bounds):
             return None
         placed.append(candidate)
 
@@ -136,7 +149,7 @@ def _shrink_layout_to_contents(
             spacing_mm=spacing_mm,
             placed_parts=tuple(shifted),
         )
-        if not checked.valid:
+        if not checked.valid or not _operation_paths_within_bounds(candidate, bounds):
             raise ValueError("Auto-sized sheet failed independent geometry validation")
         shifted.append(candidate)
     usable_area = bounds.width_mm * bounds.height_mm
