@@ -116,12 +116,20 @@ def _candidate_origins(
         })
         # Align actual contour vertices. The validator rejects all colliding
         # and under-spaced candidates, so concave boundaries remain safe.
+        # Bound pair generation for dense flattened curves. Deterministic
+        # sampling prevents pathological O(vertices^2) memory growth.
+        pair_budget = 512
+        pair_count = len(item.outer_points) * len(normalized)
+        stride = max(1, (pair_count + pair_budget - 1) // pair_budget)
+        pair_index = 0
         for existing_point in item.outer_points:
             for local_x, local_y in normalized:
-                origins.add((existing_point.x_mm - local_x - spacing, existing_point.y_mm - local_y))
-                origins.add((existing_point.x_mm - local_x + spacing, existing_point.y_mm - local_y))
-                origins.add((existing_point.x_mm - local_x, existing_point.y_mm - local_y - spacing))
-                origins.add((existing_point.x_mm - local_x, existing_point.y_mm - local_y + spacing))
+                if pair_index % stride == 0:
+                    origins.add((existing_point.x_mm - local_x - spacing, existing_point.y_mm - local_y))
+                    origins.add((existing_point.x_mm - local_x + spacing, existing_point.y_mm - local_y))
+                    origins.add((existing_point.x_mm - local_x, existing_point.y_mm - local_y - spacing))
+                    origins.add((existing_point.x_mm - local_x, existing_point.y_mm - local_y + spacing))
+                pair_index += 1
     valid_range = tuple(
         (x, y) for x, y in origins
         if x >= bounds.min_x_mm - candidate_width - spacing
