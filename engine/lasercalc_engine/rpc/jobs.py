@@ -9,6 +9,32 @@ from dataclasses import dataclass, field
 class JobHandle:
     job_id: str
     cancel_event: threading.Event = field(default_factory=threading.Event)
+    _snapshot_lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
+    latest_snapshot_sequence: int | None = None
+    latest_snapshot_strategy: str | None = None
+    latest_snapshot_complete: bool = False
+    accepted_snapshot_strategy: str | None = None
+
+    def publish_snapshot(self, sequence: int, strategy: str, complete: bool) -> None:
+        with self._snapshot_lock:
+            self.latest_snapshot_sequence = sequence
+            self.latest_snapshot_strategy = strategy
+            self.latest_snapshot_complete = complete
+
+    def accept_snapshot(self, sequence: int) -> tuple[bool, str | None]:
+        with self._snapshot_lock:
+            if (
+                self.latest_snapshot_sequence != sequence
+                or not self.latest_snapshot_complete
+                or not self.latest_snapshot_strategy
+            ):
+                return False, None
+            self.accepted_snapshot_strategy = self.latest_snapshot_strategy
+            return True, self.accepted_snapshot_strategy
+
+    def accepted_strategy(self) -> str | None:
+        with self._snapshot_lock:
+            return self.accepted_snapshot_strategy
 
     def cancel(self) -> None:
         self.cancel_event.set()
