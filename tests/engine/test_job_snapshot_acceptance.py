@@ -19,6 +19,8 @@ class JobSnapshotAcceptanceTests(unittest.TestCase):
         self.assertEqual(handle.accept_snapshot(2), (True, "perimeter"))
         self.assertEqual(handle.accept_snapshot(3), (False, "perimeter"))
         self.assertEqual(handle.accepted_strategy(), "perimeter")
+        self.assertEqual(handle.finalize_acceptance(), "perimeter")
+        self.assertEqual(handle.accept_snapshot(2), (False, "perimeter"))
 
     def test_registry_routes_approval_to_active_job(self):
         registry = JobRegistry()
