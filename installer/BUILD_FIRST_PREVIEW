@@ -18,3 +18,6 @@ Includes real placement snapshots with global sequence IDs, exact-sequence opera
 
 
 Final V4 installer source head: 329a83eda0eca00b454c23f37cf267627caeb1c4. This build includes the final UI metric formatting fix. Build, inspect, silently install, and smoke-test this exact QA branch head. Do not publish or merge.
+
+
+Final V4 release-candidate source head: 866a9d469525ac824380c3054b6409bab1c65539. The balanced five-strategy mode is the default; nine strategies remain selectable as high effort. The contour-contact engine preserves prioritized V3 edge anchors, bounded vertex/edge projection candidates, exact-sequence live approval, and independent geometry revalidation. Build the offline NSIS installer from this exact branch head and run the clean-runner startup smoke test.
