@@ -119,7 +119,7 @@ describe('LaserCalc Nesting V3 end-to-end workflow', () => {
       await button.click();
       return true;
     }, { timeout: 60000, interval: 100, timeoutMsg: 'A complete live layout was never available for operator acceptance' });
-    const approvalNotice = $('div[role="status"]');
+    const approvalNotice = byTestId('nesting-notice');
     await browser.waitUntil(async () => {
       if (!(await approvalNotice.isExisting())) return false;
       await approvalNotice.scrollIntoView({ block: 'center' });
@@ -206,4 +206,3 @@ describe('LaserCalc Nesting V3 end-to-end workflow', () => {
 
 });
 
-});
