@@ -82,7 +82,7 @@ describe('LaserCalc Nesting V3 end-to-end workflow', () => {
     // This keeps the fixture picker out of the second run and isolates the
     // live-snapshot approval flow from native-dialog state.
     await browser.setWindowSize(1440, 1000);
-    const quantities = await $('[data-testid^="nesting-file-quantity-"]');
+    const quantities = await $$('[data-testid^="nesting-file-quantity-"]');
     assert.equal(quantities.length, 2, 'the prior scenario should leave both fixture files loaded');
     await quantities[0].setValue('4');
     await quantities[1].setValue('4');
@@ -90,7 +90,7 @@ describe('LaserCalc Nesting V3 end-to-end workflow', () => {
     await byTestId('nesting-setting-sheet_height_mm').setValue('100');
     await byTestId('nesting-optimization-effort').selectByAttribute('value', '3');
 
-    await browser.waitUntil(async () => (await $('[data-testid^="nesting-layer-operation-"]')).length === 5, {
+    await browser.waitUntil(async () => (await $$('[data-testid^="nesting-layer-operation-"]')).length === 5, {
       timeout: 15000,
       timeoutMsg: 'DXF layer inspector did not expose the five fixture layers',
     });
