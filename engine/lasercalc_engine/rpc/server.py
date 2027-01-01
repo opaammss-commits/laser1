@@ -669,6 +669,10 @@ class RpcServer:
                 snapshot_sequence = [0]
 
                 def placement_snapshot(index: int, total: int, strategy: str, working_sheets: tuple[tuple[Any, ...], ...]) -> None:
+                    # Once an operator approves a visible snapshot, freeze the
+                    # preview stream while the engine cooperatively stops.
+                    if handle.accepted_strategy() is not None:
+                        return
                     # Batch real placement updates to keep IPC and WebView rendering responsive.
                     now = time.monotonic()
                     if now - last_snapshot_emit[0] < 0.12 and index < total:
