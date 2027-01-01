@@ -55,6 +55,33 @@ class V5ScatteredPartsRegressionTests(unittest.TestCase):
         self.assertEqual(len(optimized.unplaced_parts), 0)
         self.assertLess(len(optimized.sheets), len(baseline.sheets))
         self.assertEqual(optimized.layout_diagnostics, ())
+        lower = estimate_sheet_lower_bound(
+            self.parts, sheet_width_mm=20, sheet_height_mm=20,
+            edge_margin_mm=0,
+        )
+        self.assertGreaterEqual(len(optimized.sheets), lower)
+
+    def test_optimizer_is_deterministic_for_identical_inputs_and_settings(self):
+        first = nest_parts_optimized(self.parts, **self.settings)
+        second = nest_parts_optimized(self.parts, **self.settings)
+        first_layout = tuple(
+            tuple(
+                (item.source_part.outer.source_handle, item.rotation_degrees,
+                 item.offset_x_mm, item.offset_y_mm)
+                for item in sheet.placements
+            )
+            for sheet in first.sheets
+        )
+        second_layout = tuple(
+            tuple(
+                (item.source_part.outer.source_handle, item.rotation_degrees,
+                 item.offset_x_mm, item.offset_y_mm)
+                for item in sheet.placements
+            )
+            for sheet in second.sheets
+        )
+        self.assertEqual(first_layout, second_layout)
+        self.assertEqual(first.unplaced_parts, second.unplaced_parts)
 
     def test_all_twelve_parts_are_accounted_for_exactly_once(self):
         optimized = nest_parts_optimized(self.parts, **self.settings)
