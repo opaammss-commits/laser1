@@ -22,11 +22,14 @@ Isolation: all changes in this record are on the V5 branch; no merge to main or 
 - [x] Preserved original source-part identity and remapped unplaced indices after reordered runs.
 - [x] Added a bounded aggregate candidate-evaluation budget and cooperative cancellation between strategies and inside candidate search.
 - [x] Added early termination when a complete layout reaches the conservative area lower bound; further ordering runs cannot reduce sheet count below that bound.
-- [ ] Implement a distinct sheet-consolidation/global-repack pass that can remove a low-utilization sheet by relocating its parts across the remaining sheets, rather than relying only on independent full-input ordering runs.
-- [ ] Add adversarial regression fixtures proving consolidation works across multiple shapes and sheet-utilization patterns, with no regressions in spacing, bounds, source identity, or hole prohibition.
+- [x] Added a seed-informed sparse-sheet-first global repack pass: it takes the least-filled sheet's source parts first, then reinserts the complete source set from scratch through the existing bounded placement engine.
+- [x] Repack preserves source identity, uses the same independent collision/bounds/spacing validator, and does not use internal voids as available space.
+- [x] Reserved one strategy slot for the consolidation pass so the aggregate candidate budget remains bounded.
+- [x] Added a regression assertion that the consolidation pass is actually exercised when the lower bound has not been reached.
+- [ ] Add more adversarial fixtures covering concave shapes, mixed rotations, and multiple utilization patterns.
 - [ ] Run the updated tests and benchmark on the final Stage 2 commit and record runtime/candidate-budget impact.
 
-**Status: not complete.** Multi-start ordering and lower-bound pruning are implemented, but they do not yet satisfy the separate global sheet-consolidation requirement. Do not describe the current optimizer as a global optimum solver.
+**Status: implementation added; validation remains open.** This is a bounded whole-layout repack heuristic, not a mathematical global optimizer and not a guarantee that every sparse sheet can be eliminated.
 
 ## Stage 3 — Regression qualification
 
@@ -37,12 +40,14 @@ Isolation: all changes in this record are on the V5 branch; no merge to main or 
 - [x] Added a benchmark that fails if parts remain unplaced, sheet count is not reduced, or validation diagnostics occur.
 - [x] Added the regression module to the full Python CI command.
 - [x] Added a deterministic identical-input/settings regression and a lower-bound sanity assertion.
+- [x] Added a regression that verifies the seed-informed consolidation pass is reached when a complete layout remains above the area lower bound.
+- [x] Updated benchmark output to identify the consolidation heuristic explicitly.
 
-**Verification boundary:** the prior successful V5 run `53177662016` predates the latest lower-bound early-stop and determinism-test commits. GitHub currently reports no push-triggered workflow run for the latest commit `0c2cdc028197ef77a93554dcf69ce27815e52545`; therefore the latest changes are not yet CI-verified. Do not mark Stage 3 finally closed until the current branch head passes the required CI run.
+**Verification boundary:** the earlier successful V5 run `53177662016` predates the lower-bound early-stop, deterministic test, and global-repack changes. GitHub reports no push-triggered workflow run for the latest commits and no commit status checks. The latest code is therefore not yet CI-verified. Do not mark Stage 3 finally closed until the current branch head passes the V5 workflow and the full CI matrix.
 
 ## Current gate
 
 - Stage 1: implementation and fixed-fixture evidence complete.
-- Stage 2: open; true global sheet consolidation/repacking remains.
-- Stage 3: tests and benchmark are in place; latest commits still require CI verification.
+- Stage 2: global repack implementation is now present; adversarial expansion and CI validation remain open.
+- Stage 3: regression coverage is expanded; latest commits still require CI verification.
 - No merge or PR to main/V4 is authorized.
