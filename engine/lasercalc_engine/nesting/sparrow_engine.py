@@ -12,7 +12,7 @@ from math import isfinite
 from typing import Callable, Sequence
 
 from lasercalc_engine.nesting.grouping import PartGeometry
-from lasercalc_engine.nesting.placement_config import build_sheet_usable_bounds
+from lasercalc_engine.nesting.placement_config import SheetUsableBounds, build_sheet_usable_bounds
 from lasercalc_engine.nesting.placement_engine import (
     LayoutValidationDiagnostic,
     NestingCancelledError,
@@ -87,6 +87,63 @@ def _rebuild_sheet(
     )
 
 
+
+def _shrink_layout_to_contents(
+    layout: SheetLayout,
+    *,
+    edge_margin_mm: float,
+    bed_width_mm: float,
+    bed_height_mm: float,
+    spacing_mm: float,
+) -> SheetLayout:
+    """Crop an auto-sized sheet to the smallest axis-aligned part envelope + margins."""
+    if not layout.placements:
+        return layout
+    all_points = [point for item in layout.placements for point in item.outer_points]
+    min_x = min(point.x_mm for point in all_points)
+    min_y = min(point.y_mm for point in all_points)
+    max_x = max(point.x_mm for point in all_points)
+    max_y = max(point.y_mm for point in all_points)
+    width = max_x - min_x + 2.0 * edge_margin_mm
+    height = max_y - min_y + 2.0 * edge_margin_mm
+    if width > bed_width_mm + 1e-5 or height > bed_height_mm + 1e-5:
+        raise ValueError("Auto-sized material sheet would exceed the configured machine bed")
+    bounds = SheetUsableBounds(
+        min_x_mm=edge_margin_mm,
+        min_y_mm=edge_margin_mm,
+        max_x_mm=width - edge_margin_mm,
+        max_y_mm=height - edge_margin_mm,
+    )
+    shift_x = edge_margin_mm - min_x
+    shift_y = edge_margin_mm - min_y
+    shifted: list[PlacedPartGeometry] = []
+    for old in layout.placements:
+        candidate = transform_part_geometry(
+            old.source_part,
+            rotation_degrees=old.rotation_degrees,
+            offset_x_mm=old.offset_x_mm + shift_x,
+            offset_y_mm=old.offset_y_mm + shift_y,
+        )
+        checked = validate_placement_candidate(
+            candidate,
+            sheet_bounds=bounds,
+            spacing_mm=spacing_mm,
+            placed_parts=tuple(shifted),
+        )
+        if not checked.valid:
+            raise ValueError("Auto-sized sheet failed independent geometry validation")
+        shifted.append(candidate)
+    usable_area = bounds.width_mm * bounds.height_mm
+    material_area = sum(_material_area(item.source_part) for item in shifted)
+    return replace(
+        layout,
+        usable_bounds=bounds,
+        placements=tuple(shifted),
+        usable_area_mm2=usable_area,
+        material_area_mm2=material_area,
+        waste_area_mm2=max(0.0, usable_area - material_area),
+    )
+
 def nest_parts_sparrow_multisheet(
     parts: tuple[PartGeometry, ...] | list[PartGeometry],
     *,
@@ -99,6 +156,7 @@ def nest_parts_sparrow_multisheet(
     sparrow_time_limit_seconds: int = 3,
     sparrow_workers: int | None = None,
     sparrow_executable: str | None = None,
+    sheet_mode: str = "fixed",
     cancel_check: Callable[[], bool] | None = None,
     progress_callback: Callable[[int, int], None] | None = None,
     placement_snapshot_callback: Callable[[int, int, str, tuple[tuple[object, ...], ...], int], None] | None = None,
@@ -109,6 +167,8 @@ def nest_parts_sparrow_multisheet(
     The baseline allocator is retained as a feasibility fallback during V6
     qualification. A Sparrow proposal is accepted only after independent checks.
     """
+    if sheet_mode not in {"fixed", "auto"}:
+        raise ValueError("sheet_mode must be fixed or auto")
     if isinstance(max_merge_attempts, bool) or not isinstance(max_merge_attempts, int) or not 0 <= max_merge_attempts <= 100:
         raise ValueError("max_merge_attempts must be an integer between 0 and 100")
     if isinstance(sparrow_time_limit_seconds, bool) or not isinstance(sparrow_time_limit_seconds, int) or not 1 <= sparrow_time_limit_seconds <= 60:
@@ -228,6 +288,18 @@ def nest_parts_sparrow_multisheet(
     # If any final validation unexpectedly fails, return the untouched baseline.
     if diagnostics:
         return baseline
+
+    if sheet_mode == "auto":
+        final_layouts = [
+            _shrink_layout_to_contents(
+                item,
+                edge_margin_mm=edge_margin_mm,
+                bed_width_mm=sheet_width_mm,
+                bed_height_mm=sheet_height_mm,
+                spacing_mm=spacing_mm,
+            )
+            for item in final_layouts
+        ]
 
     if placement_snapshot_callback is not None:
         placement_snapshot_callback(
