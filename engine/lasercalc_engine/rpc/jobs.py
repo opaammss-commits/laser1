@@ -12,6 +12,7 @@ class JobHandle:
     accept_event: threading.Event = field(default_factory=threading.Event)
     acceptance_window: threading.Event = field(default_factory=threading.Event)
     accepted_snapshot_sequence: int | None = None
+    _acceptance_lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
     def cancel(self) -> None:
         self.cancel_event.set()
@@ -20,17 +21,26 @@ class JobHandle:
         return self.cancel_event.is_set()
 
     def enable_acceptance(self) -> None:
-        self.acceptance_window.set()
+        with self._acceptance_lock:
+            self.acceptance_window.set()
 
     def disable_acceptance(self) -> None:
-        self.acceptance_window.clear()
+        with self._acceptance_lock:
+            self.acceptance_window.clear()
+
+    def close_acceptance_and_get_sequence(self) -> int | None:
+        """Atomically close the acceptance window and return any accepted snapshot."""
+        with self._acceptance_lock:
+            self.acceptance_window.clear()
+            return self.accepted_snapshot_sequence if self.accept_event.is_set() else None
 
     def accept(self, snapshot_sequence: int) -> bool:
-        if not self.acceptance_window.is_set():
-            return False
-        self.accepted_snapshot_sequence = snapshot_sequence
-        self.accept_event.set()
-        return True
+        with self._acceptance_lock:
+            if not self.acceptance_window.is_set():
+                return False
+            self.accepted_snapshot_sequence = snapshot_sequence
+            self.accept_event.set()
+            return True
 
     def is_accepted(self) -> bool:
         return self.accept_event.is_set()
