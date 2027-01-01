@@ -205,3 +205,5 @@ describe('LaserCalc Nesting V3 end-to-end workflow', () => {
   });
 
 });
+
+});
