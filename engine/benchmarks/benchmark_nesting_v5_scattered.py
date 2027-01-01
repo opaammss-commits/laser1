@@ -33,6 +33,18 @@ def measure(label: str, run, parts: list[PartGeometry]) -> dict[str, object]:
     elapsed = time.perf_counter() - started
     usable = sum(sheet.usable_area_mm2 for sheet in result.sheets)
     material = sum(sheet.material_area_mm2 for sheet in result.sheets)
+    envelope_waste = 0.0
+    for sheet in result.sheets:
+        if not sheet.placements:
+            continue
+        min_x = min(item.bounds_mm[0] for item in sheet.placements)
+        min_y = min(item.bounds_mm[1] for item in sheet.placements)
+        max_x = max(item.bounds_mm[2] for item in sheet.placements)
+        max_y = max(item.bounds_mm[3] for item in sheet.placements)
+        envelope_waste += max(
+            0.0,
+            (max_x - min_x) * (max_y - min_y) - sheet.material_area_mm2,
+        )
     return {
         "algorithm": label,
         "total_parts": len(parts),
@@ -40,6 +52,7 @@ def measure(label: str, run, parts: list[PartGeometry]) -> dict[str, object]:
         "unplaced_parts": len(result.unplaced_parts),
         "sheet_count": len(result.sheets),
         "material_utilization_percent": round(material / usable * 100, 4) if usable else 0.0,
+        "bounding_envelope_waste_mm2": round(envelope_waste, 4),
         "elapsed_seconds": round(elapsed, 6),
         "candidate_evaluations": result.candidate_evaluations,
         "validation_diagnostics": len(result.layout_diagnostics),
@@ -67,6 +80,9 @@ def main() -> int:
             "placed_parts_delta": optimized["placed_parts"] - baseline["placed_parts"],
             "utilization_percentage_points": round(
                 optimized["material_utilization_percent"] - baseline["material_utilization_percent"], 4
+            ),
+            "bounding_envelope_waste_delta_mm2": round(
+                optimized["bounding_envelope_waste_mm2"] - baseline["bounding_envelope_waste_mm2"], 4
             ),
             "runtime_ratio": round(
                 optimized["elapsed_seconds"] / max(baseline["elapsed_seconds"], 1e-9), 4
