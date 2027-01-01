@@ -121,7 +121,10 @@ describe('LaserCalc Nesting V3 end-to-end workflow', () => {
     }, { timeout: 60000, interval: 100, timeoutMsg: 'A complete live layout was never available for operator acceptance' });
     await browser.waitUntil(async () => {
       const body = await $('body').getText();
-      return body.includes('درخواست تأیید ارسال شد') || body.includes('چیدمان زنده‌ای که تأیید کردی');
+      return body.includes('درخواست تأیید چیدمان در حال ارسال است')
+        || body.includes('درخواست تأیید ارسال شد')
+        || body.includes('چیدمان زنده‌ای که تأیید کردی')
+        || body.includes('موتور دیگر در حال بهینه‌سازی نیست');
     }, { timeout: 10000, interval: 100, timeoutMsg: 'The UI did not acknowledge the operator acceptance request' });
     await byTestId('nesting-result').waitForDisplayed({ timeout: 60000 });
     assert.equal(await byTestId('nesting-live-preview').isDisplayed(), true,

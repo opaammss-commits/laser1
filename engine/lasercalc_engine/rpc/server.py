@@ -796,7 +796,7 @@ class RpcServer:
                     if has_complete_snapshot and not handle.is_accepted() and not handle.is_cancelled():
                         # Poll cancellation as well as acceptance so a cancel
                         # request is not held behind the final UI grace period.
-                        acceptance_deadline = time.monotonic() + 3.0
+                        acceptance_deadline = time.monotonic() + 5.0
                         while not handle.is_accepted() and not handle.is_cancelled():
                             remaining = acceptance_deadline - time.monotonic()
                             if remaining <= 0:

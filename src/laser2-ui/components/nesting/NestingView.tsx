@@ -337,8 +337,10 @@ export function NestingView() {
     setAcceptingLayout(true);
     setError(null);
     try {
+      setNotice('درخواست تأیید چیدمان در حال ارسال است…');
       const response = await acceptNestingLayout(jobId, liveSnapshot.sequence);
       if (!response.accepted) {
+        setNotice(null);
         setError('موتور دیگر در حال بهینه‌سازی نیست؛ نتیجه نهایی را بررسی کن.');
       } else {
         setAcceptRequested(true);
