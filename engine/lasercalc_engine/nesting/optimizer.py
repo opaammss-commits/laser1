@@ -73,18 +73,26 @@ def _objective(result: NestingResult) -> tuple[float, ...]:
 def _strategies(parts: Sequence[PartGeometry]) -> tuple[tuple[str, tuple[int, ...]], ...]:
     metrics = tuple(_metrics(part) for part in parts)
     indices = tuple(range(len(parts)))
+    by_area = tuple(sorted(indices, key=lambda i: (-metrics[i][0], -metrics[i][1], i)))
+    by_small = tuple(reversed(by_area))
+    alternating: list[int] = []
+    left, right = 0, len(by_area) - 1
+    while left <= right:
+        alternating.append(by_area[left])
+        left += 1
+        if left <= right:
+            alternating.append(by_area[right])
+            right -= 1
     candidates = (
         ("source_order", indices),
-        ("largest_area", tuple(sorted(indices, key=lambda i: (-metrics[i][0], -metrics[i][1], i)))),
+        ("largest_area", by_area),
         ("largest_bbox", tuple(sorted(indices, key=lambda i: (-(metrics[i][2] ** 2), -metrics[i][3], i)))),
         ("longest_side", tuple(sorted(indices, key=lambda i: (-metrics[i][2], -metrics[i][0], i)))),
-        ("perimeter", tuple(sorted(indices, key=lambda i: (-metrics[i][1], -metrics[i][0], i)))),
+        ("alternating_large_small", tuple(alternating)),
         ("compactness", tuple(sorted(indices, key=lambda i: (metrics[i][3], -metrics[i][0], i)))),
-        ("smallest_area", tuple(sorted(indices, key=lambda i: (metrics[i][0], -metrics[i][1], i)))),
-        ("shortest_perimeter_density", tuple(sorted(indices, key=lambda i: (-(metrics[i][1] / max(metrics[i][0], 1e-9)), -metrics[i][0], i)))),
-        ("shortest_side", tuple(sorted(indices, key=lambda i: (metrics[i][2], -metrics[i][0], i)))),
+        ("smallest_area", by_small),
+        ("perimeter_density", tuple(sorted(indices, key=lambda i: (-(metrics[i][1] / max(metrics[i][0], 1e-9)), -metrics[i][0], i)))),
         ("thin_parts_first", tuple(sorted(indices, key=lambda i: (-metrics[i][3], -metrics[i][1], i)))),
-        ("perimeter_first", tuple(sorted(indices, key=lambda i: (-metrics[i][1], metrics[i][0], i)))),
     )
     seen: set[tuple[int, ...]] = set()
     unique = []
