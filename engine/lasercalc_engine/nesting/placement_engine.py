@@ -162,6 +162,26 @@ def _edge_candidate_origins(
     ))
 
 
+def _project_to_segment(
+    point_x: float,
+    point_y: float,
+    start_x: float,
+    start_y: float,
+    end_x: float,
+    end_y: float,
+) -> tuple[float, float, float, float] | None:
+    dx = end_x - start_x
+    dy = end_y - start_y
+    length_squared = dx * dx + dy * dy
+    if length_squared <= 1e-18:
+        return None
+    amount = max(0.0, min(1.0, ((point_x - start_x) * dx + (point_y - start_y) * dy) / length_squared))
+    projected_x = start_x + amount * dx
+    projected_y = start_y + amount * dy
+    length = length_squared ** 0.5
+    return projected_x, projected_y, -dy / length, dx / length
+
+
 def _candidate_origins(
     bounds: SheetUsableBounds,
     placed: tuple[PlacedPartGeometry, ...],
@@ -196,9 +216,8 @@ def _candidate_origins(
         })
         # Align actual contour vertices. The validator rejects all colliding
         # and under-spaced candidates, so concave boundaries remain safe.
-        # Bound pair generation for dense flattened curves. Deterministic
-        # sampling prevents pathological O(vertices^2) memory growth.
-        pair_budget = 512
+        # Vertex-to-vertex anchors.
+        pair_budget = 256
         pair_count = len(item.outer_points) * len(normalized)
         stride = max(1, (pair_count + pair_budget - 1) // pair_budget)
         for pair_index in range(0, pair_count, stride):
@@ -208,6 +227,49 @@ def _candidate_origins(
             origins.add((existing_point.x_mm - local_x + spacing, existing_point.y_mm - local_y))
             origins.add((existing_point.x_mm - local_x, existing_point.y_mm - local_y - spacing))
             origins.add((existing_point.x_mm - local_x, existing_point.y_mm - local_y + spacing))
+            if len(origins) >= MAX_CONTOUR_CANDIDATE_ORIGINS:
+                break
+
+        # Vertex-to-edge and edge-to-vertex contact anchors. These add
+        # placements along slanted/concave boundaries that simple vertex
+        # alignment cannot discover. Both normal offsets are proposed;
+        # the geometry validator decides which side is actually collision-free.
+        existing_edges = tuple(zip(item.outer_points, item.outer_points[1:]))
+        candidate_edges = tuple(zip(normalized, normalized[1:]))
+        edge_pair_budget = 256
+        first_pair_count = len(existing_edges) * len(normalized)
+        first_stride = max(1, (first_pair_count + edge_pair_budget - 1) // edge_pair_budget)
+        for pair_index in range(0, first_pair_count, first_stride):
+            edge_start, edge_end = existing_edges[pair_index // len(normalized)]
+            local_x, local_y = normalized[pair_index % len(normalized)]
+            projection = _project_to_segment(
+                local_x, local_y,
+                edge_start.x_mm, edge_start.y_mm,
+                edge_end.x_mm, edge_end.y_mm,
+            )
+            if projection is not None:
+                qx, qy, normal_x, normal_y = projection
+                for side in (-1.0, 0.0, 1.0):
+                    offset = side * spacing
+                    origins.add((qx - local_x + normal_x * offset, qy - local_y + normal_y * offset))
+            if len(origins) >= MAX_CONTOUR_CANDIDATE_ORIGINS:
+                break
+
+        second_pair_count = len(item.outer_points) * len(candidate_edges)
+        second_stride = max(1, (second_pair_count + edge_pair_budget - 1) // edge_pair_budget)
+        for pair_index in range(0, second_pair_count, second_stride):
+            existing_point = item.outer_points[pair_index // len(candidate_edges)]
+            edge_start, edge_end = candidate_edges[pair_index % len(candidate_edges)]
+            projection = _project_to_segment(
+                existing_point.x_mm, existing_point.y_mm,
+                edge_start[0], edge_start[1], edge_end[0], edge_end[1],
+            )
+            if projection is not None:
+                qx, qy, normal_x, normal_y = projection
+                for side in (-1.0, 0.0, 1.0):
+                    offset = side * spacing
+                    origins.add((existing_point.x_mm - qx + normal_x * offset,
+                                 existing_point.y_mm - qy + normal_y * offset))
             if len(origins) >= MAX_CONTOUR_CANDIDATE_ORIGINS:
                 break
     valid_range = tuple(
