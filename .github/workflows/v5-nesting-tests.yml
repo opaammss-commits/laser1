@@ -1,4 +1,5 @@
 name: LaserCalc V6 Nesting Baseline Regression
+# Re-run V6 qualification after the latest geometry and packaging fixes.
 
 on:
   push:
