@@ -588,21 +588,21 @@ export function NestingView() {
         </div>
       </div>
 
-      {isRunning && liveSnapshot && (
+      {liveSnapshot && (
         <section data-testid="nesting-live-preview" className="space-y-4" aria-live="polite">
           <div className={panelClass}>
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h2 className="text-lg font-bold text-slate-900 dark:text-[#edf0f5]">پیش‌نمایش زنده چیدمان</h2>
                 <p className="mt-1 text-xs text-slate-500 dark:text-[#8b96aa]">
-                  روش {liveSnapshot.strategy} · {liveSnapshot.placed_part_count.toLocaleString('fa-IR')} از {liveSnapshot.total_part_count.toLocaleString('fa-IR')} قطعه · {liveSnapshot.sheet_count.toLocaleString('fa-IR')} ورق · {liveSnapshot.candidate_evaluations.toLocaleString('fa-IR')} موقعیت بررسی‌شده
+                  {isRunning ? 'پیش‌نمایش موقت در حال به‌روزرسانی' : 'آخرین پیش‌نمایش حفظ‌شده از نتیجه نهایی'} · روش {liveSnapshot.strategy} · {liveSnapshot.placed_part_count.toLocaleString('fa-IR')} از {liveSnapshot.total_part_count.toLocaleString('fa-IR')} قطعه · {liveSnapshot.sheet_count.toLocaleString('fa-IR')} ورق · {liveSnapshot.candidate_evaluations.toLocaleString('fa-IR')} موقعیت بررسی‌شده
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
-                <span className="rounded-lg bg-amber-500/10 px-3 py-2 text-xs font-semibold text-amber-700 dark:text-amber-300">
+                {isRunning && <span className="rounded-lg bg-amber-500/10 px-3 py-2 text-xs font-semibold text-amber-700 dark:text-amber-300">
                   در حال بهینه‌سازی؛ این چیدمان هنوز موقت است
-                </span>
-                <button
+                </span>}
+                {isRunning && <button
                   type="button"
                   data-testid="nesting-accept-live-layout"
                   className={primaryButton}
@@ -612,10 +612,10 @@ export function NestingView() {
                 >
                   <CheckCircle2 className="h-4 w-4" />
                   {acceptingLayout || acceptRequested ? 'در حال تثبیت…' : 'تأیید همین چیدمان'}
-                </button>
+                </button>}
               </div>
             </div>
-            {liveSnapshot.placed_part_count !== liveSnapshot.total_part_count && (
+            {isRunning && liveSnapshot.placed_part_count !== liveSnapshot.total_part_count && (
               <p className="mt-2 text-xs text-slate-500 dark:text-[#8b96aa]">
                 تأیید پس از قرارگیری همه قطعات فعال می‌شود؛ {liveSnapshot.placed_part_count.toLocaleString('fa-IR')} از {liveSnapshot.total_part_count.toLocaleString('fa-IR')} قطعه چیده شده است.
               </p>
