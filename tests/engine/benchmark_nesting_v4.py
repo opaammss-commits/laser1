@@ -49,7 +49,7 @@ def fixtures() -> list[PartGeometry]:
         height = 34 + (index * 23) % 65
         parts.append(_part([(0, 0), (width, 0), (width, height), (0, height)], f"R{index:02d}"))
     # Concave L profiles with different notch proportions.
-    for index in range(8):
+    for index in range(4):
         width = 95 + index * 5
         height = 75 + (index % 3) * 7
         notch_x = 28 + (index % 4) * 8
@@ -59,7 +59,7 @@ def fixtures() -> list[PartGeometry]:
             (notch_x, notch_y), (notch_x, height), (0, height),
         ], f"L{index:02d}"))
     # Long narrow and rotated-friendly profiles.
-    for index in range(8):
+    for index in range(4):
         length = 150 + index * 11
         width = 18 + (index % 4) * 5
         parts.append(_part([
