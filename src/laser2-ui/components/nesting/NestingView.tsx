@@ -14,6 +14,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import {
+  acceptNestingLayout,
   cancelNestingJob,
   getNestingEvents,
   inspectNestingFileLayers,
@@ -148,6 +149,7 @@ export function NestingView() {
   const [liveSnapshot, setLiveSnapshot] = useState<NestingProgressEvent['snapshot']>(undefined);
   const [result, setResult] = useState<NestingRunResult | null>(null);
   const [busy, setBusy] = useState(false);
+  const [acceptingLayout, setAcceptingLayout] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const activeJobIdRef = useRef<string | null>(null);
@@ -194,9 +196,11 @@ export function NestingView() {
             };
             if (payload.result) {
               setResult(payload.result);
-              setNotice(payload.result.complete
-                ? 'چیدمان کامل شد و تمام کنترل‌های اعتبارسنجی موفق بودند.'
-                : 'چیدمان انجام شد، اما بعضی قطعات در ورق‌ها جا نشدند.');
+              setNotice(payload.result.accepted_snapshot
+                ? 'چیدمان زنده‌ای که تأیید کردی، دقیقاً همان نسخه منجمد و دوباره اعتبارسنجی شد.'
+                : payload.result.complete
+                  ? 'چیدمان کامل شد و تمام کنترل‌های اعتبارسنجی موفق بودند.'
+                  : 'چیدمان انجام شد، اما بعضی قطعات در ورق‌ها جا نشدند.');
             } else if (payload.status === 'cancelled') {
               setNotice('عملیات چیدمان لغو شد.');
             } else {
@@ -323,6 +327,24 @@ export function NestingView() {
       setNotice('درخواست لغو ارسال شد؛ موتور در اولین نقطه امن عملیات را متوقف می‌کند.');
     } catch (eventError) {
       setError(eventError instanceof Error ? eventError.message : 'لغو عملیات ناموفق بود.');
+    }
+  }
+
+  async function acceptCurrentLayout() {
+    if (!jobId || !liveSnapshot || liveSnapshot.placed_part_count !== requestedPartCount) return;
+    setAcceptingLayout(true);
+    setError(null);
+    try {
+      const response = await acceptNestingLayout(jobId);
+      if (!response.accepted) {
+        setError('موتور دیگر در حال بهینه‌سازی نیست؛ نتیجه نهایی را بررسی کن.');
+      } else {
+        setNotice('درخواست تأیید ارسال شد؛ موتور همین چیدمان قابل‌مشاهده را منجمد و اعتبارسنجی می‌کند.');
+      }
+    } catch (eventError) {
+      setError(eventError instanceof Error ? eventError.message : 'تأیید چیدمان ناموفق بود.');
+    } finally {
+      setAcceptingLayout(false);
     }
   }
 
@@ -575,10 +597,28 @@ export function NestingView() {
                   روش {liveSnapshot.strategy} · {liveSnapshot.placed_part_count.toLocaleString('fa-IR')} قطعه چیده‌شده · {liveSnapshot.sheet_count.toLocaleString('fa-IR')} ورق
                 </p>
               </div>
-              <span className="rounded-lg bg-amber-500/10 px-3 py-2 text-xs font-semibold text-amber-700 dark:text-amber-300">
-                در حال بهینه‌سازی؛ این چیدمان هنوز موقت است
-              </span>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="rounded-lg bg-amber-500/10 px-3 py-2 text-xs font-semibold text-amber-700 dark:text-amber-300">
+                  در حال بهینه‌سازی؛ این چیدمان هنوز موقت است
+                </span>
+                <button
+                  type="button"
+                  data-testid="nesting-accept-live-layout"
+                  className={primaryButton}
+                  disabled={acceptingLayout || liveSnapshot.placed_part_count !== requestedPartCount}
+                  onClick={() => void acceptCurrentLayout()}
+                  title={liveSnapshot.placed_part_count !== requestedPartCount ? 'برای تأیید باید تمام قطعات روی ورق‌ها جا شده باشند.' : 'همین چیدمان قابل‌مشاهده را تأیید و منجمد کن.'}
+                >
+                  <CheckCircle2 className="h-4 w-4" />
+                  {acceptingLayout ? 'در حال تأیید…' : 'تأیید همین چیدمان'}
+                </button>
+              </div>
             </div>
+            {liveSnapshot.placed_part_count !== requestedPartCount && (
+              <p className="mt-2 text-xs text-slate-500 dark:text-[#8b96aa]">
+                تأیید پس از قرارگیری همه قطعات فعال می‌شود؛ {liveSnapshot.placed_part_count.toLocaleString('fa-IR')} از {requestedPartCount.toLocaleString('fa-IR')} قطعه چیده شده است.
+              </p>
+            )}
             <div className="mt-4 grid gap-4 xl:grid-cols-2">
               {liveSnapshot.sheets.map((sheet) => (
                 <article key={sheet.sheet_index} className="rounded-xl border border-slate-200 p-3 dark:border-[#343d4b]">
