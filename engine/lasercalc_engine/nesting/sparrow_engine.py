@@ -98,7 +98,14 @@ def _shrink_layout_to_contents(
     """Crop an auto-sized sheet to the smallest axis-aligned part envelope + margins."""
     if not layout.placements:
         return layout
-    all_points = [point for item in layout.placements for point in item.outer_points]
+    all_points = [
+        point
+        for item in layout.placements
+        for point in (
+            *item.outer_points,
+            *(point for operation in item.operation_paths for point in operation.points),
+        )
+    ]
     min_x = min(point.x_mm for point in all_points)
     min_y = min(point.y_mm for point in all_points)
     max_x = max(point.x_mm for point in all_points)
@@ -269,10 +276,15 @@ def nest_parts_sparrow_multisheet(
     while len(bins) > 1 and attempts < max_merge_attempts:
         if cancel_check is not None and cancel_check():
             raise NestingCancelledError("Nesting job cancelled")
+        usable_area_for_order = max(
+            0.0,
+            (sheet_width_mm - 2.0 * edge_margin_mm)
+            * (sheet_height_mm - 2.0 * edge_margin_mm),
+        )
         order = sorted(
             range(len(layouts)),
             key=lambda i: (
-                layouts[i].material_area_mm2 / max(layouts[i].usable_area_mm2, 1e-9),
+                sum(part.outer.area_mm2 for part in bins[i]) / max(usable_area_for_order, 1e-9),
                 i,
             ),
         )
