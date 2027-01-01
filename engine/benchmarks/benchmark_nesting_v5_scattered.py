@@ -54,7 +54,7 @@ def main() -> int:
         spacing_mm=0, rotation_step_degrees=90, max_candidates_per_part=5000,
     )
     baseline = measure("V4-compatible source-order greedy", lambda: nest_parts_multi_sheet(parts, **options), parts)
-    optimized = measure("V5 deterministic multi-start", lambda: nest_parts_optimized(parts, **options), parts)
+    optimized = measure("V5 multi-start + sparse-sheet-first global repack", lambda: nest_parts_optimized(parts, **options), parts)
     report = {
         "benchmark": "laserCalc-v5-scattered-12-parts",
         "fixture": "12 deterministic parts; four mixed shapes repeated three times",
@@ -72,7 +72,7 @@ def main() -> int:
                 optimized["elapsed_seconds"] / max(baseline["elapsed_seconds"], 1e-9), 4
             ),
         },
-        "note": "This fixture is a deterministic regression probe, not proof of a global optimum or representative of every production DXF.",
+        "note": "The V5 pass fully reinserts all parts from scratch, starting with parts from the least-filled seed sheet. This is a bounded consolidation heuristic, not proof of a global optimum or representative of every production DXF.",
     }
     print(json.dumps(report, ensure_ascii=False, indent=2))
     if optimized["unplaced_parts"] != 0:
