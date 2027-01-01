@@ -706,7 +706,14 @@ class RpcServer:
                     snapshot_point_count = 0
                     for sheet_index, sheet_placements in enumerate(working_sheets):
                         if auto_sheet_mode and strategy == "sparrow_v6_final" and sheet_placements:
-                            all_points = [point for placed_item in sheet_placements for point in placed_item.outer_points]
+                            all_points = [
+                                point
+                                for placed_item in sheet_placements
+                                for point in (
+                                    *placed_item.outer_points,
+                                    *(point for operation in placed_item.operation_paths for point in operation.points),
+                                )
+                            ]
                             min_x = min(point.x_mm for point in all_points)
                             min_y = min(point.y_mm for point in all_points)
                             max_x = max(point.x_mm for point in all_points)
