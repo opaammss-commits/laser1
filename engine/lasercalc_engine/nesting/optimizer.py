@@ -143,6 +143,9 @@ def nest_parts_optimized(
         if best is None or score < best_score:
             best, best_score = result, score
 
+    # Honor an approval that arrives just after the final strategy snapshot.
+    if cancel_check is not None and cancel_check():
+        raise NestingCancelledError("Nesting optimization cancelled before returning the best layout")
     if best is None:
         raise ValueError("No nesting optimization strategy was available")
     return NestingResult(
