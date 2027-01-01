@@ -143,10 +143,15 @@ class RpcServer:
                 if isinstance(snapshot_sequence, bool) or not isinstance(snapshot_sequence, int) or snapshot_sequence < 1:
                     self._send_error(req_id, ERR_INVALID_PARAMS, "snapshot_sequence must be a positive integer")
                     return
+                accepted = self._jobs.accept(job_id, snapshot_sequence)
+                logger.info(
+                    "Nesting acceptance request job=%s snapshot=%s accepted=%s",
+                    job_id, snapshot_sequence, accepted,
+                )
                 self._send_result(req_id, {
                     "job_id": job_id,
                     "snapshot_sequence": snapshot_sequence,
-                    "accepted": self._jobs.accept(job_id, snapshot_sequence),
+                    "accepted": accepted,
                 })
             elif method == "job.cancel":
                 job_id = params.get("job_id")
