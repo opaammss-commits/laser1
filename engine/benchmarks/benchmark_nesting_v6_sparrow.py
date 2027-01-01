@@ -71,7 +71,7 @@ def main() -> int:
         parts,
     )
     v6_metrics, v6_result = measure(
-        "V6 Sparrow feasibility-gated consolidation with V5 multi-sheet fallback",
+        "V6 parallel Sparrow per-sheet optimization + feasibility-gated consolidation",
         lambda: nest_parts_sparrow_multisheet(
             parts,
             **options,
