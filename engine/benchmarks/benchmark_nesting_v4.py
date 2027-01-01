@@ -47,7 +47,7 @@ def fixture_parts() -> list[PartGeometry]:
         [(0, 0), (24, 0), (24, 8), (16, 8), (16, 16), (8, 16), (8, 24), (0, 24)],
     ]
     parts: list[PartGeometry] = []
-    for index in range(64):
+    for index in range(32):
         template = templates[index % len(templates)]
         scale = 0.72 + ((index * 7) % 9) * 0.07
         coords = [(x * scale, y * scale) for x, y in template]
@@ -63,10 +63,10 @@ def run_case(parts: list[PartGeometry], mode: str, strategies: int) -> dict[str,
         sheet_height_mm=900,
         edge_margin_mm=1,
         spacing_mm=0.1,
-        rotation_step_degrees=15,
-        max_candidates_per_part=12000,
+        rotation_step_degrees=30,
+        max_candidates_per_part=6000,
         max_optimization_strategies=strategies,
-        max_total_candidate_evaluations=2_000_000,
+        max_total_candidate_evaluations=500_000,
         candidate_generation_mode=mode,
     )
     elapsed = time.perf_counter() - started
@@ -97,7 +97,7 @@ def main() -> int:
         "seed": "deterministic-fixed-fixtures",
         "sheet_mm": [600, 900],
         "spacing_mm": 0.1,
-        "rotation_step_degrees": 15,
+        "rotation_step_degrees": 30,
         "cases": [
             run_case(parts, "edge", 5),
             run_case(parts, "contour_vertex", 9),
