@@ -594,7 +594,7 @@ export function NestingView() {
               <div>
                 <h2 className="text-lg font-bold text-slate-900 dark:text-[#edf0f5]">پیش‌نمایش زنده چیدمان</h2>
                 <p className="mt-1 text-xs text-slate-500 dark:text-[#8b96aa]">
-                  روش {liveSnapshot.strategy} · {liveSnapshot.placed_part_count.toLocaleString('fa-IR')} قطعه چیده‌شده · {liveSnapshot.sheet_count.toLocaleString('fa-IR')} ورق
+                  روش {liveSnapshot.strategy} · {liveSnapshot.placed_part_count.toLocaleString('fa-IR')} از {liveSnapshot.total_part_count.toLocaleString('fa-IR')} قطعه · {liveSnapshot.sheet_count.toLocaleString('fa-IR')} ورق · {formatArea(liveSnapshot.candidate_evaluations)} موقعیت بررسی‌شده
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
