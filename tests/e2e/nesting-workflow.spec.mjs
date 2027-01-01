@@ -183,4 +183,23 @@ describe('LaserCalc Nesting V3 end-to-end workflow', () => {
       'the UI must not claim an export when export was disabled');
   });
 
-});
+  it('cancels an active nesting job and returns the UI to its ready state', async () => {
+    const quantities = await $$('[data-testid^="nesting-file-quantity-"]');
+    assert.equal(quantities.length, 2, 'the previous scenario should leave both DXF fixtures loaded');
+    await quantities[0].setValue('20');
+    await quantities[1].setValue('20');
+    await byTestId('nesting-setting-sheet_width_mm').setValue('100');
+    await byTestId('nesting-setting-sheet_height_mm').setValue('100');
+    await byTestId('nesting-optimization-effort').selectByAttribute('value', '5');
+
+    await byTestId('nesting-start').click();
+    await byTestId('nesting-cancel').waitForDisplayed({ timeout: 15000 });
+    await byTestId('nesting-cancel').click();
+    await browser.waitUntil(async () => {
+      const notice = byTestId('nesting-notice');
+      return (await notice.isExisting()) && (await notice.getText()).includes('عملیات چیدمان لغو شد');
+    }, { timeout: 30000, interval: 100, timeoutMsg: 'The cancelled nesting job did not return a cancellation status to the UI' });
+    await byTestId('nesting-start').waitForDisplayed({ timeout: 10000 });
+    assert.equal(await byTestId('nesting-cancel').isExisting(), false,
+      'the cancel control must disappear after the job has stopped');
+  });
