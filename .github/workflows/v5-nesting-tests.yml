@@ -32,3 +32,6 @@ jobs:
           python -m pip install --no-deps --no-build-isolation -e ./engine
       - name: Run all nesting engine tests
         run: python -m unittest discover -s tests/engine -p 'test_nesting*.py' -v
+
+      - name: Run reproducible scattered-parts benchmark
+        run: python engine/benchmarks/benchmark_nesting_v5_scattered.py
