@@ -102,7 +102,7 @@ def main() -> int:
     report_json = json.dumps(report, ensure_ascii=False, indent=2)
     report_path = ROOT / "engine" / "benchmarks" / "reports" / "v6-sparrow-latest.json"
     report_path.parent.mkdir(parents=True, exist_ok=True)
-    report_path.write_text(report_json + "\\n", encoding="utf-8")
+    report_path.write_text(report_json + "\n", encoding="utf-8")
     print(report_json)
     print(f"Saved benchmark report: {report_path}")
     if not v6_result.complete or v6_metrics["placed_parts"] != len(parts):
