@@ -13,6 +13,10 @@ on:
     paths:
       - installer/BUILD_FIRST_PREVIEW
       - .github/workflows/release-windows.yml
+      - engine/**
+      - src/laser2-ui/**
+      - apps/desktop/src-tauri/src/**
+      - tests/e2e/nesting-workflow.spec.mjs
 
 jobs:
   build-windows:
