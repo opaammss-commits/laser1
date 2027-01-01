@@ -154,6 +154,7 @@ export function NestingView() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const activeJobIdRef = useRef<string | null>(null);
+  const eventPollInFlightRef = useRef(false);
 
   useEffect(() => {
     activeJobIdRef.current = jobId;
@@ -181,13 +182,17 @@ export function NestingView() {
   useEffect(() => {
     if (!jobId) return undefined;
     const timer = window.setInterval(() => {
+      if (eventPollInFlightRef.current) return;
+      eventPollInFlightRef.current = true;
       void getNestingEvents().then((events) => {
         for (const event of events) {
           if (event.params.job_id !== jobId) continue;
           if (event.method === 'job.progress') {
             const progressEvent = event.params as NestingProgressEvent;
-            setProgress(progressEvent);
-            if (progressEvent.snapshot) setLiveSnapshot(progressEvent.snapshot);
+            setProgress((current) => !current || current.job_id !== jobId || progressEvent.percent >= current.percent ? progressEvent : current);
+            if (progressEvent.snapshot) {
+              setLiveSnapshot((current) => !current || progressEvent.snapshot!.sequence >= current.sequence ? progressEvent.snapshot : current);
+            }
           } else if (event.method === 'job.result') {
             const payload = event.params as {
               job_id: string;
@@ -213,6 +218,8 @@ export function NestingView() {
         }
       }).catch((eventError) => {
         setError(eventError instanceof Error ? eventError.message : 'دریافت وضعیت چیدمان ناموفق بود.');
+      }).finally(() => {
+        eventPollInFlightRef.current = false;
       });
     }, 100);
     return () => window.clearInterval(timer);
