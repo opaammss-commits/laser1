@@ -62,6 +62,13 @@ class JobRegistry:
         handle.cancel()
         return True
 
+    def accept_snapshot(self, job_id: str, sequence: int) -> tuple[bool, str | None]:
+        with self._lock:
+            handle = self._jobs.get(job_id)
+        if handle is None:
+            return False, None
+        return handle.accept_snapshot(sequence)
+
     def cancel_all(self) -> None:
         """Signal cancellation to every currently registered cooperative job."""
         with self._lock:
