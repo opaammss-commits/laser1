@@ -183,6 +183,43 @@ class NestingPlacementEngineTests(unittest.TestCase):
         self.assertTrue(result.complete)
         self.assertEqual(progress, [(0, 2), (1, 2)])
 
+    def test_live_snapshot_callback_emits_only_real_placed_geometry(self):
+        snapshots = []
+        result = nest_parts_multi_sheet(
+            [part(10, 10, "A"), part(8, 12, "B")],
+            sheet_width_mm=40,
+            sheet_height_mm=40,
+            edge_margin_mm=1,
+            spacing_mm=0.1,
+            rotation_step_degrees=90,
+            placement_snapshot_callback=lambda index, total, sheets: snapshots.append((index, total, sheets)),
+        )
+        self.assertTrue(result.complete)
+        self.assertEqual([item[0] for item in snapshots], [1, 2])
+        self.assertTrue(all(item[1] == 2 for item in snapshots))
+        self.assertEqual([sum(len(sheet) for sheet in item[2]) for item in snapshots], [1, 2])
+        self.assertIsInstance(snapshots[-1][2], tuple)
+        self.assertIsInstance(snapshots[-1][2][0], tuple)
+
+    def test_optimizer_forwards_live_snapshots_with_strategy_name(self):
+        snapshots = []
+        result = nest_parts_optimized(
+            [part(10, 10, "A"), part(8, 12, "B")],
+            sheet_width_mm=40,
+            sheet_height_mm=40,
+            edge_margin_mm=1,
+            spacing_mm=0.1,
+            rotation_step_degrees=90,
+            max_optimization_strategies=3,
+            placement_snapshot_callback=lambda index, total, strategy, sheets: snapshots.append(
+                (index, total, strategy, sheets)
+            ),
+        )
+        self.assertTrue(result.complete)
+        self.assertTrue(snapshots)
+        self.assertTrue(all(item[2] for item in snapshots))
+        self.assertTrue(all(isinstance(item[3], tuple) for item in snapshots))
+
     def test_cancellation_is_checked_before_and_during_candidate_search(self):
         checks = []
         def cancel_after_first_check():
