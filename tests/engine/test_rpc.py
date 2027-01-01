@@ -42,6 +42,7 @@ class JobRegistryTests(unittest.TestCase):
         job = registry.register("race")
         job.enable_acceptance()
         self.assertTrue(registry.accept("race", 27))
+        self.assertFalse(registry.accept("race", 28))
         self.assertEqual(job.close_acceptance_and_get_sequence(), 27)
         self.assertFalse(registry.accept("race", 28))
         self.assertEqual(job.close_acceptance_and_get_sequence(), 27)
