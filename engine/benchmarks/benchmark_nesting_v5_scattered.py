@@ -75,6 +75,12 @@ def main() -> int:
         "note": "This fixture is a deterministic regression probe, not proof of a global optimum or representative of every production DXF.",
     }
     print(json.dumps(report, ensure_ascii=False, indent=2))
+    if optimized["unplaced_parts"] != 0:
+        raise AssertionError("V5 scattered-parts benchmark left parts unplaced")
+    if optimized["sheet_count"] >= baseline["sheet_count"]:
+        raise AssertionError("V5 did not reduce sheet count on the deterministic scattered-parts fixture")
+    if optimized["validation_diagnostics"] != 0:
+        raise AssertionError("V5 produced layout validation diagnostics")
     return 0
 
 
