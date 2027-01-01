@@ -152,7 +152,7 @@ def nest_parts_sparrow_multisheet(
     spacing_mm: float,
     rotation_step_degrees: float,
     max_merge_attempts: int = 12,
-    sparrow_time_limit_seconds: int = 3,
+    sparrow_time_limit_seconds: int = 1,
     sparrow_workers: int | None = None,
     sparrow_executable: str | None = None,
     sheet_mode: str = "fixed",
@@ -220,11 +220,13 @@ def nest_parts_sparrow_multisheet(
             spacing_mm=spacing_mm,
         )
 
-    # Re-optimize each existing sheet without changing the number of bins.
-    for index, bin_parts in enumerate(bins):
-        candidate = solve_bin(bin_parts, index)
+    # A single-sheet job can spend its bounded Sparrow budget directly on
+    # quality. For multi-sheet jobs, preserve the proven baseline bins and
+    # spend Sparrow time only where a consolidation is geometrically possible.
+    if len(bins) == 1:
+        candidate = solve_bin(bins[0], 0)
         if candidate is not None:
-            layouts[index] = candidate
+            layouts[0] = candidate
 
     # Give Sparrow a bounded second chance at parts the baseline allocator
     # could not place. Try the complete remainder first, then individual parts.
@@ -274,8 +276,19 @@ def nest_parts_sparrow_multisheet(
                 if attempts >= max_merge_attempts:
                     break
                 left, right = order[left_pos], order[right_pos]
-                attempts += 1
                 combined = bins[left] + bins[right]
+                usable_area = max(
+                    0.0,
+                    (sheet_width_mm - 2.0 * edge_margin_mm)
+                    * (sheet_height_mm - 2.0 * edge_margin_mm),
+                )
+                # Outer contours are solid for no-hole nesting. If their
+                # combined area already exceeds the usable sheet area, no
+                # Sparrow search can possibly consolidate this pair.
+                solid_area = sum(part.outer.area_mm2 for part in combined)
+                if solid_area > usable_area + 1e-6:
+                    continue
+                attempts += 1
                 candidate = solve_bin(combined, attempts + 1000)
                 if candidate is None:
                     continue
