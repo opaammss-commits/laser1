@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 from lasercalc_engine.nesting.geometry import Point2D
 from lasercalc_engine.nesting.grouping import PartGeometry, PartOperationPath
-from lasercalc_engine.nesting.sparrow_bridge import SparrowStripResult, SparrowTransform
+from lasercalc_engine.nesting.sparrow_bridge import SparrowStripResult, SparrowTransform, run_sparrow_strip
 from lasercalc_engine.nesting.placement_config import build_sheet_usable_bounds
 from lasercalc_engine.nesting.placement_engine import NestingResult, SheetLayout
 from lasercalc_engine.nesting.placement_geometry import transform_part_geometry
@@ -183,6 +183,27 @@ class SparrowMultiSheetValidationTests(unittest.TestCase):
             candidate_evaluations=0,
             layout_diagnostics=(),
         )
+        sparrow_candidate = run_sparrow_strip(
+            parts,
+            strip_height_mm=10.0,
+            spacing_mm=0.0,
+            rotation_step_degrees=90.0,
+            time_limit_seconds=1,
+            seed=1001,
+            executable=os.environ["LASERCALC_SPARROW_EXECUTABLE"],
+        )
+        print("DEBUG SPARROW MERGE CANDIDATE:", sparrow_candidate)
+        rebuilt = _rebuild_sheet(
+            parts,
+            sparrow_candidate,
+            sheet_index=0,
+            sheet_width_mm=10.0,
+            sheet_height_mm=10.0,
+            edge_margin_mm=0.0,
+            spacing_mm=0.0,
+        )
+        print("DEBUG REBUILT SPARROW SHEET:", rebuilt)
+        self.assertIsNotNone(rebuilt, "Sparrow candidate must pass LaserCalc's independent validator")
         with patch("lasercalc_engine.nesting.sparrow_engine.nest_parts_optimized", return_value=baseline):
             result = nest_parts_sparrow_multisheet(
                 parts,
