@@ -750,6 +750,7 @@ class RpcServer:
                     progress_callback=placement_progress,
                     placement_snapshot_callback=placement_snapshot,
                     accept_check=handle.accepted_strategy,
+                    accept_finalize=handle.finalize_acceptance,
                     **kwargs,
                 )
                 if handle.is_cancelled():
