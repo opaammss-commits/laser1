@@ -28,6 +28,7 @@ def _part(points: tuple[tuple[float, float], ...], *, with_void: bool = False) -
 
 
 class SparrowBridgeTests(unittest.TestCase):
+    # Contract tests run on every V6 engine change; native smoke test runs when Sparrow is built.
     def test_builds_jagua_1_input_and_keeps_parts_solid(self) -> None:
         part = _part(((0, 0), (10, 0), (10, 10), (0, 10), (0, 0)))
         instance = build_sparrow_instance(
