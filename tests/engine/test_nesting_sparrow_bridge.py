@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import unittest
 
 from lasercalc_engine.nesting.geometry import Point2D
@@ -8,6 +9,7 @@ from lasercalc_engine.nesting.sparrow_bridge import (
     SparrowError,
     build_sparrow_instance,
     parse_sparrow_output,
+    run_sparrow_strip,
 )
 from lasercalc_engine.nesting.topology import ValidatedContour
 
@@ -108,6 +110,25 @@ class SparrowBridgeTests(unittest.TestCase):
         }
         with self.assertRaises(SparrowError):
             parse_sparrow_output(reflected, 1)
+
+    @unittest.skipUnless(
+        os.environ.get("LASERCALC_SPARROW_EXECUTABLE"),
+        "Sparrow executable is supplied by the V6 native CI workflow",
+    )
+    def test_pinned_sparrow_binary_places_a_real_polygon(self) -> None:
+        part = _part(((0, 0), (10, 0), (10, 10), (0, 10), (0, 0)))
+        result = run_sparrow_strip(
+            (part,),
+            strip_height_mm=30.0,
+            spacing_mm=0.0,
+            rotation_step_degrees=90.0,
+            time_limit_seconds=2,
+            seed=7,
+            executable=os.environ["LASERCALC_SPARROW_EXECUTABLE"],
+        )
+        self.assertGreater(result.strip_width_mm, 0.0)
+        self.assertEqual(len(result.transforms), 1)
+        self.assertEqual(result.transforms[0].part_index, 0)
 
 
 if __name__ == "__main__":
