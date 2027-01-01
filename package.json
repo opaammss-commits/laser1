@@ -8,7 +8,7 @@
     "build": "vite build",
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
-    "lint": "tsc --noEmit",
+    "lint": "node --check tests/e2e/nesting-workflow.spec.mjs && tsc --noEmit",
     "contracts:generate": "node packages/contracts/generate_contracts.mjs",
     "contracts:check": "node packages/contracts/generate_contracts.mjs --check",
     "test:contracts": "node tests/contracts/test_contracts.mjs",
