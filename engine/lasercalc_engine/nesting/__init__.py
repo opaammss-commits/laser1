@@ -53,6 +53,7 @@ from lasercalc_engine.nesting.optimizer import (
     estimate_sheet_lower_bound,
     nest_parts_optimized,
 )
+from lasercalc_engine.nesting.sparrow_engine import nest_parts_sparrow_multisheet
 from lasercalc_engine.nesting.placement_engine import (
     NestingCancelledError,
     DEFAULT_MAX_CANDIDATES_PER_PART,
@@ -91,6 +92,7 @@ __all__ = [
     "DEFAULT_OPTIMIZATION_STRATEGIES",
     "estimate_sheet_lower_bound",
     "nest_parts_optimized",
+    "nest_parts_sparrow_multisheet",
     "NestingCancelledError",
     "DEFAULT_MAX_CANDIDATES_PER_PART",
     "LayoutValidationDiagnostic",
