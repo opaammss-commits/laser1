@@ -125,13 +125,23 @@ def _candidate_origins(
         # Shapely validator make the final decision. The outer contour is used
         # as a solid polygon, so holes can never become placement space.
         scale = 10_000
+        nfp_vertex_limit = 128
+
+        def sample_vertices(points):
+            values = points[:-1] if len(points) > 1 and points[0] == points[-1] else points
+            stride = max(1, (len(values) + nfp_vertex_limit - 1) // nfp_vertex_limit)
+            sampled = values[::stride]
+            return sampled if len(sampled) >= 3 else values
+
+        stationary_points = sample_vertices(item.outer_points)
+        moving_points = sample_vertices(normalized)
         stationary = [
             (round(point.x_mm * scale), round(point.y_mm * scale))
-            for point in item.outer_points
+            for point in stationary_points
         ]
         reflected_moving = [
             (-round(local_x * scale), -round(local_y * scale))
-            for local_x, local_y in normalized
+            for local_x, local_y in moving_points
         ]
         try:
             forbidden = pyclipper.MinkowskiSum(
