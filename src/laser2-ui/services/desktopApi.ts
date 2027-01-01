@@ -716,6 +716,16 @@ export interface NestingProgressEvent {
   percent: number;
   status: string;
   message?: string;
+  snapshot?: NestingLiveSnapshot;
+}
+
+export interface NestingLiveSnapshot {
+  sequence: number;
+  strategy: string;
+  placed_part_count: number;
+  sheet_count: number;
+  material_area_mm2: number;
+  sheets: NestingSheetResult[];
 }
 
 export interface NestingPlacedPart {
