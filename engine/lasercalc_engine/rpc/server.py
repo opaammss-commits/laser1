@@ -51,6 +51,7 @@ CAPABILITIES = [
     "engine.ping",
     "job.demo",
     "job.cancel",
+    "job.accept_snapshot",
     "dxf.analyze",
     "dxf.preview",
     "raster.estimate",
@@ -136,6 +137,23 @@ class RpcServer:
                     return
                 cancelled = self._jobs.cancel(job_id)
                 self._send_result(req_id, {"job_id": job_id, "cancelled": cancelled})
+            elif method == "job.accept_snapshot":
+                job_id = params.get("job_id")
+                sequence = params.get("sequence")
+                if not isinstance(job_id, str) or not job_id:
+                    self._send_error(req_id, ERR_INVALID_PARAMS, "job_id string is required")
+                    return
+                if isinstance(sequence, bool) or not isinstance(sequence, int) or sequence < 1:
+                    self._send_error(req_id, ERR_INVALID_PARAMS, "sequence must be a positive integer")
+                    return
+                accepted, strategy = self._jobs.accept_snapshot(job_id, sequence)
+                self._send_result(req_id, {
+                    "job_id": job_id,
+                    "sequence": sequence,
+                    "accepted": accepted,
+                    "strategy": strategy,
+                    "reason": None if accepted else "snapshot_is_stale_or_incomplete",
+                })
             elif method == "engine.shutdown":
                 self._send_result(req_id, {"shutting_down": True})
                 self._stop_event.set()
@@ -480,9 +498,9 @@ class RpcServer:
         if "max_optimization_strategies" in settings and (
             isinstance(settings["max_optimization_strategies"], bool)
             or not isinstance(settings["max_optimization_strategies"], int)
-            or not 1 <= settings["max_optimization_strategies"] <= 5
+            or not 1 <= settings["max_optimization_strategies"] <= 12
         ):
-            self._send_error(req_id, ERR_INVALID_PARAMS, "max_optimization_strategies must be an integer between 1 and 5")
+            self._send_error(req_id, ERR_INVALID_PARAMS, "max_optimization_strategies must be an integer between 1 and 12")
             return
         if "max_candidates_per_part" in settings and (
             isinstance(settings["max_candidates_per_part"], bool)
@@ -543,12 +561,21 @@ class RpcServer:
         handle = self._jobs.register(job_id)
         self._send_result(req_id, {"job_id": job_id, "status": "accepted", "schema_version": "nesting-result-v1"})
 
-        def notify(stage: str, percent: int, status: str = "running", message: str = "") -> None:
-            self._send_notification("job.progress", {
+        def notify(
+            stage: str,
+            percent: int,
+            status: str = "running",
+            message: str = "",
+            snapshot: dict[str, Any] | None = None,
+        ) -> None:
+            payload = {
                 "job_id": job_id, "job_type": "nesting", "stage": stage,
                 "percent": max(0, min(100, int(percent))), "status": status,
                 "message": message,
-            })
+            }
+            if snapshot is not None:
+                payload["snapshot"] = snapshot
+            self._send_notification("job.progress", payload)
 
         def finish_cancelled(message: str) -> None:
             notify("cancelled", 100, "cancelled", message)
@@ -631,14 +658,121 @@ class RpcServer:
                 if "max_optimization_strategies" in settings:
                     kwargs["max_optimization_strategies"] = settings["max_optimization_strategies"]
 
+                last_progress_percent = [30]
+
                 def placement_progress(index: int, total: int) -> None:
                     percent = 30 + int((index / max(total, 1)) * 50)
+                    last_progress_percent[0] = percent
                     notify("optimization", percent, "running", f"Comparing layout strategies: {index} of {total} part evaluations")
+
+                last_snapshot_emit = [0.0]
+                snapshot_sequence = [0]
+
+                def placement_snapshot(index: int, total: int, strategy: str, working_sheets: tuple[tuple[Any, ...], ...]) -> None:
+                    # Once an operator approves a visible snapshot, freeze the
+                    # preview stream while the engine cooperatively stops.
+                    if handle.accepted_strategy() is not None:
+                        return
+                    # Batch real placement updates to keep IPC and WebView rendering responsive.
+                    now = time.monotonic()
+                    if now - last_snapshot_emit[0] < 0.12 and index < total:
+                        return
+                    last_snapshot_emit[0] = now
+                    preview_point_count = sum(
+                        len(placed.outer_points)
+                        + sum(len(void) for void in placed.internal_voids)
+                        + sum(len(operation.points) for operation in placed.operation_paths)
+                        for sheet in working_sheets
+                        for placed in sheet
+                    )
+                    if preview_point_count > MAX_NESTING_PREVIEW_POINTS:
+                        notify(
+                            "live_preview_limited",
+                            30 + int((index / max(total, 1)) * 50),
+                            "running",
+                            "Live preview geometry exceeds the safe point limit; optimization continues and final validation will report the limit.",
+                        )
+                        return
+                    sheet_width = float(settings["sheet_width_mm"])
+                    sheet_height = float(settings["sheet_height_mm"])
+                    margin = float(settings["edge_margin_mm"])
+                    usable_bounds = {
+                        "min_x_mm": margin, "min_y_mm": margin,
+                        "max_x_mm": sheet_width - margin, "max_y_mm": sheet_height - margin,
+                    }
+                    usable_area = max(0.0, (sheet_width - 2 * margin) * (sheet_height - 2 * margin))
+                    snapshot_sheets = []
+                    placed_count = 0
+                    material_total = 0.0
+                    for sheet_index, sheet_placements in enumerate(working_sheets):
+                        parts = []
+                        material_area = 0.0
+                        for placed in sheet_placements:
+                            source = placed.source_part
+                            material_area += max(0.0, source.outer.area_mm2 - sum(v.area_mm2 for v in source.internal_voids))
+                            parts.append({
+                                "source_file_name": source.outer.source_file_name,
+                                "source_entity_handle": source.outer.source_handle,
+                                "source_layer": source.outer.source_layer,
+                                "source_index": source.outer.source_index,
+                                "rotation_degrees": placed.rotation_degrees,
+                                "offset_x_mm": placed.offset_x_mm,
+                                "offset_y_mm": placed.offset_y_mm,
+                                "bounds_mm": list(placed.bounds_mm),
+                                "outer_points": [{"x_mm": point.x_mm, "y_mm": point.y_mm} for point in placed.outer_points],
+                                "internal_voids": [
+                                    [{"x_mm": point.x_mm, "y_mm": point.y_mm} for point in contour]
+                                    for contour in placed.internal_voids
+                                ],
+                                "operation_paths": [
+                                    {"operation": operation.operation, "source_layer": operation.source_layer,
+                                     "source_entity_handle": operation.source_handle, "closed": operation.closed,
+                                     "points": [{"x_mm": point.x_mm, "y_mm": point.y_mm} for point in operation.points]}
+                                    for operation in placed.operation_paths
+                                ],
+                            })
+                        placed_count += len(parts)
+                        material_total += material_area
+                        waste = max(0.0, usable_area - material_area)
+                        snapshot_sheets.append({
+                            "sheet_index": sheet_index,
+                            "usable_bounds": usable_bounds,
+                            "usable_area_mm2": usable_area,
+                            "material_area_mm2": material_area,
+                            "waste_area_mm2": waste,
+                            "waste_percent": (waste / usable_area * 100.0) if usable_area else 0.0,
+                            "parts": parts,
+                        })
+                    snapshot_sequence[0] += 1
+                    sequence = snapshot_sequence[0]
+                    handle.publish_snapshot(sequence, strategy, placed_count == total)
+                    notify(
+                        "live_placement",
+                        last_progress_percent[0],
+                        "running",
+                        f"{strategy}: {placed_count} parts placed across {len(snapshot_sheets)} sheets",
+                        {
+                            "sequence": sequence,
+                            "strategy": strategy,
+                            "placed_part_count": placed_count,
+                            "total_part_count": total,
+                            "sheet_count": len(snapshot_sheets),
+                            "material_area_mm2": material_total,
+                            "utilization_percent": (
+                                material_total / (usable_area * len(snapshot_sheets)) * 100.0
+                                if usable_area and snapshot_sheets else 0.0
+                            ),
+                            "sheets": snapshot_sheets,
+                        },
+                    )
 
                 result = nest_parts_optimized(
                     imported_parts,
                     cancel_check=handle.is_cancelled,
                     progress_callback=placement_progress,
+                    placement_snapshot_callback=placement_snapshot,
+                    accept_check=handle.accepted_strategy,
+                    accept_finalize=handle.finalize_acceptance,
                     **kwargs,
                 )
                 if handle.is_cancelled():

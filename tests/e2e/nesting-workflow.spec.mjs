@@ -4,7 +4,7 @@ import path from 'node:path';
 
 const byTestId = (id) => $(`[data-testid="${id}"]`);
 
-describe('LaserCalc Nesting V3 end-to-end workflow', () => {
+describe('LaserCalc Nesting V4 end-to-end workflow', () => {
   it('imports multiple DXFs, applies quantities, nests, previews sheets and exports verified DXFs', async () => {
     await browser.setWindowSize(1440, 1000);
     await byTestId('nav-nesting-tab').waitForDisplayed({ timeout: 15000 });
@@ -44,6 +44,14 @@ describe('LaserCalc Nesting V3 end-to-end workflow', () => {
       await byTestId(`nesting-layer-operation-${layer}`).selectByAttribute('value', operation);
     }
     await byTestId('nesting-start').click();
+
+    await byTestId('nesting-live-preview').waitForDisplayed({ timeout: 90000 });
+    const approveLayout = byTestId('nesting-accept-live-snapshot');
+    await browser.waitUntil(async () => approveLayout.isEnabled(), {
+      timeout: 90000,
+      timeoutMsg: 'A complete live layout was not made available for operator approval',
+    });
+    await approveLayout.click();
 
     await byTestId('nesting-result').waitForDisplayed({ timeout: 90000 });
     const resultText = await byTestId('nesting-result').getText();

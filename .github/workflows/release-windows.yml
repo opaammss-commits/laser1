@@ -9,10 +9,14 @@ on:
   workflow_dispatch:
   # One-time first-preview build trigger; future commits do not rebuild installers.
   push:
-    branches: [feature/dxf-import-foundation, "qa/**"]
+    branches: [feature/dxf-import-foundation, "qa/**", "feature/nesting-v4-live-optimization"]
     paths:
       - installer/BUILD_FIRST_PREVIEW
       - .github/workflows/release-windows.yml
+      - engine/**
+      - src/laser2-ui/**
+      - apps/desktop/src-tauri/src/**
+      - tests/e2e/nesting-workflow.spec.mjs
 
 jobs:
   build-windows:

@@ -9,6 +9,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Callable
+
+import pyclipper
+from shapely.geometry import Polygon
 from lasercalc_engine.nesting.grouping import PartGeometry
 from lasercalc_engine.nesting.placement_config import (
     PlacementSettingsError,
@@ -25,12 +28,16 @@ from lasercalc_engine.nesting.placement_geometry import (
 )
 
 
-DEFAULT_MAX_CANDIDATES_PER_PART = 20_000
+DEFAULT_MAX_CANDIDATES_PER_PART = 800
 MAX_CANDIDATES_PER_PART = 100_000
 
 
 class NestingCancelledError(RuntimeError):
     """Raised when a running nesting job is cooperatively cancelled."""
+
+
+class NestingAcceptedError(RuntimeError):
+    """Raised to stop a later strategy after an earlier snapshot was approved."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -73,7 +80,7 @@ class NestingResult:
 @dataclass(frozen=True, slots=True)
 class _Candidate:
     placement: PlacedPartGeometry
-    score: tuple[float, float, float, float, float]
+    score: tuple[float, float, float, float, float, float]
 
 
 def _outer_polygon(placement: PlacedPartGeometry) -> Polygon:
@@ -87,22 +94,129 @@ def _part_material_area(part: PartGeometry) -> float:
 def _candidate_origins(
     bounds: SheetUsableBounds,
     placed: tuple[PlacedPartGeometry, ...],
+    candidate_points: tuple[Point2D, ...],
     candidate_width: float,
     candidate_height: float,
     spacing: float,
 ) -> tuple[tuple[float, float], ...]:
-    xs = {bounds.min_x_mm}
-    ys = {bounds.min_y_mm}
-    for item in placed:
+    """Generate bottom-left, edge, and real contour-vertex alignment anchors.
+
+    Vertex anchors are candidates only; the independent polygon validator remains
+    authoritative for overlap, spacing, sheet bounds, and the no-hole rule.
+    """
+    origins: set[tuple[float, float]] = {(bounds.min_x_mm, bounds.min_y_mm)}
+    candidate_min_x = min(point.x_mm for point in candidate_points)
+    candidate_min_y = min(point.y_mm for point in candidate_points)
+    normalized = tuple(
+        (point.x_mm - candidate_min_x, point.y_mm - candidate_min_y)
+        for point in candidate_points
+    )
+    for item_index, item in enumerate(placed):
         min_x, min_y, max_x, max_y = item.bounds_mm
-        xs.add(max_x + spacing)
-        xs.add(min_x - candidate_width - spacing)
-        ys.add(max_y + spacing)
-        ys.add(min_y - candidate_height - spacing)
-    return tuple(sorted(
-        ((x, y) for x in xs for y in ys),
-        key=lambda point: (point[1], point[0]),
-    ))
+        # Stable edge-aligned anchors retained as a low-cost fallback.
+        origins.update({
+            (max_x + spacing, min_y),
+            (min_x, max_y + spacing),
+            (min_x - candidate_width - spacing, min_y),
+            (min_x, min_y - candidate_height - spacing),
+            (max_x + spacing, max_y + spacing),
+        })
+
+        # No-fit polygon (NFP): forbidden translations are the Minkowski sum
+        # of the stationary contour and the reflected moving contour. Generate
+        # candidates from the expanded NFP boundary, then let the independent
+        # Shapely validator make the final decision. The outer contour is used
+        # as a solid polygon, so holes can never become placement space.
+        # NFP work is focused on a bounded recent frontier. All placements,
+        # including older ones, are still checked by the independent validator.
+        if item_index < max(0, len(placed) - 8):
+            continue
+        scale = 10_000
+        nfp_vertex_limit = 64
+
+        def sample_vertices(points):
+            values = points[:-1] if len(points) > 1 and points[0] == points[-1] else points
+            stride = max(1, (len(values) + nfp_vertex_limit - 1) // nfp_vertex_limit)
+            sampled = values[::stride]
+            return sampled if len(sampled) >= 3 else values
+
+        stationary_points = sample_vertices(item.outer_points)
+        moving_points = sample_vertices(normalized)
+        stationary = [
+            (round(point.x_mm * scale), round(point.y_mm * scale))
+            for point in stationary_points
+        ]
+        reflected_moving = [
+            (-round(local_x * scale), -round(local_y * scale))
+            for local_x, local_y in moving_points
+        ]
+        try:
+            forbidden = pyclipper.MinkowskiSum(
+                reflected_moving, stationary, True
+            )
+            if forbidden and spacing > 0:
+                offsetter = pyclipper.PyclipperOffset(2.0, max(1.0, scale * 0.0001))
+                offsetter.AddPaths(forbidden, pyclipper.JT_ROUND, pyclipper.ET_CLOSEDPOLYGON)
+                forbidden = offsetter.Execute(round(spacing * scale))
+            nfp_points = [
+                (x_scaled, y_scaled)
+                for contour in forbidden
+                for x_scaled, y_scaled in contour
+            ]
+            nfp_stride = max(1, (len(nfp_points) + 255) // 256)
+            for x_scaled, y_scaled in nfp_points[::nfp_stride]:
+                origins.add((x_scaled / scale, y_scaled / scale))
+        except (pyclipper.ClipperException, OverflowError, ValueError):
+            # Keep deterministic vertex/edge anchors as a safe fallback. Every
+            # candidate is still checked by validate_placement_candidate.
+            pass
+
+        # Also retain sampled direct vertex alignments as a fallback for
+        # degenerate or highly detailed contours where clipping may fail.
+        pair_budget = 512
+        pair_count = len(item.outer_points) * len(normalized)
+        stride = max(1, (pair_count + pair_budget - 1) // pair_budget)
+        pair_index = 0
+        for existing_point in item.outer_points:
+            for local_x, local_y in normalized:
+                if pair_index % stride == 0:
+                    origins.add((existing_point.x_mm - local_x - spacing, existing_point.y_mm - local_y))
+                    origins.add((existing_point.x_mm - local_x + spacing, existing_point.y_mm - local_y))
+                    origins.add((existing_point.x_mm - local_x, existing_point.y_mm - local_y - spacing))
+                    origins.add((existing_point.x_mm - local_x, existing_point.y_mm - local_y + spacing))
+                pair_index += 1
+    valid_range = tuple(
+        (x, y) for x, y in origins
+        if x >= bounds.min_x_mm - candidate_width - spacing
+        and y >= bounds.min_y_mm - candidate_height - spacing
+        and x <= bounds.max_x_mm + spacing
+        and y <= bounds.max_y_mm + spacing
+    )
+    if placed:
+        placed_min_x = min(item.bounds_mm[0] for item in placed)
+        placed_min_y = min(item.bounds_mm[1] for item in placed)
+        placed_max_x = max(item.bounds_mm[2] for item in placed)
+        placed_max_y = max(item.bounds_mm[3] for item in placed)
+    else:
+        placed_min_x = placed_min_y = placed_max_x = placed_max_y = 0.0
+
+    def estimated_envelope_score(point: tuple[float, float]) -> tuple[float, float, float, float, float]:
+        x, y = point
+        min_x = min(placed_min_x, x) if placed else x
+        min_y = min(placed_min_y, y) if placed else y
+        max_x = max(placed_max_x, x + candidate_width) if placed else x + candidate_width
+        max_y = max(placed_max_y, y + candidate_height) if placed else y + candidate_height
+        return (
+            (max_x - min_x) * (max_y - min_y),
+            max_y,
+            max_x,
+            y,
+            x,
+        )
+
+    # Evaluate the most compact-looking candidates first so a bounded search
+    # budget is spent on useful placements rather than merely low Y coordinates.
+    return tuple(sorted(set(valid_range), key=estimated_envelope_score))
 
 
 def _find_best_candidate(
@@ -123,7 +237,7 @@ def _find_best_candidate(
         )
         min_x, min_y, max_x, max_y = rotated.bounds_mm
         width, height = max_x - min_x, max_y - min_y
-        origins = _candidate_origins(bounds, placed, width, height, spacing)
+        origins = _candidate_origins(bounds, placed, rotated.outer_points, width, height, spacing)
         for anchor_x, anchor_y in origins:
             if evaluated % 128 == 0 and cancel_check is not None and cancel_check():
                 raise NestingCancelledError("Nesting job cancelled during candidate search")
@@ -145,8 +259,19 @@ def _find_best_candidate(
             if not validation.valid:
                 continue
             bx1, by1, bx2, by2 = candidate.bounds_mm
-            # Compact toward the bottom-left, then use rotation as a stable tie-break.
-            score = (by2, bx2, by1, bx1, angle)
+            if placed:
+                envelope_min_x = min(item.bounds_mm[0] for item in placed)
+                envelope_min_y = min(item.bounds_mm[1] for item in placed)
+                envelope_max_x = max([bx2, *(item.bounds_mm[2] for item in placed)])
+                envelope_max_y = max([by2, *(item.bounds_mm[3] for item in placed)])
+                envelope_min_x = min(envelope_min_x, bx1)
+                envelope_min_y = min(envelope_min_y, by1)
+            else:
+                envelope_min_x, envelope_min_y = bx1, by1
+                envelope_max_x, envelope_max_y = bx2, by2
+            envelope_area = (envelope_max_x - envelope_min_x) * (envelope_max_y - envelope_min_y)
+            # Prefer the smallest occupied envelope, then bottom-left stability.
+            score = (envelope_area, envelope_max_y, envelope_max_x, by1, bx1, angle)
             if best is None or score < best.score:
                 best = _Candidate(candidate, score)
     return (best.placement if best else None), evaluated, False
@@ -163,6 +288,8 @@ def nest_parts_multi_sheet(
     max_candidates_per_part: int = DEFAULT_MAX_CANDIDATES_PER_PART,
     cancel_check: Callable[[], bool] | None = None,
     progress_callback: Callable[[int, int], None] | None = None,
+    placement_snapshot_callback: Callable[[int, int, tuple[tuple[PlacedPartGeometry, ...], ...]], None] | None = None,
+    stop_check: Callable[[], bool] | None = None,
 ) -> NestingResult:
     """Place parts in deterministic order across as many sheets as required.
 
@@ -192,6 +319,8 @@ def nest_parts_multi_sheet(
     total_evaluations = 0
 
     for part_index, part in enumerate(parts):
+        if stop_check is not None and stop_check():
+            raise NestingAcceptedError("Nesting stopped because an earlier complete layout was approved")
         if cancel_check is not None and cancel_check():
             raise NestingCancelledError("Nesting job cancelled before placing next part")
         if progress_callback is not None:
@@ -199,14 +328,23 @@ def nest_parts_multi_sheet(
         part_start_evaluations = total_evaluations
         chosen: tuple[int, PlacedPartGeometry] | None = None
         exhausted = False
+        # Reserve enough evaluations to test every permitted rotation on a
+        # fresh sheet. Exhausting the search on occupied sheets must never
+        # prevent a part that fits a new sheet from being placed.
+        new_sheet_reserve = min(max_candidates_per_part, max(1, len(angles)))
+        existing_sheet_budget = max(0, max_candidates_per_part - new_sheet_reserve)
         for sheet_index, sheet_placements in enumerate(working_sheets):
+            remaining_existing_budget = existing_sheet_budget - (total_evaluations - part_start_evaluations)
+            if remaining_existing_budget <= 0:
+                exhausted = True
+                break
             placement, evaluated, budget_exhausted = _find_best_candidate(
                 part,
                 bounds=bounds,
                 placed=tuple(sheet_placements),
                 angles=angles,
                 spacing=spacing,
-                max_candidates=max_candidates_per_part - (total_evaluations - part_start_evaluations),
+                max_candidates=remaining_existing_budget,
                 cancel_check=cancel_check,
             )
             total_evaluations += evaluated
@@ -217,14 +355,16 @@ def nest_parts_multi_sheet(
                 exhausted = True
                 break
 
-        if chosen is None and not exhausted:
+        if chosen is None:
+            remaining_part_budget = max_candidates_per_part - (total_evaluations - part_start_evaluations)
+            new_sheet_budget = max(new_sheet_reserve, remaining_part_budget)
             placement, evaluated, budget_exhausted = _find_best_candidate(
                 part,
                 bounds=bounds,
                 placed=(),
                 angles=angles,
                 spacing=spacing,
-                max_candidates=max_candidates_per_part - (total_evaluations - part_start_evaluations),
+                max_candidates=new_sheet_budget,
                 cancel_check=cancel_check,
             )
             total_evaluations += evaluated
@@ -238,6 +378,14 @@ def nest_parts_multi_sheet(
             sheet_index, placement = chosen
             if sheet_index < len(working_sheets) and placement not in working_sheets[sheet_index]:
                 working_sheets[sheet_index].append(placement)
+            # Publish only actual, independently validated placements.
+            # Immutable tuples ensure an emitted preview cannot be mutated later.
+            if placement_snapshot_callback is not None:
+                placement_snapshot_callback(
+                    part_index + 1,
+                    len(parts),
+                    tuple(tuple(sheet) for sheet in working_sheets),
+                )
         else:
             if exhausted:
                 unplaced.append(UnplacedPart(

@@ -14,6 +14,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import {
+  acceptNestingSnapshot,
   cancelNestingJob,
   getNestingEvents,
   inspectNestingFileLayers,
@@ -50,7 +51,7 @@ const defaultSettings: NestingSettings = {
   spacing_mm: 0.1,
   rotation_step_degrees: 90,
   tolerance_mm: 0.05,
-  max_optimization_strategies: 5,
+  max_optimization_strategies: 6,
 };
 
 function formatArea(value: number): string {
@@ -145,6 +146,9 @@ export function NestingView() {
   const [standardScoreLayer, setStandardScoreLayer] = useState('LASER_SCORE');
   const [jobId, setJobId] = useState<string | null>(null);
   const [progress, setProgress] = useState<NestingProgressEvent | null>(null);
+  const [liveSnapshot, setLiveSnapshot] = useState<NestingProgressEvent['snapshot']>(undefined);
+  const [acceptingSnapshot, setAcceptingSnapshot] = useState(false);
+  const [acceptedSnapshotSequence, setAcceptedSnapshotSequence] = useState<number | null>(null);
   const [result, setResult] = useState<NestingRunResult | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -181,7 +185,9 @@ export function NestingView() {
         for (const event of events) {
           if (event.params.job_id !== jobId) continue;
           if (event.method === 'job.progress') {
-            setProgress(event.params as NestingProgressEvent);
+            const progressEvent = event.params as NestingProgressEvent;
+            setProgress(progressEvent);
+            if (progressEvent.snapshot) setLiveSnapshot((current) => current && current.sequence > progressEvent.snapshot!.sequence ? current : progressEvent.snapshot);
           } else if (event.method === 'job.result') {
             const payload = event.params as {
               job_id: string;
@@ -201,12 +207,13 @@ export function NestingView() {
             }
             setJobId(null);
             setBusy(false);
+            setAcceptingSnapshot(false);
           }
         }
       }).catch((eventError) => {
         setError(eventError instanceof Error ? eventError.message : 'دریافت وضعیت چیدمان ناموفق بود.');
       });
-    }, 350);
+    }, 50);
     return () => window.clearInterval(timer);
   }, [jobId]);
 
@@ -259,6 +266,9 @@ export function NestingView() {
     setError(null);
     setNotice(null);
     setResult(null);
+    setLiveSnapshot(undefined);
+    setAcceptingSnapshot(false);
+    setAcceptedSnapshotSequence(null);
     if (!files.length) {
       setError('ابتدا حداقل یک فایل DXF انتخاب کنید.');
       return;
@@ -319,6 +329,25 @@ export function NestingView() {
       setNotice('درخواست لغو ارسال شد؛ موتور در اولین نقطه امن عملیات را متوقف می‌کند.');
     } catch (eventError) {
       setError(eventError instanceof Error ? eventError.message : 'لغو عملیات ناموفق بود.');
+    }
+  }
+
+  async function acceptCurrentSnapshot() {
+    if (!jobId || !liveSnapshot || liveSnapshot.placed_part_count !== liveSnapshot.total_part_count || acceptingSnapshot) return;
+    setAcceptingSnapshot(true);
+    setError(null);
+    try {
+      const response = await acceptNestingSnapshot(jobId, liveSnapshot.sequence);
+      if (!response.accepted) {
+        setAcceptingSnapshot(false);
+        setError('این پیش‌نمایش دیگر آخرین چیدمان موتور نیست. پس از دریافت چیدمان جدید دوباره تأیید کنید.');
+        return;
+      }
+      setAcceptedSnapshotSequence(liveSnapshot.sequence);
+      setNotice('تأیید دریافت شد؛ دقیقاً همین چیدمان به‌عنوان خروجی نهایی ثبت می‌شود.');
+    } catch (eventError) {
+      setAcceptingSnapshot(false);
+      setError(eventError instanceof Error ? eventError.message : 'تأیید چیدمان ناموفق بود.');
     }
   }
 
@@ -430,11 +459,13 @@ export function NestingView() {
             </div>
             <label className="mt-4 block text-xs font-medium text-slate-600 dark:text-[#a5b0c2]">
               قدرت بهینه‌سازی
-              <select data-testid="nesting-optimization-effort" className={fieldClass} value={settings.max_optimization_strategies ?? 5} disabled={isRunning}
+              <select data-testid="nesting-optimization-effort" className={fieldClass} value={settings.max_optimization_strategies ?? 9} disabled={isRunning}
                 onChange={(event) => updateSetting('max_optimization_strategies', Number(event.target.value))}>
                 <option value={1}>سریع — ۱ روش</option>
                 <option value={3}>متعادل — ۳ روش</option>
-                <option value={5}>کیفیت بالاتر — ۵ روش</option>
+                <option value={5}>کیفیت بالا — ۵ روش</option>
+                <option value={7}>خیلی بالا — ۷ روش</option>
+                <option value={9}>حداکثر — ۹ روش</option>
               </select>
             </label>
             <p className="mt-3 text-xs leading-5 text-slate-500 dark:text-[#7f8b9e]">
@@ -558,6 +589,59 @@ export function NestingView() {
           </section>
         </div>
       </div>
+
+      {isRunning && liveSnapshot && (
+        <section data-testid="nesting-live-preview" className="space-y-4" aria-live="polite">
+          <div className={panelClass}>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-lg font-bold text-slate-900 dark:text-[#edf0f5]">پیش‌نمایش زنده چیدمان</h2>
+                <p className="mt-1 text-xs text-slate-500 dark:text-[#8b96aa]">
+                  روش {liveSnapshot.strategy} · {liveSnapshot.placed_part_count.toLocaleString('fa-IR')} از {liveSnapshot.total_part_count.toLocaleString('fa-IR')} قطعه · {liveSnapshot.sheet_count.toLocaleString('fa-IR')} ورق · بهره‌وری {formatPercent(liveSnapshot.utilization_percent)}
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {acceptedSnapshotSequence === liveSnapshot.sequence ? (
+                  <span className="rounded-lg bg-emerald-500/10 px-3 py-2 text-xs font-semibold text-emerald-700 dark:text-emerald-300">
+                    تأیید شد؛ در حال نهایی‌سازی همین چیدمان
+                  </span>
+                ) : (
+                  <span className="rounded-lg bg-amber-500/10 px-3 py-2 text-xs font-semibold text-amber-700 dark:text-amber-300">
+                    {liveSnapshot.placed_part_count === liveSnapshot.total_part_count
+                      ? 'همه قطعات چیده شدند؛ می‌توانید تأیید کنید'
+                      : 'در حال بهینه‌سازی؛ چیدمان موقت است'}
+                  </span>
+                )}
+                <button
+                  type="button"
+                  data-testid="nesting-accept-live-snapshot"
+                  className={primaryButton}
+                  disabled={liveSnapshot.placed_part_count !== liveSnapshot.total_part_count || acceptingSnapshot || acceptedSnapshotSequence !== null}
+                  onClick={() => void acceptCurrentSnapshot()}
+                >
+                  <CheckCircle2 className="h-4 w-4" />
+                  {acceptingSnapshot ? 'در حال ثبت تأیید…' : 'تأیید همین چیدمان'}
+                </button>
+              </div>
+            </div>
+            <div className="mt-4 grid gap-4 xl:grid-cols-2">
+              {liveSnapshot.sheets.map((sheet) => (
+                <article key={sheet.sheet_index} className="rounded-xl border border-slate-200 p-3 dark:border-[#343d4b]">
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="text-sm font-semibold text-slate-900 dark:text-[#edf0f5]">ورق {sheet.sheet_index + 1}</h3>
+                    <span className="text-xs text-slate-500 dark:text-[#8b96aa]">
+                      {sheet.parts.length.toLocaleString('fa-IR')} قطعه · پرت {formatPercent(sheet.waste_percent)}
+                    </span>
+                  </div>
+                  <div className="mt-3 h-64">
+                    <SheetPreview parts={sheet.parts} sheetBounds={sheet.usable_bounds} />
+                  </div>
+                </article>
+              ))}
+            </div>
+          </div>
+        </section>
+      )}
 
       {result && (
         <section data-testid="nesting-result" className="space-y-4" aria-labelledby="nesting-result-title">
