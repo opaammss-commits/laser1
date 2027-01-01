@@ -47,3 +47,10 @@ jobs:
       - name: Run reproducible V6 Sparrow comparison benchmark
         if: startsWith(github.ref, 'refs/heads/v6/')
         run: python engine/benchmarks/benchmark_nesting_v6_sparrow.py
+      - name: Upload V6 benchmark report
+        if: always() && startsWith(github.ref, 'refs/heads/v6/')
+        uses: actions/upload-artifact@v4
+        with:
+          name: lasercalc-v6-sparrow-benchmark
+          path: engine/benchmarks/reports/v6-sparrow-latest.json
+          if-no-files-found: warn
