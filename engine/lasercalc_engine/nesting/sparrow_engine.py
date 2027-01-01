@@ -342,6 +342,8 @@ def nest_parts_sparrow_multisheet(
         bounds = layout.usable_bounds
         checked_parts: list[PlacedPartGeometry] = []
         for placement_index, placement in enumerate(layout.placements):
+            if not _operation_paths_within_bounds(placement, bounds):
+                raise ValueError("An operation path extends outside the sheet's usable area")
             validation = validate_placement_candidate(
                 placement,
                 sheet_bounds=bounds,
