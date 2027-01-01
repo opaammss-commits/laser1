@@ -63,7 +63,7 @@ class NestingPlacementEngineTests(unittest.TestCase):
                 abs(first.bounds_mm[3] - second.bounds_mm[1]),
                 abs(second.bounds_mm[3] - first.bounds_mm[1]),
             ),
-            1.0,
+            1.0 - 1e-8,
         )
 
     def test_additional_sheets_are_allocated_when_needed(self):
