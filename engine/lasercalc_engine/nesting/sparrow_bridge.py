@@ -206,18 +206,33 @@ def run_sparrow_strip(
             stderr=subprocess.PIPE,
             text=True,
         )
-        while process.poll() is None:
-            if cancel_check is not None and cancel_check():
+        def stop_process() -> None:
+            if process.poll() is not None:
+                return
+            try:
                 process.terminate()
-                try:
-                    process.wait(timeout=2)
-                except subprocess.TimeoutExpired:
-                    process.kill()
-                    process.wait(timeout=2)
-                raise SparrowError("Sparrow optimization was cancelled")
-            if time.monotonic() - started > time_limit_seconds + 30:
+                process.wait(timeout=2)
+            except subprocess.TimeoutExpired:
                 process.kill()
                 process.wait(timeout=2)
+            except OSError:
+                if process.poll() is None:
+                    process.kill()
+                    process.wait(timeout=2)
+
+        while process.poll() is None:
+            try:
+                should_cancel = cancel_check is not None and cancel_check()
+            except BaseException:
+                # Operator acceptance can raise through the cooperative stop
+                # callback; never leave the native worker running in that case.
+                stop_process()
+                raise
+            if should_cancel:
+                stop_process()
+                raise SparrowError("Sparrow optimization was cancelled")
+            if time.monotonic() - started > time_limit_seconds + 30:
+                stop_process()
                 raise SparrowError("Sparrow exceeded its hard process timeout")
             time.sleep(0.05)
         stderr = process.stderr.read() if process.stderr is not None else ""
