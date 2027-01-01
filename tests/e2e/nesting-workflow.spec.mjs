@@ -84,8 +84,8 @@ describe('LaserCalc Nesting V3 end-to-end workflow', () => {
     await browser.setWindowSize(1440, 1000);
     const quantities = await $$('[data-testid^="nesting-file-quantity-"]');
     assert.equal(quantities.length, 2, 'the prior scenario should leave both fixture files loaded');
-    await quantities[0].setValue('4');
-    await quantities[1].setValue('4');
+    await quantities[0].setValue('20');
+    await quantities[1].setValue('20');
     await byTestId('nesting-setting-sheet_width_mm').setValue('100');
     await byTestId('nesting-setting-sheet_height_mm').setValue('100');
     await byTestId('nesting-optimization-effort').selectByAttribute('value', '3');
@@ -158,6 +158,7 @@ describe('LaserCalc Nesting V3 end-to-end workflow', () => {
     }
 
     const exportToggle = byTestId('nesting-export-enabled');
+    await exportToggle.scrollIntoView({ block: 'center' });
     if (await exportToggle.isSelected()) await exportToggle.click();
     assert.equal(await exportToggle.isSelected(), false, 'DXF export must be disabled for this scenario');
 
