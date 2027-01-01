@@ -359,6 +359,21 @@ pub async fn cancel_nesting_job(
 }
 
 #[tauri::command]
+pub async fn accept_nesting_layout(
+    supervisor: State<'_, Arc<SidecarSupervisor>>,
+    job_id: String,
+) -> Result<Value, String> {
+    if job_id.trim().is_empty() { return Err("Nesting job ID is required.".to_string()); }
+    let sup = Arc::clone(supervisor.inner());
+    tauri::async_runtime::spawn_blocking(move || {
+        sup.call("nesting.accept", serde_json::json!({"job_id": job_id}), Duration::from_secs(5))
+    })
+    .await
+    .map_err(|error| format!("Nesting acceptance task failed: {error}"))?
+    .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
 pub fn get_nesting_events(supervisor: State<'_, Arc<SidecarSupervisor>>) -> Vec<Value> {
     supervisor.drain_notifications()
 }
