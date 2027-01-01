@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowDownToLine,
@@ -155,6 +155,7 @@ export function NestingView() {
   const [notice, setNotice] = useState<string | null>(null);
   const activeJobIdRef = useRef<string | null>(null);
   const eventPollInFlightRef = useRef(false);
+  const livePreviewScrollRef = useRef({ x: 0, y: 0 });
 
   useEffect(() => {
     activeJobIdRef.current = jobId;
@@ -176,6 +177,17 @@ export function NestingView() {
       body.style.overflowAnchor = previousBodyValue;
     };
   }, [jobId]);
+
+  // Restore the operator's last viewport immediately after each live-preview
+  // DOM commit. This also covers WebView2 implementations where CSS scroll
+  // anchoring suppression alone does not prevent native viewport adjustments.
+  useLayoutEffect(() => {
+    if (!jobId || liveSnapshot === undefined) return;
+    const { x, y } = livePreviewScrollRef.current;
+    if (Math.abs(window.scrollY - y) > 1 || Math.abs(window.scrollX - x) > 1) {
+      window.scrollTo(x, y);
+    }
+  }, [jobId, liveSnapshot]);
 
   useEffect(() => () => {
     const activeJobId = activeJobIdRef.current;
@@ -219,6 +231,7 @@ export function NestingView() {
               return progressEvent;
             });
             if (progressEvent.snapshot) {
+              livePreviewScrollRef.current = { x: window.scrollX, y: window.scrollY };
               setLiveSnapshot((current) => {
                 const next = progressEvent.snapshot!;
                 if (!current) return next;
