@@ -605,16 +605,16 @@ export function NestingView() {
                   type="button"
                   data-testid="nesting-accept-live-layout"
                   className={primaryButton}
-                  disabled={acceptingLayout || liveSnapshot.placed_part_count !== requestedPartCount}
+                  disabled={acceptingLayout || liveSnapshot.placed_part_count !== liveSnapshot.total_part_count}
                   onClick={() => void acceptCurrentLayout()}
-                  title={liveSnapshot.placed_part_count !== requestedPartCount ? 'برای تأیید باید تمام قطعات روی ورق‌ها جا شده باشند.' : 'همین چیدمان قابل‌مشاهده را تأیید و منجمد کن.'}
+                  title={liveSnapshot.placed_part_count !== liveSnapshot.total_part_count ? 'برای تأیید باید تمام قطعات روی ورق‌ها جا شده باشند.' : 'همین چیدمان قابل‌مشاهده را تأیید و منجمد کن.'}
                 >
                   <CheckCircle2 className="h-4 w-4" />
                   {acceptingLayout ? 'در حال تأیید…' : 'تأیید همین چیدمان'}
                 </button>
               </div>
             </div>
-            {liveSnapshot.placed_part_count !== requestedPartCount && (
+            {liveSnapshot.placed_part_count !== liveSnapshot.total_part_count && (
               <p className="mt-2 text-xs text-slate-500 dark:text-[#8b96aa]">
                 تأیید پس از قرارگیری همه قطعات فعال می‌شود؛ {liveSnapshot.placed_part_count.toLocaleString('fa-IR')} از {liveSnapshot.total_part_count.toLocaleString('fa-IR')} قطعه چیده شده است.
               </p>
