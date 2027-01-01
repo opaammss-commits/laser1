@@ -26,7 +26,8 @@ Isolation: all changes in this record are on the V5 branch; no merge to main or 
 - [x] Repack preserves source identity, uses the same independent collision/bounds/spacing validator, and does not use internal voids as available space.
 - [x] Reserved one strategy slot for the consolidation pass so the aggregate candidate budget remains bounded.
 - [x] Added a regression assertion that the consolidation pass is actually exercised when the lower bound has not been reached.
-- [ ] Add more adversarial fixtures covering concave shapes, mixed rotations, and multiple utilization patterns.
+- [x] Expanded adversarial coverage for nonzero part spacing, optimizer-level internal-void exclusion, and validation of every published placement snapshot.
+- [ ] Add additional concave-shape and mixed-rotation fixtures where they expose a distinct failure mode.
 - [ ] Run the updated tests and benchmark on the final Stage 2 commit and record runtime/candidate-budget impact.
 
 **Status: implementation added; validation remains open.** This is a bounded whole-layout repack heuristic, not a mathematical global optimizer and not a guarantee that every sparse sheet can be eliminated.
@@ -41,13 +42,14 @@ Isolation: all changes in this record are on the V5 branch; no merge to main or 
 - [x] Added the regression module to the full Python CI command.
 - [x] Added a deterministic identical-input/settings regression and a lower-bound sanity assertion.
 - [x] Added a regression that verifies the seed-informed consolidation pass is reached when a complete layout remains above the area lower bound.
+- [x] Added spacing-preservation, optimizer-level hole-exclusion, and per-snapshot geometry-validation regressions.
 - [x] Updated benchmark output to identify the consolidation heuristic explicitly.
 
-**Verification boundary:** the earlier successful V5 run `53177662016` predates the lower-bound early-stop, deterministic test, and global-repack changes. GitHub reports no push-triggered workflow run for the latest commits and no commit status checks. The latest code is therefore not yet CI-verified. Do not mark Stage 3 finally closed until the current branch head passes the V5 workflow and the full CI matrix.
+**Verification boundary:** the earlier successful V5 run `53177662016` predates the lower-bound early-stop, deterministic test, global-repack changes, and the newest adversarial regressions. The latest branch head is `da15bd4139f212f1c2b935f046e893ef30466486`. GitHub currently reports no push-triggered workflow run and no commit status checks for that head. The latest code is therefore not yet CI-verified. Do not mark Stage 3 finally closed until the current branch head passes the V5 workflow and the full CI matrix.
 
 ## Current gate
 
 - Stage 1: implementation and fixed-fixture evidence complete.
-- Stage 2: global repack implementation is now present; adversarial expansion and CI validation remain open.
-- Stage 3: regression coverage is expanded; latest commits still require CI verification.
+- Stage 2: multi-start, bounded global repack, lower-bound early stopping, spacing and hole safeguards are implemented; further concave/mixed-rotation coverage and final runtime validation remain open.
+- Stage 3: regression coverage is expanded; latest branch head still requires V5 workflow and full CI verification.
 - No merge or PR to main/V4 is authorized.
