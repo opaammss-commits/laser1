@@ -6,7 +6,7 @@ Baseline: Nesting V3 Phase 9.
 V4 is a QA candidate, not yet a release. SmartCAD parity has not been established.
 
 ## Implemented in the current candidate
-- Deterministic multi-start optimization with a balanced five-order default and an optional nine-order high-effort mode, under an aggregate candidate-evaluation budget.
+- Deterministic multi-start optimization with a balanced five-order default. A nine-order backend mode remains experimental; the current UI exposes only 1, 3, or 5 strategies because nine did not improve this benchmark fixture and took about twice as long.
 - Candidate generation from actual contour-vertex and vertex-to-edge/edge-to-vertex contact anchors, with a prioritized V3 axis-aligned edge-anchor baseline.
 - Deterministic sampling and a hard cap of 4,096 generated contour anchors per candidate search.
 - Every candidate continues to pass the independent polygon collision and sheet-boundary validator.
@@ -27,6 +27,18 @@ V4 is a QA candidate, not yet a release. SmartCAD parity has not been establishe
 
 ## Current search strategy and limitations
 V4 currently uses bounded contour-contact candidate generation and five deterministic input-order heuristics by default (up to nine in high-effort mode). It is a stronger search than V3's edge-only candidate generator, but it is not a full No-Fit Polygon implementation and is not a proof of global optimality. The candidate generator and multi-start search must be benchmarked on identical inputs before claiming a quality improvement. No SmartCAD parity or superiority claim is allowed without a direct controlled comparison.
+
+## Initial benchmark result
+
+On the deterministic 32-part irregular fixture (180×180 mm sheet, 0.1 mm spacing, 30° rotation step), the Linux and Windows runs produced the same packing counts and utilization:
+
+| Engine | Placed | Unplaced | Utilization |
+|---|---:|---:|---:|
+| V3 edge anchors, 5 strategies | 19 | 13 | 52.46% |
+| V4 contour contacts, 5 strategies | 22 | 10 | 56.14% |
+| V4 contour contacts, 9 strategies | 22 | 10 | 56.14% |
+
+V4 with five strategies placed 3 additional parts and improved utilization by 3.68 percentage points, at approximately 13–17% more elapsed time. The nine-strategy mode produced no further packing improvement and took about 2.1–2.2× the V3 baseline time, so it is not exposed in the current UI. This is a controlled synthetic benchmark, not a SmartCAD comparison or proof of global optimality.
 
 ## Benchmark plan
 `engine/benchmarks/benchmark_nesting_v4.py` compares:
