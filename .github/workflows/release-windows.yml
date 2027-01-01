@@ -79,13 +79,39 @@ jobs:
           if (-not (Test-Path $outputPath -PathType Leaf)) { throw "Windows Sparrow did not create its JSON solution." }
           $result = Get-Content -Raw $outputPath | ConvertFrom-Json
           if ($result.solution.layout.placed_items.Count -ne 1) { throw "Windows Sparrow failed to place the smoke-test polygon." }
-      - name: Prepare jagua-rs MPL source archive for installer
+      - name: Prepare pinned Rust dependency source and license inventory
         shell: pwsh
         run: |
+          $ErrorActionPreference = "Stop"
           New-Item -ItemType Directory -Force "engine/licenses" | Out-Null
           Invoke-WebRequest -Uri "https://github.com/JeroenGar/jagua-rs/archive/refs/tags/v1.0.0.zip" -OutFile "engine/licenses/jagua-rs-v1.0.0-source.zip"
           if ((Get-Item "engine/licenses/jagua-rs-v1.0.0-source.zip").Length -lt 10000) {
             throw "jagua-rs MPL source archive download is incomplete."
+          }
+          $sparrowZip = Join-Path $env:RUNNER_TEMP "sparrow-v0.3.0-source.zip"
+          $sparrowExtract = Join-Path $env:RUNNER_TEMP "sparrow-v0.3.0-source"
+          $vendorRoot = Join-Path $env:RUNNER_TEMP "sparrow-rust-vendor"
+          Invoke-WebRequest -Uri "https://github.com/JeroenGar/sparrow/archive/refs/tags/v0.3.0.zip" -OutFile $sparrowZip
+          Expand-Archive -Path $sparrowZip -DestinationPath $sparrowExtract -Force
+          $sparrowRoot = Get-ChildItem $sparrowExtract -Directory | Select-Object -First 1
+          if (-not $sparrowRoot) { throw "Pinned Sparrow source archive is empty." }
+          $metadataPath = Join-Path $env:RUNNER_TEMP "sparrow-rust-metadata.json"
+          cargo metadata --manifest-path (Join-Path $sparrowRoot.FullName "Cargo.toml") --format-version 1 --features only_final_svg 1> $metadataPath
+          if ($LASTEXITCODE -ne 0) { throw "Could not resolve Sparrow Rust dependency metadata." }
+          $metadata = Get-Content -Raw $metadataPath | ConvertFrom-Json
+          $inventory = @($metadata.packages | Sort-Object name, version | ForEach-Object {
+            [pscustomobject]@{ name = $_.name; version = $_.version; license = $_.license; source = $_.source }
+          })
+          $unknownLicenses = @($inventory | Where-Object { -not $_.license })
+          if ($unknownLicenses.Count -gt 0) {
+            throw "Rust dependencies with missing license declarations: $($unknownLicenses.name -join ', ')"
+          }
+          $inventory | ConvertTo-Json -Depth 6 | Set-Content -Path "engine/licenses/RUST_DEPENDENCIES.json" -Encoding utf8NoBOM
+          cargo vendor --manifest-path (Join-Path $sparrowRoot.FullName "Cargo.toml") $vendorRoot | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw "Could not vendor Sparrow Rust dependency sources." }
+          Compress-Archive -Path (Join-Path $vendorRoot "*") -DestinationPath "engine/licenses/rust-vendor-source.zip" -CompressionLevel Optimal -Force
+          if ((Get-Item "engine/licenses/rust-vendor-source.zip").Length -lt 10000) {
+            throw "Rust dependency source archive is incomplete."
           }
       - run: npm ci
       - name: Install Python engine build dependencies from engine/pyproject.toml
