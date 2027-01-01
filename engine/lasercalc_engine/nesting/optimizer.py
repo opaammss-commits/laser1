@@ -96,6 +96,7 @@ def nest_parts_optimized(
     progress_callback: Callable[[int, int], None] | None = None,
     placement_snapshot_callback: Callable[[int, int, str, tuple[tuple[object, ...], ...]], None] | None = None,
     accept_check: Callable[[], str | None] | None = None,
+    accept_finalize: Callable[[], str | None] | None = None,
     **placement_options: object,
 ) -> NestingResult:
     """Compare deterministic ordering heuristics under one aggregate search budget."""
@@ -132,9 +133,11 @@ def nest_parts_optimized(
         if accept_check is not None:
             accepted_name = accept_check()
             if accepted_name in completed_strategies:
-                # Return the exact completed strategy whose final snapshot the
-                # operator approved. Do not finish or substitute another run.
-                return completed_strategies[accepted_name]
+                finalized_name = accept_finalize() if accept_finalize is not None else accepted_name
+                if finalized_name in completed_strategies:
+                    # Return the exact completed strategy whose final snapshot
+                    # the operator approved. Do not substitute another run.
+                    return completed_strategies[finalized_name]
         if cancel_check is not None and cancel_check():
             raise NestingCancelledError("Nesting optimization cancelled between strategies")
         ordered_parts = tuple(parts[index] for index in order)
@@ -159,7 +162,11 @@ def nest_parts_optimized(
                 **placement_options,
             )
         except NestingAcceptedError:
-            accepted_name = accept_check() if accept_check is not None else None
+            accepted_name = (
+                accept_finalize() if accept_finalize is not None
+                else accept_check() if accept_check is not None
+                else None
+            )
             if accepted_name in completed_strategies:
                 return completed_strategies[accepted_name]
             raise
@@ -179,9 +186,16 @@ def nest_parts_optimized(
         if accept_check is not None:
             accepted_name = accept_check()
             if accepted_name in completed_strategies:
-                # The accepted preview is the final snapshot emitted by this
-                # completed strategy, so this result is its authoritative layout.
-                return completed_strategies[accepted_name]
+                finalized_name = accept_finalize() if accept_finalize is not None else accepted_name
+                if finalized_name in completed_strategies:
+                    # The accepted preview is the final snapshot emitted by this
+                    # completed strategy, so this result is its authoritative layout.
+                    return completed_strategies[finalized_name]
+
+    if accept_finalize is not None:
+        accepted_name = accept_finalize()
+        if accepted_name in completed_strategies:
+            return completed_strategies[accepted_name]
 
     if best is None:
         raise ValueError("No nesting optimization strategy was available")
