@@ -50,6 +50,7 @@ from lasercalc_engine.nesting.dxf_export import (
 )
 from lasercalc_engine.nesting.optimizer import (
     DEFAULT_OPTIMIZATION_STRATEGIES,
+    estimate_sheet_lower_bound,
     nest_parts_optimized,
 )
 from lasercalc_engine.nesting.placement_engine import (
@@ -88,6 +89,7 @@ __all__ = [
     "transform_part_geometry",
     "validate_placement_candidate",
     "DEFAULT_OPTIMIZATION_STRATEGIES",
+    "estimate_sheet_lower_bound",
     "nest_parts_optimized",
     "NestingCancelledError",
     "DEFAULT_MAX_CANDIDATES_PER_PART",
