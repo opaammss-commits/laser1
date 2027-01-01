@@ -136,10 +136,18 @@ class RpcServer:
                 self._start_nesting_job(req_id, params)
             elif method == "nesting.accept":
                 job_id = params.get("job_id")
+                snapshot_sequence = params.get("snapshot_sequence")
                 if not isinstance(job_id, str) or not job_id:
                     self._send_error(req_id, ERR_INVALID_PARAMS, "job_id string is required")
                     return
-                self._send_result(req_id, {"job_id": job_id, "accepted": self._jobs.accept(job_id)})
+                if isinstance(snapshot_sequence, bool) or not isinstance(snapshot_sequence, int) or snapshot_sequence < 1:
+                    self._send_error(req_id, ERR_INVALID_PARAMS, "snapshot_sequence must be a positive integer")
+                    return
+                self._send_result(req_id, {
+                    "job_id": job_id,
+                    "snapshot_sequence": snapshot_sequence,
+                    "accepted": self._jobs.accept(job_id, snapshot_sequence),
+                })
             elif method == "job.cancel":
                 job_id = params.get("job_id")
                 if not isinstance(job_id, str) or not job_id:
@@ -656,9 +664,8 @@ class RpcServer:
                     notify("optimization", percent, "running", f"Comparing layout strategies: {index} of {total} part evaluations")
 
                 last_snapshot_emit = [0.0]
-                latest_emitted_snapshot: list[tuple[tuple[Any, ...], ...] | None] = [None]
-                latest_emitted_count = [0]
-                latest_candidate_evaluations = [0]
+                next_snapshot_sequence = [0]
+                emitted_snapshots: dict[int, tuple[tuple[tuple[Any, ...], ...], int, int, int]] = {}
 
                 def placement_snapshot(index: int, total: int, strategy: str, working_sheets: tuple[tuple[Any, ...], ...], candidate_evaluations: int) -> None:
                     # Batch real placement updates to keep IPC and WebView rendering responsive.
@@ -716,18 +723,26 @@ class RpcServer:
                             "waste_percent": (waste / usable_area * 100.0) if usable_area else 0.0,
                             "parts": parts,
                         })
-                    # Retain the exact internal geometry corresponding to the
-                    # most recent snapshot actually sent to the UI.
-                    latest_emitted_snapshot[0] = tuple(tuple(sheet) for sheet in working_sheets)
-                    latest_emitted_count[0] = placed_count
-                    latest_candidate_evaluations[0] = candidate_evaluations
+                    # Keep a bounded history keyed by the exact sequence exposed
+                    # to the UI, so accepting an older visible frame cannot silently
+                    # freeze a newer frame that has not yet been displayed.
+                    next_snapshot_sequence[0] += 1
+                    sequence = next_snapshot_sequence[0]
+                    emitted_snapshots[sequence] = (
+                        tuple(tuple(sheet) for sheet in working_sheets),
+                        placed_count,
+                        total,
+                        candidate_evaluations,
+                    )
+                    if len(emitted_snapshots) > 64:
+                        emitted_snapshots.pop(next(iter(emitted_snapshots)))
                     notify(
                         "live_placement",
                         30 + int((index / max(total, 1)) * 50),
                         "running",
                         f"{strategy}: {placed_count} parts placed across {len(snapshot_sheets)} sheets",
                         {
-                            "sequence": index,
+                            "sequence": sequence,
                             "strategy": strategy,
                             "placed_part_count": placed_count,
                             "total_part_count": total,
@@ -740,10 +755,14 @@ class RpcServer:
 
                 def check_placement_stop() -> bool:
                     if handle.is_accepted():
-                        accepted_sheets = latest_emitted_snapshot[0]
-                        if accepted_sheets is None or latest_emitted_count[0] != len(imported_parts):
+                        sequence = handle.get_accepted_snapshot_sequence()
+                        accepted_record = emitted_snapshots.get(sequence) if sequence is not None else None
+                        if accepted_record is None:
+                            raise ValueError("The selected live snapshot has expired; accept the newest visible layout.")
+                        accepted_sheets, placed_count, total_count, candidate_evaluations = accepted_record
+                        if placed_count != total_count or total_count != len(imported_parts):
                             raise ValueError("Only a fully placed live snapshot can be accepted.")
-                        raise NestingAcceptedError(accepted_sheets, latest_candidate_evaluations[0])
+                        raise NestingAcceptedError(accepted_sheets, candidate_evaluations)
                     return handle.is_cancelled()
 
                 accepted_by_user = False
