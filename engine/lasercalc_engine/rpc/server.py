@@ -733,6 +733,7 @@ class RpcServer:
                             "sequence": sequence,
                             "strategy": strategy,
                             "placed_part_count": placed_count,
+                            "total_part_count": total,
                             "sheet_count": len(snapshot_sheets),
                             "material_area_mm2": material_total,
                             "sheets": snapshot_sheets,
