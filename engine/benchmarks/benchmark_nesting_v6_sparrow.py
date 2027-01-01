@@ -71,7 +71,7 @@ def main() -> int:
         parts,
     )
     v6_metrics, v6_result = measure(
-        "V6 Sparrow per-sheet optimization + bounded sheet consolidation",
+        "V6 Sparrow feasibility-gated consolidation with V5 multi-sheet fallback",
         lambda: nest_parts_sparrow_multisheet(
             parts,
             **options,
@@ -84,6 +84,7 @@ def main() -> int:
     )
     report = {
         "benchmark": "laserCalc-v6-sparrow-scattered-12-parts",
+        "commit_sha": os.environ.get("GITHUB_SHA"),
         "fixture": "12 deterministic mixed rectangles; identical input and 20x20 mm fixed sheets",
         "results": [v5_metrics, v6_metrics],
         "v6_vs_v5": {
@@ -98,7 +99,12 @@ def main() -> int:
         },
         "note": "This deterministic synthetic fixture validates the V6 integration path only. It is not a SmartCAD comparison and is not representative of every production DXF.",
     }
-    print(json.dumps(report, ensure_ascii=False, indent=2))
+    report_json = json.dumps(report, ensure_ascii=False, indent=2)
+    report_path = ROOT / "engine" / "benchmarks" / "reports" / "v6-sparrow-latest.json"
+    report_path.parent.mkdir(parents=True, exist_ok=True)
+    report_path.write_text(report_json + "\\n", encoding="utf-8")
+    print(report_json)
+    print(f"Saved benchmark report: {report_path}")
     if not v6_result.complete or v6_metrics["placed_parts"] != len(parts):
         raise AssertionError("V6 did not place and validate every scattered fixture part")
     if v6_metrics["sheet_count"] > v5_metrics["sheet_count"]:
