@@ -7,7 +7,6 @@ Sparrow output is never trusted as the final geometry authority.
 """
 from __future__ import annotations
 
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from typing import Callable, Sequence
 
@@ -245,25 +244,13 @@ def nest_parts_sparrow_multisheet(
             spacing_mm=spacing_mm,
         )
 
-    # Sparrow re-optimizes every baseline bin in parallel. Each process is
-    # restricted to one native worker to avoid CPU oversubscription; the whole
-    # sheet portfolio runs with a bounded pool and deterministic per-sheet seeds.
+    # A single-sheet job can spend its bounded Sparrow budget directly on
+    # quality. For multi-sheet jobs, preserve the proven baseline bins and
+    # spend Sparrow time only where a consolidation is geometrically possible.
     if len(bins) == 1:
         candidate = solve_bin(bins[0], 0)
         if candidate is not None:
             layouts[0] = candidate
-    elif bins:
-        with ThreadPoolExecutor(max_workers=min(4, len(bins))) as pool:
-            futures = {
-                index: pool.submit(solve_bin, bin_parts, index, 1)
-                for index, bin_parts in enumerate(bins)
-            }
-            for index in sorted(futures):
-                candidate = futures[index].result()
-                if candidate is not None:
-                    layouts[index] = candidate
-                if progress_callback is not None:
-                    progress_callback(index + 1, len(bins) + max_merge_attempts)
 
     # Give Sparrow a bounded second chance at parts the baseline allocator
     # could not place. Try the complete remainder first, then individual parts.
