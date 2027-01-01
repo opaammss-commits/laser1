@@ -37,6 +37,14 @@ jobs:
           if (-not (Test-Path "engine/.tools/sparrow/bin/sparrow.exe" -PathType Leaf)) {
             throw "Pinned Sparrow optimizer executable was not produced."
           }
+      - name: Prepare jagua-rs MPL source archive for installer
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force "engine/licenses" | Out-Null
+          Invoke-WebRequest -Uri "https://github.com/JeroenGar/jagua-rs/archive/refs/tags/v1.0.0.zip" -OutFile "engine/licenses/jagua-rs-v1.0.0-source.zip"
+          if ((Get-Item "engine/licenses/jagua-rs-v1.0.0-source.zip").Length -lt 10000) {
+            throw "jagua-rs MPL source archive download is incomplete."
+          }
       - run: npm ci
       - name: Install Python engine build dependencies from engine/pyproject.toml
         run: |
