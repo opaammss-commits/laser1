@@ -114,10 +114,39 @@ def _candidate_origins(
             (min_x, min_y - candidate_height - spacing),
             (max_x + spacing, max_y + spacing),
         })
-        # Align actual contour vertices. The validator rejects all colliding
-        # and under-spaced candidates, so concave boundaries remain safe.
-        # Bound pair generation for dense flattened curves. Deterministic
-        # sampling prevents pathological O(vertices^2) memory growth.
+
+        # No-fit polygon (NFP): forbidden translations are the Minkowski sum
+        # of the stationary contour and the reflected moving contour. Generate
+        # candidates from the expanded NFP boundary, then let the independent
+        # Shapely validator make the final decision. The outer contour is used
+        # as a solid polygon, so holes can never become placement space.
+        scale = 10_000
+        stationary = [
+            (round(point.x_mm * scale), round(point.y_mm * scale))
+            for point in item.outer_points
+        ]
+        reflected_moving = [
+            (-round(local_x * scale), -round(local_y * scale))
+            for local_x, local_y in normalized
+        ]
+        try:
+            forbidden = pyclipper.MinkowskiSum(
+                reflected_moving, stationary, True
+            )
+            if forbidden and spacing > 0:
+                offsetter = pyclipper.PyclipperOffset(2.0, max(1.0, scale * 0.0001))
+                offsetter.AddPaths(forbidden, pyclipper.JT_ROUND, pyclipper.ET_CLOSEDPOLYGON)
+                forbidden = offsetter.Execute(round(spacing * scale))
+            for contour in forbidden:
+                for x_scaled, y_scaled in contour:
+                    origins.add((x_scaled / scale, y_scaled / scale))
+        except (pyclipper.ClipperException, OverflowError, ValueError):
+            # Keep deterministic vertex/edge anchors as a safe fallback. Every
+            # candidate is still checked by validate_placement_candidate.
+            pass
+
+        # Also retain sampled direct vertex alignments as a fallback for
+        # degenerate or highly detailed contours where clipping may fail.
         pair_budget = 512
         pair_count = len(item.outer_points) * len(normalized)
         stride = max(1, (pair_count + pair_budget - 1) // pair_budget)
