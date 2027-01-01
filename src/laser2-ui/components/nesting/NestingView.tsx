@@ -335,7 +335,7 @@ export function NestingView() {
     setAcceptingLayout(true);
     setError(null);
     try {
-      const response = await acceptNestingLayout(jobId);
+      const response = await acceptNestingLayout(jobId, liveSnapshot.sequence);
       if (!response.accepted) {
         setError('موتور دیگر در حال بهینه‌سازی نیست؛ نتیجه نهایی را بررسی کن.');
       } else {
