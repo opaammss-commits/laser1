@@ -50,7 +50,7 @@ const defaultSettings: NestingSettings = {
   spacing_mm: 0.1,
   rotation_step_degrees: 90,
   tolerance_mm: 0.05,
-  max_optimization_strategies: 5,
+  max_optimization_strategies: 9,
 };
 
 function formatArea(value: number): string {
@@ -434,11 +434,13 @@ export function NestingView() {
             </div>
             <label className="mt-4 block text-xs font-medium text-slate-600 dark:text-[#a5b0c2]">
               قدرت بهینه‌سازی
-              <select data-testid="nesting-optimization-effort" className={fieldClass} value={settings.max_optimization_strategies ?? 5} disabled={isRunning}
+              <select data-testid="nesting-optimization-effort" className={fieldClass} value={settings.max_optimization_strategies ?? 9} disabled={isRunning}
                 onChange={(event) => updateSetting('max_optimization_strategies', Number(event.target.value))}>
                 <option value={1}>سریع — ۱ روش</option>
                 <option value={3}>متعادل — ۳ روش</option>
-                <option value={5}>کیفیت بالاتر — ۵ روش</option>
+                <option value={5}>کیفیت بالا — ۵ روش</option>
+                <option value={7}>خیلی بالا — ۷ روش</option>
+                <option value={9}>حداکثر — ۹ روش</option>
               </select>
             </label>
             <p className="mt-3 text-xs leading-5 text-slate-500 dark:text-[#7f8b9e]">
