@@ -773,6 +773,7 @@ class RpcServer:
                     return handle.is_cancelled()
 
                 accepted_by_user = False
+                result = None
                 handle.enable_acceptance()
                 try:
                     result = nest_parts_optimized(
@@ -807,6 +808,10 @@ class RpcServer:
                     )
                     accepted_by_user = True
                 finally:
+                    # A completed layout remains available briefly so the WebView can
+                    # render its final snapshot and submit an operator approval.
+                    if result is not None and result.complete and not handle.is_accepted() and not handle.is_cancelled():
+                        handle.accept_event.wait(timeout=5.0)
                     # Close acceptance atomically with reading the accepted sequence.
                     accepted_sequence = handle.close_acceptance_and_get_sequence()
 
