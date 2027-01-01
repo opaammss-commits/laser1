@@ -800,10 +800,13 @@ class RpcServer:
                     )
                     accepted_by_user = True
                 finally:
+                    # The final complete snapshot is emitted immediately before the
+                    # optimizer returns. The WebView polls notifications asynchronously,
+                    # so keep the window open briefly for the operator to see and accept
+                    # that final frame instead of closing it before the click arrives.
+                    if result.complete and not handle.is_accepted() and not handle.is_cancelled():
+                        handle.accept_event.wait(timeout=3.0)
                     # Close acceptance atomically with reading the accepted sequence.
-                    # A click can arrive after the optimizer's final cancellation
-                    # checkpoint but before it returns; that click must still freeze
-                    # the exact snapshot shown to the operator.
                     accepted_sequence = handle.close_acceptance_and_get_sequence()
 
                 if not accepted_by_user and accepted_sequence is not None:
