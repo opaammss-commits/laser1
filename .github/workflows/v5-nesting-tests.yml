@@ -20,6 +20,14 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        if: startsWith(github.ref, 'refs/heads/v6/')
+      - name: Compile pinned Sparrow 0.3.0 optimizer for V6
+        if: startsWith(github.ref, 'refs/heads/v6/')
+        run: |
+          cargo install --git https://github.com/JeroenGar/sparrow.git --tag v0.3.0 --root "$RUNNER_TEMP/sparrow" --bin sparrow --features only_final_svg
+          test -x "$RUNNER_TEMP/sparrow/bin/sparrow"
+          echo "LASERCALC_SPARROW_EXECUTABLE=$RUNNER_TEMP/sparrow/bin/sparrow" >> "$GITHUB_ENV"
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
