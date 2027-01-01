@@ -27,6 +27,7 @@ from lasercalc_engine.nesting.placement_geometry import (
 
 DEFAULT_MAX_CANDIDATES_PER_PART = 20_000
 MAX_CANDIDATES_PER_PART = 100_000
+MAX_CONTOUR_CANDIDATE_ORIGINS = 4_096
 
 
 class NestingCancelledError(RuntimeError):
@@ -182,6 +183,8 @@ def _candidate_origins(
         for point in candidate_points
     )
     for item in placed:
+        if len(origins) >= MAX_CONTOUR_CANDIDATE_ORIGINS:
+            break
         min_x, min_y, max_x, max_y = item.bounds_mm
         # Stable edge-aligned anchors retained as a low-cost fallback.
         origins.update({
@@ -207,6 +210,10 @@ def _candidate_origins(
                     origins.add((existing_point.x_mm - local_x, existing_point.y_mm - local_y - spacing))
                     origins.add((existing_point.x_mm - local_x, existing_point.y_mm - local_y + spacing))
                 pair_index += 1
+                if len(origins) >= MAX_CONTOUR_CANDIDATE_ORIGINS:
+                    break
+            if len(origins) >= MAX_CONTOUR_CANDIDATE_ORIGINS:
+                break
     valid_range = tuple(
         (x, y) for x, y in origins
         if x >= bounds.min_x_mm - candidate_width - spacing
