@@ -59,6 +59,24 @@ def main() -> int:
         if sparrow_target.stat().st_size <= 0:
             raise RuntimeError("Bundled Sparrow optimizer binary is empty")
         print(f"Bundled Sparrow optimizer: {sparrow_target} ({sparrow_target.stat().st_size} bytes)")
+
+        license_sources = (
+            ROOT / "licenses" / "Sparrow-MIT.txt",
+            ROOT / "licenses" / "Jagua-rs-MPL-2.0.txt",
+            ROOT / "licenses" / "THIRD_PARTY_NOTICES.md",
+            ROOT / "licenses" / "jagua-rs-v1.0.0-source.zip",
+        )
+        missing_licenses = [str(path) for path in license_sources if not path.is_file()]
+        if missing_licenses:
+            raise FileNotFoundError(
+                "Required V6 third-party license/source materials are missing: "
+                + ", ".join(missing_licenses)
+            )
+        license_target = target / "licenses"
+        license_target.mkdir(parents=True, exist_ok=True)
+        for source in license_sources:
+            shutil.copy2(source, license_target / source.name)
+        print(f"Bundled Sparrow/jagua-rs license and source notices in {license_target}")
     return 0
 
 
