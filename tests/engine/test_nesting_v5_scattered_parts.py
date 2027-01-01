@@ -8,8 +8,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "engine"))
 
-from lasercalc_engine.nesting.optimizer import estimate_sheet_lower_bound, nest_parts_optimized
-from lasercalc_engine.nesting.placement_engine import nest_parts_multi_sheet
+from lasercalc_engine.nesting.optimizer import _objective, estimate_sheet_lower_bound, nest_parts_optimized
+from lasercalc_engine.nesting.placement_engine import NestingResult, SheetLayout, nest_parts_multi_sheet
+from lasercalc_engine.nesting.placement_config import build_sheet_usable_bounds
+from lasercalc_engine.nesting.placement_geometry import transform_part_geometry
 from lasercalc_engine.nesting.geometry import Point2D
 from lasercalc_engine.nesting.grouping import PartGeometry
 from lasercalc_engine.nesting.topology import ValidatedContour
@@ -250,6 +252,58 @@ class V5ScatteredPartsRegressionTests(unittest.TestCase):
         ]
         self.assertCountEqual(handles, [part.outer.source_handle for part in parts])
         self.assertEqual(len(handles), len(set(handles)))
+
+
+    def test_optimizer_repackages_even_after_reaching_area_sheet_lower_bound(self):
+        parts = [
+            make_part(10, 10, "LOWER-BOUND-A"),
+            make_part(10, 10, "LOWER-BOUND-B"),
+        ]
+        snapshots = []
+        result = nest_parts_optimized(
+            parts,
+            sheet_width_mm=20,
+            sheet_height_mm=10,
+            edge_margin_mm=0,
+            spacing_mm=0,
+            rotation_step_degrees=90,
+            max_candidates_per_part=5000,
+            placement_snapshot_callback=lambda index, count, strategy, sheets, evaluations:
+                snapshots.append(strategy),
+        )
+        self.assertTrue(result.complete, result.unplaced_parts)
+        self.assertEqual(len(result.sheets), 1)
+        self.assertEqual(
+            estimate_sheet_lower_bound(
+                parts, sheet_width_mm=20, sheet_height_mm=10, edge_margin_mm=0,
+            ),
+            1,
+        )
+        self.assertIn("sparse_sheet_first_global_repack", snapshots)
+
+    def test_objective_prefers_compact_layouts_with_same_sheet_count(self):
+        first = make_part(10, 10, "COMPACT-A")
+        second = make_part(10, 10, "COMPACT-B")
+        bounds = build_sheet_usable_bounds(100, 100, 0)
+        compact = (
+            transform_part_geometry(first, rotation_degrees=0, offset_x_mm=0, offset_y_mm=0),
+            transform_part_geometry(second, rotation_degrees=0, offset_x_mm=10, offset_y_mm=0),
+        )
+        fragmented = (
+            transform_part_geometry(first, rotation_degrees=0, offset_x_mm=0, offset_y_mm=0),
+            transform_part_geometry(second, rotation_degrees=0, offset_x_mm=80, offset_y_mm=0),
+        )
+        compact_result = NestingResult(
+            sheets=(SheetLayout(0, bounds, compact, 10000, 200, 9800),),
+            unplaced_parts=(),
+            candidate_evaluations=100,
+        )
+        fragmented_result = NestingResult(
+            sheets=(SheetLayout(0, bounds, fragmented, 10000, 200, 9800),),
+            unplaced_parts=(),
+            candidate_evaluations=10,
+        )
+        self.assertLess(_objective(compact_result), _objective(fragmented_result))
 
 
 if __name__ == "__main__":
