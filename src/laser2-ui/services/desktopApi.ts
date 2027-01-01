@@ -843,9 +843,15 @@ export async function cancelNestingJob(jobId: string): Promise<{ job_id: string;
   return invokeCommand('cancel_nesting_job', { jobId });
 }
 
-export async function acceptNestingLayout(jobId: string): Promise<{ job_id: string; accepted: boolean }> {
+export async function acceptNestingLayout(
+  jobId: string,
+  snapshotSequence: number,
+): Promise<{ job_id: string; snapshot_sequence: number; accepted: boolean }> {
   if (!jobId.trim()) throw new Error('شناسه عملیات چیدمان نامعتبر است.');
-  return invokeCommand('accept_nesting_layout', { jobId });
+  if (!Number.isSafeInteger(snapshotSequence) || snapshotSequence < 1) {
+    throw new Error('شناسه پیش‌نمایش چیدمان نامعتبر است.');
+  }
+  return invokeCommand('accept_nesting_layout', { jobId, snapshotSequence });
 }
 
 export async function getNestingEvents(): Promise<NestingRpcEvent[]> {
