@@ -362,6 +362,7 @@ pub async fn cancel_nesting_job(
 pub async fn accept_nesting_layout(
     supervisor: State<'_, Arc<SidecarSupervisor>>,
     job_id: String,
+    snapshot_sequence: u64,
 ) -> Result<Value, String> {
     if job_id.trim().is_empty() { return Err("Nesting job ID is required.".to_string()); }
     let sup = Arc::clone(supervisor.inner());
