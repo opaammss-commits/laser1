@@ -9,6 +9,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Callable
+
+import pyclipper
+from shapely.geometry import Polygon
 from lasercalc_engine.nesting.grouping import PartGeometry
 from lasercalc_engine.nesting.placement_config import (
     PlacementSettingsError,
