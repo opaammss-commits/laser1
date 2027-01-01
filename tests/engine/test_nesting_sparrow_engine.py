@@ -1,11 +1,12 @@
 from __future__ import annotations
 
+import os
 import unittest
 
 from lasercalc_engine.nesting.geometry import Point2D
 from lasercalc_engine.nesting.grouping import PartGeometry
 from lasercalc_engine.nesting.sparrow_bridge import SparrowStripResult, SparrowTransform
-from lasercalc_engine.nesting.sparrow_engine import _rebuild_sheet, _shrink_layout_to_contents
+from lasercalc_engine.nesting.sparrow_engine import _rebuild_sheet, _shrink_layout_to_contents, nest_parts_sparrow_multisheet
 from lasercalc_engine.nesting.topology import ValidatedContour
 
 
@@ -86,6 +87,32 @@ class SparrowMultiSheetValidationTests(unittest.TestCase):
         self.assertAlmostEqual(cropped.usable_bounds.height_mm, 10.0)
         self.assertAlmostEqual(cropped.placements[0].bounds_mm[0], 1.0)
         self.assertAlmostEqual(cropped.placements[0].bounds_mm[1], 1.0)
+
+    @unittest.skipUnless(
+        os.environ.get("LASERCALC_SPARROW_EXECUTABLE"),
+        "Sparrow executable is supplied by the V6 native CI workflow",
+    )
+    def test_real_sparrow_multisheet_engine_runs_and_auto_sizes(self) -> None:
+        result = nest_parts_sparrow_multisheet(
+            (_square(), _square()),
+            sheet_width_mm=30.0,
+            sheet_height_mm=20.0,
+            edge_margin_mm=1.0,
+            spacing_mm=0.1,
+            rotation_step_degrees=90.0,
+            max_merge_attempts=0,
+            sparrow_time_limit_seconds=2,
+            sparrow_executable=os.environ["LASERCALC_SPARROW_EXECUTABLE"],
+            sheet_mode="auto",
+            max_optimization_strategies=1,
+            max_total_candidate_evaluations=1000,
+        )
+        self.assertTrue(result.complete)
+        self.assertEqual(sum(len(sheet.placements) for sheet in result.sheets), 2)
+        self.assertGreaterEqual(len(result.sheets), 1)
+        for sheet in result.sheets:
+            self.assertLessEqual(sheet.usable_bounds.width_mm, 30.0)
+            self.assertLessEqual(sheet.usable_bounds.height_mm, 20.0)
 
 
 if __name__ == "__main__":
