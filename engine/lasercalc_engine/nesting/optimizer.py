@@ -80,7 +80,11 @@ def nest_parts_optimized(
     placement_snapshot_callback: Callable[[int, int, str, tuple[tuple[object, ...], ...], int], None] | None = None,
     **placement_options: object,
 ) -> NestingResult:
-    """Compare deterministic ordering heuristics under one aggregate search budget."""
+    """Compare deterministic orderings under a base budget for five strategies.
+
+    High-effort modes scale the aggregate budget proportionally so adding
+    strategies does not starve each strategy of candidate evaluations.
+    """
     if not isinstance(parts, (tuple, list)) or any(not isinstance(part, PartGeometry) for part in parts):
         raise ValueError("parts must contain only validated PartGeometry values")
     if isinstance(max_optimization_strategies, bool) or not isinstance(max_optimization_strategies, int):
@@ -98,7 +102,12 @@ def nest_parts_optimized(
             f"{MAX_TOTAL_CANDIDATE_EVALUATIONS}"
         )
 
-    per_part_budget = max_total_candidate_evaluations // len(strategies) // max(len(parts), 1)
+    budget_scale = max(1.0, len(strategies) / DEFAULT_OPTIMIZATION_STRATEGIES)
+    effective_total_budget = min(
+        MAX_TOTAL_CANDIDATE_EVALUATIONS,
+        int(max_total_candidate_evaluations * budget_scale),
+    )
+    per_part_budget = effective_total_budget // len(strategies) // max(len(parts), 1)
     requested_budget = placement_options.get("max_candidates_per_part", DEFAULT_MAX_CANDIDATES_PER_PART)
     if isinstance(requested_budget, bool) or not isinstance(requested_budget, int) or requested_budget < 1:
         raise ValueError("max_candidates_per_part must be a positive integer")
