@@ -481,6 +481,7 @@ class RpcServer:
             self._send_error(req_id, ERR_INVALID_PARAMS, "settings and export must be objects")
             return
         setting_fields = {
+            "sheet_mode", "bed_width_mm", "bed_height_mm",
             "sheet_width_mm", "sheet_height_mm", "edge_margin_mm",
             "spacing_mm", "rotation_step_degrees", "tolerance_mm",
             "max_candidates_per_part", "max_optimization_strategies",
@@ -488,14 +489,31 @@ class RpcServer:
         if set(settings) - setting_fields:
             self._send_error(req_id, ERR_INVALID_PARAMS, "settings contains unsupported fields")
             return
-        required = {"sheet_width_mm", "sheet_height_mm", "edge_margin_mm", "spacing_mm", "rotation_step_degrees", "tolerance_mm"}
+        required = {"sheet_mode", "bed_width_mm", "bed_height_mm", "sheet_width_mm", "sheet_height_mm", "edge_margin_mm", "spacing_mm", "rotation_step_degrees", "tolerance_mm"}
         if not required.issubset(settings):
             self._send_error(req_id, ERR_INVALID_PARAMS, "settings is missing required dimensions or tolerances")
             return
+        if settings.get("sheet_mode") not in {"fixed", "auto"}:
+            self._send_error(req_id, ERR_INVALID_PARAMS, "settings.sheet_mode must be fixed or auto")
+            return
         for key, value in settings.items():
+            if key == "sheet_mode":
+                continue
             if isinstance(value, bool) or not isinstance(value, (int, float)):
                 self._send_error(req_id, ERR_INVALID_PARAMS, f"settings.{key} must be numeric")
                 return
+        if settings["bed_width_mm"] <= 0 or settings["bed_height_mm"] <= 0:
+            self._send_error(req_id, ERR_INVALID_PARAMS, "Machine bed dimensions must be greater than zero")
+            return
+        if settings["sheet_width_mm"] <= 0 or settings["sheet_height_mm"] <= 0:
+            self._send_error(req_id, ERR_INVALID_PARAMS, "Fixed material sheet dimensions must be greater than zero")
+            return
+        if settings["sheet_mode"] == "fixed" and (
+            settings["sheet_width_mm"] > settings["bed_width_mm"]
+            or settings["sheet_height_mm"] > settings["bed_height_mm"]
+        ):
+            self._send_error(req_id, ERR_INVALID_PARAMS, "Fixed material sheet cannot exceed the machine bed dimensions")
+            return
         if "max_optimization_strategies" in settings and (
             isinstance(settings["max_optimization_strategies"], bool)
             or not isinstance(settings["max_optimization_strategies"], int)
@@ -647,9 +665,12 @@ class RpcServer:
                     finish_cancelled("Job cancelled before placement")
                     return
                 notify("placement", 30, "running", f"Placing {len(imported_parts)} parts")
+                auto_sheet_mode = settings["sheet_mode"] == "auto"
+                effective_sheet_width = float(settings["bed_width_mm"] if auto_sheet_mode else settings["sheet_width_mm"])
+                effective_sheet_height = float(settings["bed_height_mm"] if auto_sheet_mode else settings["sheet_height_mm"])
                 kwargs = {
-                    "sheet_width_mm": float(settings["sheet_width_mm"]),
-                    "sheet_height_mm": float(settings["sheet_height_mm"]),
+                    "sheet_width_mm": effective_sheet_width,
+                    "sheet_height_mm": effective_sheet_height,
                     "edge_margin_mm": float(settings["edge_margin_mm"]),
                     "spacing_mm": float(settings["spacing_mm"]),
                     "rotation_step_degrees": float(settings["rotation_step_degrees"]),
@@ -676,8 +697,8 @@ class RpcServer:
                     if now - last_snapshot_emit[0] < 0.12 and index < total:
                         return
                     last_snapshot_emit[0] = now
-                    sheet_width = float(settings["sheet_width_mm"])
-                    sheet_height = float(settings["sheet_height_mm"])
+                    sheet_width = effective_sheet_width
+                    sheet_height = effective_sheet_height
                     margin = float(settings["edge_margin_mm"])
                     usable_bounds = {
                         "min_x_mm": margin, "min_y_mm": margin,
@@ -782,6 +803,7 @@ class RpcServer:
                         placement_snapshot_callback=placement_snapshot,
                         max_merge_attempts=6,
                         sparrow_time_limit_seconds=2,
+                        sheet_mode=settings["sheet_mode"],
                         **kwargs,
                     )
                 except NestingAcceptedError as accepted:
