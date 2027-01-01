@@ -45,6 +45,40 @@ jobs:
           if (-not (Test-Path "engine/.tools/sparrow/bin/sparrow.exe" -PathType Leaf)) {
             throw "Pinned Sparrow optimizer executable was not produced."
           }
+      - name: Smoke-test Windows Sparrow optimizer with a real polygon
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $binary = (Resolve-Path "engine/.tools/sparrow/bin/sparrow.exe").Path
+          $root = Join-Path $env:RUNNER_TEMP "lasercalc-v6-sparrow-smoke"
+          New-Item -ItemType Directory -Force $root | Out-Null
+          $instance = @{
+            name = "lasercalc_v6_windows_smoke"
+            min_item_separation = 0.1
+            strip_height = 30.0
+            items = @(@{
+              id = 0
+              demand = 1
+              orientation = @{ rotation = @{ mode = "discrete"; angles = @(0, 90, 180, 270) } }
+              shape = @{
+                type = "simple_polygon"
+                data = @(@(0, 0), @(10, 0), @(10, 10), @(0, 10))
+              }
+            })
+          }
+          $inputPath = Join-Path $root "instance.json"
+          $instance | ConvertTo-Json -Depth 20 | Set-Content -Path $inputPath -Encoding utf8NoBOM
+          Push-Location $root
+          try {
+            & $binary --input $inputPath --global-time 2 --rng-seed 7 --early-termination
+            if ($LASTEXITCODE -ne 0) { throw "Windows Sparrow smoke run exited with code $LASTEXITCODE" }
+          } finally {
+            Pop-Location
+          }
+          $outputPath = Join-Path $root "output/final_lasercalc_v6_windows_smoke.json"
+          if (-not (Test-Path $outputPath -PathType Leaf)) { throw "Windows Sparrow did not create its JSON solution." }
+          $result = Get-Content -Raw $outputPath | ConvertFrom-Json
+          if ($result.solution.layout.placed_items.Count -ne 1) { throw "Windows Sparrow failed to place the smoke-test polygon." }
       - name: Prepare jagua-rs MPL source archive for installer
         shell: pwsh
         run: |
