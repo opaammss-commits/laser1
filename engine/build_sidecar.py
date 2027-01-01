@@ -44,6 +44,21 @@ def main() -> int:
             shutil.rmtree(target)
         shutil.copytree(DIST_OUT, target)
         print(f"Copied sidecar bundle to {target}")
+
+        # Sparrow is a separately compiled native optimizer executable. Keep it
+        # beside the Python sidecar so the bundled bridge can resolve it offline.
+        sparrow_name = "sparrow.exe" if sys.platform == "win32" else "sparrow"
+        sparrow_source = ROOT / ".tools" / "sparrow" / "bin" / sparrow_name
+        if not sparrow_source.is_file():
+            raise FileNotFoundError(
+                f"Pinned Sparrow optimizer binary is missing: {sparrow_source}. "
+                "Build it before packaging the desktop sidecar."
+            )
+        sparrow_target = target / sparrow_name
+        shutil.copy2(sparrow_source, sparrow_target)
+        if sparrow_target.stat().st_size <= 0:
+            raise RuntimeError("Bundled Sparrow optimizer binary is empty")
+        print(f"Bundled Sparrow optimizer: {sparrow_target} ({sparrow_target.stat().st_size} bytes)")
     return 0
 
 
