@@ -46,7 +46,8 @@ Isolation: no changes are merged to `main` or V4; no PR is authorized.
 - [x] Added WebView2 coverage for multi-DXF import, layer mapping, live preview, exact operator approval, export validation, export-disabled behavior, and active-job cancellation.
 - [x] Full Windows WebView2 E2E suite passed: 6 spec files, including 4 Nesting scenarios.
 - [x] Full CI passed on QA commit `437672daa0501071ba291aaf7cef89b333d3e89c`: frontend/Python contracts, Rust core, dependency audit, and Windows WebView2 E2E.
-- [ ] Re-run full CI after the final acceptance-idempotency and documentation update.
+- [x] Added atomic, idempotent operator approval (a second approval request cannot replace the first accepted snapshot); the RPC regression test covers this.
+- [x] Re-ran full CI after the acceptance-idempotency and documentation update: QA commit `5df2cf42adc36be202735804930ecaebe16668d0`, workflow run `53186521274` passed all jobs.
 - [ ] Build and verify the offline Windows x64 NSIS installer from the final QA branch head; record final artifact size and SHA-256.
 
 ## Safety and release constraints
