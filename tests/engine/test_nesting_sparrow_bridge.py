@@ -23,14 +23,21 @@ def _part(points: tuple[tuple[float, float], ...], *, with_void: bool = False) -
         source_entity_type="LWPOLYLINE",
         source_handle="A1",
     )
+    inner = ValidatedContour(
+        points=tuple(Point2D(x, y) for x, y in ((2, 2), (4, 2), (4, 4), (2, 4), (2, 2))),
+        area_mm2=4.0,
+        bounds_mm=(2.0, 2.0, 4.0, 4.0),
+        source_entity_type="LWPOLYLINE",
+        source_handle="A2",
+    )
     # A void is deliberately supplied to prove it is not sent to Sparrow.
-    return PartGeometry(outer=outer, internal_voids=())
+    return PartGeometry(outer=outer, internal_voids=(inner,) if with_void else ())
 
 
 class SparrowBridgeTests(unittest.TestCase):
     # Contract tests run on every V6 engine change; native smoke test runs when Sparrow is built.
     def test_builds_jagua_1_input_and_keeps_parts_solid(self) -> None:
-        part = _part(((0, 0), (10, 0), (10, 10), (0, 10), (0, 0)))
+        part = _part(((0, 0), (10, 0), (10, 10), (0, 10), (0, 0)), with_void=True)
         instance = build_sparrow_instance(
             (part,),
             strip_height_mm=100.0,
