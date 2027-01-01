@@ -103,6 +103,41 @@ def _strategies(parts: Sequence[PartGeometry]) -> tuple[tuple[str, tuple[int, ..
     return tuple(unique)
 
 
+def _sheet_consolidation_order(
+    parts: Sequence[PartGeometry],
+    result: NestingResult,
+) -> tuple[int, ...]:
+    """Build a deterministic whole-layout repack order, starting with sparse sheets.
+
+    Every source part is reinserted from scratch. No prior placement is frozen;
+    the ordinary placement engine and its independent validator remain the
+    authority for every new position.
+    """
+    source_index = {id(part): index for index, part in enumerate(parts)}
+    sheet_groups: list[tuple[float, int, list[int]]] = []
+    seen: set[int] = set()
+    for sheet in result.sheets:
+        indices = [
+            source_index[id(placed.source_part)]
+            for placed in sheet.placements
+            if id(placed.source_part) in source_index
+        ]
+        seen.update(indices)
+        fill = sheet.material_area_mm2 / max(sheet.usable_area_mm2, 1e-9)
+        sheet_groups.append((fill, sheet.sheet_index, indices))
+    # Reinsert the least-filled sheet first so its parts get first chance to
+    # consolidate into the space available on the other sheets.
+    ordered: list[int] = []
+    for _fill, _sheet_index, indices in sorted(sheet_groups, key=lambda item: (item[0], item[1])):
+        ordered.extend(sorted(indices, key=lambda i: (-_metrics(parts[i])[0], i)))
+    ordered.extend(i for i in range(len(parts)) if i not in seen)
+    # Defensive fallback for duplicate/missing provenance: retain every input
+    # exactly once and never silently drop a source part.
+    return tuple(dict.fromkeys(ordered)) + tuple(
+        i for i in range(len(parts)) if i not in set(ordered)
+    )
+
+
 def nest_parts_optimized(
     parts: tuple[PartGeometry, ...] | list[PartGeometry],
     *,
@@ -125,22 +160,28 @@ def nest_parts_optimized(
     if not 1 <= max_optimization_strategies <= MAX_OPTIMIZATION_STRATEGIES:
         raise ValueError(f"max_optimization_strategies must be in [1, {MAX_OPTIMIZATION_STRATEGIES}]")
 
-    strategies = _strategies(parts)[:max_optimization_strategies]
+    all_strategies = _strategies(parts)[:max_optimization_strategies]
+    # Reserve one bounded pass for a seed-informed whole-layout consolidation.
+    # With one requested strategy, retain the original single-run behavior.
+    base_strategies = all_strategies[:-1] if len(all_strategies) > 1 else all_strategies
+    consolidation_slot = len(all_strategies) > 1
+    strategies = base_strategies
+    strategy_slots = len(base_strategies) + (1 if consolidation_slot else 0)
     if isinstance(max_total_candidate_evaluations, bool) or not isinstance(max_total_candidate_evaluations, int):
         raise ValueError("max_total_candidate_evaluations must be an integer")
-    minimum_budget = max(len(parts), 1) * len(strategies)
+    minimum_budget = max(len(parts), 1) * strategy_slots
     if not minimum_budget <= max_total_candidate_evaluations <= MAX_TOTAL_CANDIDATE_EVALUATIONS:
         raise ValueError(
             f"max_total_candidate_evaluations must be between {minimum_budget} and "
             f"{MAX_TOTAL_CANDIDATE_EVALUATIONS}"
         )
 
-    budget_scale = max(1.0, len(strategies) / DEFAULT_OPTIMIZATION_STRATEGIES)
+    budget_scale = max(1.0, strategy_slots / DEFAULT_OPTIMIZATION_STRATEGIES)
     effective_total_budget = min(
         MAX_TOTAL_CANDIDATE_EVALUATIONS,
         int(max_total_candidate_evaluations * budget_scale),
     )
-    per_part_budget = effective_total_budget // len(strategies) // max(len(parts), 1)
+    per_part_budget = effective_total_budget // strategy_slots // max(len(parts), 1)
     requested_budget = placement_options.get("max_candidates_per_part", DEFAULT_MAX_CANDIDATES_PER_PART)
     if isinstance(requested_budget, bool) or not isinstance(requested_budget, int) or requested_budget < 1:
         raise ValueError("max_candidates_per_part must be a positive integer")
@@ -149,7 +190,7 @@ def nest_parts_optimized(
     best: NestingResult | None = None
     best_score: tuple[float, ...] | None = None
     total_candidate_evaluations = 0
-    total = max(len(parts), 1) * len(strategies)
+    total = max(len(parts), 1) * strategy_slots
     # Once a complete layout reaches the conservative area lower bound, no
     # later ordering can reduce its sheet count. Stop instead of spending the
     # remaining candidate budget on redundant sheet-count searches.
@@ -160,7 +201,8 @@ def nest_parts_optimized(
         edge_margin_mm=float(placement_options["edge_margin_mm"]),
     )
 
-    for strategy_index, (_name, order) in enumerate(strategies):
+    run_orders = list(strategies)
+    for strategy_index, (_name, order) in enumerate(run_orders):
         if cancel_check is not None and cancel_check():
             raise NestingCancelledError("Nesting optimization cancelled between strategies")
         ordered_parts = tuple(parts[index] for index in order)
@@ -193,13 +235,48 @@ def nest_parts_optimized(
         score = _objective(result)
         if best is None or score < best_score:
             best, best_score = result, score
-        if (
-            best.complete
-            and len(best.sheets) == sheet_lower_bound
-        ):
+        if best.complete and len(best.sheets) == sheet_lower_bound:
             if progress_callback is not None:
                 progress_callback(total, total)
             break
+
+    if consolidation_slot and best is not None and not (
+        best.complete and len(best.sheets) == sheet_lower_bound
+    ):
+        if cancel_check is not None and cancel_check():
+            raise NestingCancelledError("Nesting optimization cancelled before global consolidation")
+        repack_order = _sheet_consolidation_order(parts, best)
+        repacked_parts = tuple(parts[index] for index in repack_order)
+        strategy_index = len(strategies)
+
+        def report_repack_progress(index: int, count: int) -> None:
+            if progress_callback is not None:
+                progress_callback(strategy_index * max(count, 1) + index, total)
+
+        def report_repack_snapshot(index: int, count: int, sheets: tuple[tuple[object, ...], ...], evaluations: int) -> None:
+            if placement_snapshot_callback is not None:
+                placement_snapshot_callback(index, count, "sparse_sheet_first_global_repack", sheets, evaluations)
+
+        repacked = nest_parts_multi_sheet(
+            repacked_parts,
+            cancel_check=cancel_check,
+            progress_callback=report_repack_progress,
+            placement_snapshot_callback=report_repack_snapshot if placement_snapshot_callback is not None else None,
+            **placement_options,
+        )
+        total_candidate_evaluations += repacked.candidate_evaluations
+        repacked = NestingResult(
+            sheets=repacked.sheets,
+            unplaced_parts=tuple(
+                UnplacedPart(repack_order[item.part_index], item.code, item.message)
+                for item in repacked.unplaced_parts
+            ),
+            candidate_evaluations=repacked.candidate_evaluations,
+            layout_diagnostics=repacked.layout_diagnostics,
+        )
+        repacked_score = _objective(repacked)
+        if repacked_score < best_score:
+            best, best_score = repacked, repacked_score
 
     # Honor an approval that arrives just after the final strategy snapshot.
     if cancel_check is not None and cancel_check():
