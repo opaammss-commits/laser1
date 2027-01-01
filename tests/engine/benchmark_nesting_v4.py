@@ -89,14 +89,14 @@ def main() -> None:
         "edge_margin_mm": 5,
         "spacing_mm": 1,
         "rotation_step_degrees": 90,
-        "max_candidates_per_part": 2500,
+        "max_candidates_per_part": 800,
     }
     started = time.perf_counter()
     baseline = nest_parts_multi_sheet(parts, **options)
     baseline_time = time.perf_counter() - started
 
     started = time.perf_counter()
-    optimized = nest_parts_optimized(parts, max_optimization_strategies=12, **options)
+    optimized = nest_parts_optimized(parts, max_optimization_strategies=6, **options)
     optimized_time = time.perf_counter() - started
 
     print("Nesting benchmark: 12 mixed convex/concave/thin parts; sheet 250x250 mm")
