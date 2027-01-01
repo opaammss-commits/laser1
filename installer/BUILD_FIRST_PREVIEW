@@ -8,3 +8,6 @@ Phase 8 QA branch is rebased on Phase 7 mixed-operation implementation head 2428
 Run the offline WebView2 NSIS installer workflow on this Phase 8 QA branch. Verify PE imports, embedded offline WebView2 payload, installer size and SHA-256, and clean-runner silent installation/application startup. This trigger does not publish a release.
 
 Phase 9 UI correction: replace manual JSON operation mapping with native DXF layer inspection and explicit per-layer UI selectors for CUT / VECTOR_ENGRAVE / SCORE / IGNORE. E2E workflow updated to select all five mixed-operation fixture layers through the guided controls. Preserve the no-hole-nesting rule and all Phase 8 QA gates.
+
+
+Nesting V4 candidate: real placement snapshots are streamed from the geometry-validated Python placement engine to the Tauri UI; the operator can approve the latest fully placed snapshot and the engine freezes and independently revalidates that exact snapshot before final output. Candidate generation includes bounded contour-vertex anchors and deterministic nine-order multi-start search. The V4 QA workflow must verify snapshot RPC, acceptance identity, no-hole nesting, WebView2 live preview, and clean Windows installer startup before this artifact is considered ready.
