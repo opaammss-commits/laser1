@@ -498,9 +498,9 @@ class RpcServer:
         if "max_optimization_strategies" in settings and (
             isinstance(settings["max_optimization_strategies"], bool)
             or not isinstance(settings["max_optimization_strategies"], int)
-            or not 1 <= settings["max_optimization_strategies"] <= 9
+            or not 1 <= settings["max_optimization_strategies"] <= 12
         ):
-            self._send_error(req_id, ERR_INVALID_PARAMS, "max_optimization_strategies must be an integer between 1 and 9")
+            self._send_error(req_id, ERR_INVALID_PARAMS, "max_optimization_strategies must be an integer between 1 and 12")
             return
         if "max_candidates_per_part" in settings and (
             isinstance(settings["max_candidates_per_part"], bool)
