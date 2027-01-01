@@ -14,6 +14,7 @@ class JobHandle:
     latest_snapshot_strategy: str | None = None
     latest_snapshot_complete: bool = False
     accepted_snapshot_strategy: str | None = None
+    acceptance_open: bool = True
     published_snapshots: dict[int, tuple[str, bool]] = field(default_factory=dict, repr=False)
 
     def publish_snapshot(self, sequence: int, strategy: str, complete: bool) -> None:
@@ -25,6 +26,8 @@ class JobHandle:
 
     def accept_snapshot(self, sequence: int) -> tuple[bool, str | None]:
         with self._snapshot_lock:
+            if not self.acceptance_open:
+                return False, self.accepted_snapshot_strategy
             if self.accepted_snapshot_strategy is not None:
                 return False, self.accepted_snapshot_strategy
             published = self.published_snapshots.get(sequence)
@@ -35,6 +38,12 @@ class JobHandle:
 
     def accepted_strategy(self) -> str | None:
         with self._snapshot_lock:
+            return self.accepted_snapshot_strategy
+
+    def finalize_acceptance(self) -> str | None:
+        """Atomically close the approval window and return the accepted strategy."""
+        with self._snapshot_lock:
+            self.acceptance_open = False
             return self.accepted_snapshot_strategy
 
     def cancel(self) -> None:
