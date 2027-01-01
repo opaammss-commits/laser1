@@ -185,7 +185,10 @@ export function NestingView() {
     if (!jobId || liveSnapshot === undefined) return;
     const { x, y } = livePreviewScrollRef.current;
     if (Math.abs(window.scrollY - y) > 1 || Math.abs(window.scrollX - x) > 1) {
-      window.scrollTo(x, y);
+      // The app globally enables smooth scrolling. A normal scrollTo here would
+      // animate the correction and expose an intermediate 49px viewport shift.
+      // Use an instant scroll so live snapshot commits never animate the page.
+      window.scrollTo({ left: x, top: y, behavior: 'instant' });
     }
   }, [jobId, liveSnapshot]);
 
