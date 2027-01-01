@@ -51,7 +51,7 @@ const defaultSettings: NestingSettings = {
   spacing_mm: 0.1,
   rotation_step_degrees: 90,
   tolerance_mm: 0.05,
-  max_optimization_strategies: 9,
+  max_optimization_strategies: 12,
 };
 
 function formatArea(value: number): string {
