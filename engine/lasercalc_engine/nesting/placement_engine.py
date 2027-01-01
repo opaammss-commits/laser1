@@ -195,7 +195,14 @@ def _candidate_origins(
     Vertex anchors are candidates only; the independent polygon validator remains
     authoritative for overlap, spacing, sheet bounds, and the no-hole rule.
     """
-    origins: set[tuple[float, float]] = {(bounds.min_x_mm, bounds.min_y_mm)}
+    # Preserve every V3 edge-anchor candidate as the first search tier.
+    # V4 then adds contour contacts, so a bounded search never spends its
+    # entire budget on new anchors before evaluating the proven baseline.
+    baseline_origins = _edge_candidate_origins(
+        bounds, placed, candidate_width, candidate_height, spacing
+    )
+    baseline_set = set(baseline_origins)
+    origins: set[tuple[float, float]] = set(baseline_origins)
     candidate_min_x = min(point.x_mm for point in candidate_points)
     candidate_min_y = min(point.y_mm for point in candidate_points)
     normalized = tuple(
@@ -275,14 +282,16 @@ def _candidate_origins(
     # Discard anchors whose bounding box cannot fit on the usable sheet.
     # Keeping outside-sheet anchors wastes the bounded candidate budget on
     # placements that the authoritative validator will inevitably reject.
-    valid_range = tuple(
+    valid_set = {
         (x, y) for x, y in origins
         if x >= bounds.min_x_mm - 1e-9
         and y >= bounds.min_y_mm - 1e-9
         and x + candidate_width <= bounds.max_x_mm + 1e-9
         and y + candidate_height <= bounds.max_y_mm + 1e-9
-    )
-    return tuple(sorted(set(valid_range), key=lambda point: (point[1], point[0])))
+    }
+    valid_baseline = tuple(point for point in baseline_origins if point in valid_set)
+    additional = tuple(sorted(valid_set - baseline_set, key=lambda point: (point[1], point[0])))
+    return valid_baseline + additional
 
 
 def _find_best_candidate(
