@@ -23,6 +23,18 @@ from lasercalc_engine.rpc.jobs import JobRegistry  # noqa: E402
 
 
 class JobRegistryTests(unittest.TestCase):
+    def test_operator_acceptance_signals_only_the_requested_active_job(self) -> None:
+        registry = JobRegistry()
+        first = registry.register("first")
+        second = registry.register("second")
+
+        self.assertTrue(registry.accept("first"))
+        self.assertTrue(first.is_accepted())
+        self.assertFalse(second.is_accepted())
+        self.assertFalse(registry.accept("missing"))
+        registry.finish("first")
+        self.assertFalse(registry.accept("first"))
+
     def test_cancel_all_signals_every_active_job(self) -> None:
         registry = JobRegistry()
         first = registry.register("first")
