@@ -793,7 +793,30 @@ class RpcServer:
                     )
                     accepted_by_user = True
                 finally:
-                    handle.disable_acceptance()
+                    # Close acceptance atomically with reading the accepted sequence.
+                    # A click can arrive after the optimizer's final cancellation
+                    # checkpoint but before it returns; that click must still freeze
+                    # the exact snapshot shown to the operator.
+                    accepted_sequence = handle.close_acceptance_and_get_sequence()
+
+                if not accepted_by_user and accepted_sequence is not None:
+                    accepted_record = emitted_snapshots.get(accepted_sequence)
+                    if accepted_record is None:
+                        raise ValueError(
+                            "The selected live snapshot has expired; accept the newest visible layout."
+                        )
+                    accepted_sheets, placed_count, total_count, candidate_evaluations = accepted_record
+                    if placed_count != total_count or total_count != len(imported_parts):
+                        raise ValueError("Only a fully placed live snapshot can be accepted.")
+                    result = build_result_from_accepted_snapshot(
+                        accepted_sheets,
+                        sheet_width_mm=kwargs["sheet_width_mm"],
+                        sheet_height_mm=kwargs["sheet_height_mm"],
+                        edge_margin_mm=kwargs["edge_margin_mm"],
+                        spacing_mm=kwargs["spacing_mm"],
+                        candidate_evaluations=candidate_evaluations,
+                    )
+                    accepted_by_user = True
                 if handle.is_cancelled():
                     finish_cancelled("Job cancelled after placement")
                     return
