@@ -38,14 +38,16 @@ The jagua-rs 1.0.0 dependency is MPL-2.0. Redistribution and source-notice oblig
 
 Keep LaserCalc's current DXF import, contour grouping, provenance, operation paths, UI event protocol, and final validation authoritative.
 
-Introduce a Rust-native optimization adapter behind the existing nesting-job boundary:
+Keep the Python sidecar authoritative for DXF import, contour validation, provenance, operation paths, export, cancellation, progress, and acceptance. The current Tauri bundle already packages the complete Python sidecar directory as a resource. The least disruptive native integration is therefore a separately compiled Rust optimizer executable bundled beside the Python sidecar and invoked by the existing Python nesting orchestrator through a versioned, length-limited JSON stdin/stdout contract. This avoids porting the DXF pipeline or changing the frontend/Tauri command contract. Do not add network listeners or pass raw filesystem paths from the UI into the optimizer.
+
+Introduce this Rust-native optimizer adapter behind the existing Python nesting-job boundary:
 
 1. Convert each validated LaserCalc part to a Sparrow/jagua item using only its outer cut contour.
 2. Preserve a stable LaserCalc part ID for every optimizer item; never rely on positional IDs.
 3. Pass the configured rotation policy and minimum spacing explicitly.
 4. Use a bounded multi-sheet coordinator around Sparrow. Each sheet result is only a candidate until it passes LaserCalc's independent polygon, margin, spacing, and no-hole validation.
 5. Map optimizer transforms back to LaserCalc placements without losing source handles, operation paths, file names, or instance provenance.
-6. Keep cancellation, progress, preview snapshots, acceptance, and DXF export behavior compatible with the existing UI contract.
+6. Keep cancellation, progress, preview snapshots, acceptance, and DXF export behavior compatible with the existing UI contract. The Rust process must support cooperative cancellation and structured progress messages over its stdio protocol; Python remains the owner of UI-facing event snapshots.
 7. If Sparrow cannot find a valid candidate within the configured budget, return a precise unplaced reason; never silently relax geometry constraints.
 
 ## 5. Multi-sheet and automatic sheet-size strategy — unresolved gate
@@ -68,6 +70,7 @@ Before dependency integration:
 - Pin Sparrow to an exact release/commit and verify the resolved jagua-rs version from Cargo.lock.
 - Review the full transitive license set and include required MPL-2.0 notices/source availability in the distribution.
 - Confirm the existing Tauri command and sidecar RPC contracts remain backward compatible.
+- Extend the sidecar build script and Windows PE import validation to bundle and verify the Rust optimizer executable; verify the final Tauri resource layout includes it.
 - Add deterministic fixtures for fixed sheets, multi-sheet continuation, rotation, tight spacing, impossible parts, automatic sizing, and no-hole nesting.
 - Compare V5 and V6 on identical DXF inputs; do not report SmartCAD parity without running the same files and recording measured results.
 
