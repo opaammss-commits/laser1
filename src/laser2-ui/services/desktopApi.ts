@@ -761,6 +761,7 @@ export interface NestingSheetResult {
 export interface NestingRunResult {
   schema_version: 'nesting-result-v1';
   complete: boolean;
+  accepted_snapshot?: boolean;
   candidate_evaluations: number;
   part_count: number;
   placed_part_count: number;
@@ -838,6 +839,11 @@ export async function runNestingJob(input: {
 
 export async function cancelNestingJob(jobId: string): Promise<{ job_id: string; cancelled: boolean }> {
   return invokeCommand('cancel_nesting_job', { jobId });
+}
+
+export async function acceptNestingLayout(jobId: string): Promise<{ job_id: string; accepted: boolean }> {
+  if (!jobId.trim()) throw new Error('شناسه عملیات چیدمان نامعتبر است.');
+  return invokeCommand('accept_nesting_layout', { jobId });
 }
 
 export async function getNestingEvents(): Promise<NestingRpcEvent[]> {
