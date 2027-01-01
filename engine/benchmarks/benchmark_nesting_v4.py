@@ -64,9 +64,9 @@ def run_case(parts: list[PartGeometry], mode: str, strategies: int) -> dict[str,
         edge_margin_mm=1,
         spacing_mm=0.1,
         rotation_step_degrees=30,
-        max_candidates_per_part=6000,
+        max_candidates_per_part=3000,
         max_optimization_strategies=strategies,
-        max_total_candidate_evaluations=500_000,
+        max_total_candidate_evaluations=100_000,
         candidate_generation_mode=mode,
     )
     elapsed = time.perf_counter() - started
