@@ -185,10 +185,8 @@ def nest_parts_sparrow_multisheet(
         rotation_step_degrees=rotation_step_degrees,
         **baseline_options,
     )
-    if not baseline.sheets or cancel_check is not None and cancel_check():
-        if cancel_check is not None and cancel_check():
-            raise NestingCancelledError("Nesting job cancelled")
-        return baseline
+    if cancel_check is not None and cancel_check():
+        raise NestingCancelledError("Nesting job cancelled")
 
     bins: list[tuple[PartGeometry, ...]] = [
         tuple(placed.source_part for placed in sheet.placements)
@@ -227,6 +225,35 @@ def nest_parts_sparrow_multisheet(
         candidate = solve_bin(bin_parts, index)
         if candidate is not None:
             layouts[index] = candidate
+
+    # Give Sparrow a bounded second chance at parts the baseline allocator
+    # could not place. Try the complete remainder first, then individual parts.
+    remaining_unplaced = list(baseline.unplaced_parts)
+    if remaining_unplaced:
+        valid_indices = [
+            item.part_index for item in remaining_unplaced
+            if 0 <= item.part_index < len(parts)
+        ]
+        if len(valid_indices) != len(remaining_unplaced):
+            raise ValueError("Baseline returned an invalid unplaced part index")
+        remainder_parts = tuple(parts[index] for index in valid_indices)
+        combined_candidate = solve_bin(remainder_parts, 7000)
+        if combined_candidate is not None:
+            bins.append(remainder_parts)
+            layouts.append(replace(combined_candidate, sheet_index=len(layouts)))
+            remaining_unplaced.clear()
+        else:
+            still_unplaced: list[UnplacedPart] = []
+            for record in remaining_unplaced:
+                if cancel_check is not None and cancel_check():
+                    raise NestingCancelledError("Nesting job cancelled")
+                candidate = solve_bin((parts[record.part_index],), 8000 + record.part_index)
+                if candidate is None:
+                    still_unplaced.append(record)
+                else:
+                    bins.append((parts[record.part_index],))
+                    layouts.append(replace(candidate, sheet_index=len(layouts)))
+            remaining_unplaced = still_unplaced
 
     # Try consolidating the least-filled sheets first. Each accepted merge
     # strictly reduces the sheet count; attempts and per-attempt time are bounded.
@@ -309,7 +336,7 @@ def nest_parts_sparrow_multisheet(
 
     return NestingResult(
         sheets=tuple(final_layouts),
-        unplaced_parts=baseline.unplaced_parts,
+        unplaced_parts=tuple(remaining_unplaced),
         candidate_evaluations=baseline.candidate_evaluations,
         layout_diagnostics=(),
     )
