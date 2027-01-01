@@ -33,6 +33,19 @@ class NestingCancelledError(RuntimeError):
     """Raised when a running nesting job is cooperatively cancelled."""
 
 
+class NestingAcceptedError(RuntimeError):
+    """Internal control-flow signal carrying the exact operator-approved snapshot."""
+
+    def __init__(
+        self,
+        sheets: tuple[tuple[PlacedPartGeometry, ...], ...],
+        candidate_evaluations: int = 0,
+    ) -> None:
+        super().__init__("Operator accepted the currently displayed nesting layout")
+        self.sheets = sheets
+        self.candidate_evaluations = candidate_evaluations
+
+
 @dataclass(frozen=True, slots=True)
 class SheetLayout:
     sheet_index: int
@@ -82,6 +95,48 @@ def _outer_polygon(placement: PlacedPartGeometry) -> Polygon:
 
 def _part_material_area(part: PartGeometry) -> float:
     return max(0.0, part.outer.area_mm2 - sum(void.area_mm2 for void in part.internal_voids))
+
+
+def build_result_from_accepted_snapshot(
+    sheets: tuple[tuple[PlacedPartGeometry, ...], ...],
+    *,
+    sheet_width_mm: float,
+    sheet_height_mm: float,
+    edge_margin_mm: float,
+    spacing_mm: float,
+    candidate_evaluations: int = 0,
+) -> NestingResult:
+    """Revalidate and freeze the exact immutable placement snapshot the operator saw."""
+    bounds = build_sheet_usable_bounds(sheet_width_mm, sheet_height_mm, edge_margin_mm)
+    spacing = validate_part_spacing_mm(spacing_mm)
+    usable_area = bounds.width_mm * bounds.height_mm
+    layouts: list[SheetLayout] = []
+    diagnostics: list[LayoutValidationDiagnostic] = []
+    for sheet_index, placements in enumerate(sheets):
+        for placement_index, placement in enumerate(placements):
+            peers = tuple(item for peer_index, item in enumerate(placements) if peer_index != placement_index)
+            checked = validate_placement_candidate(
+                placement, sheet_bounds=bounds, spacing_mm=spacing, placed_parts=peers
+            )
+            for diagnostic in checked.diagnostics:
+                diagnostics.append(LayoutValidationDiagnostic(
+                    sheet_index, placement_index, diagnostic.code, diagnostic.message
+                ))
+        material_area = sum(_part_material_area(item.source_part) for item in placements)
+        layouts.append(SheetLayout(
+            sheet_index=sheet_index,
+            usable_bounds=bounds,
+            placements=placements,
+            usable_area_mm2=usable_area,
+            material_area_mm2=material_area,
+            waste_area_mm2=max(0.0, usable_area - material_area),
+        ))
+    return NestingResult(
+        sheets=tuple(layouts),
+        unplaced_parts=(),
+        candidate_evaluations=candidate_evaluations,
+        layout_diagnostics=tuple(diagnostics),
+    )
 
 
 def _candidate_origins(
