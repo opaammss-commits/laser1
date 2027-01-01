@@ -659,9 +659,12 @@ class RpcServer:
                 if "max_optimization_strategies" in settings:
                     kwargs["max_optimization_strategies"] = settings["max_optimization_strategies"]
 
+                last_progress_percent = [30]
+
                 def placement_progress(index: int, total: int) -> None:
                     percent = 30 + int((index / max(total, 1)) * 50)
-                    notify("optimization", percent, "running", f"Comparing layout strategies: {index} of {total} part evaluations")
+                    last_progress_percent[0] = max(last_progress_percent[0], percent)
+                    notify("optimization", last_progress_percent[0], "running", f"Comparing layout strategies: {index} of {total} part evaluations")
 
                 last_snapshot_emit = [0.0]
                 next_snapshot_sequence = [0]
@@ -684,10 +687,14 @@ class RpcServer:
                     snapshot_sheets = []
                     placed_count = 0
                     material_total = 0.0
+                    snapshot_point_count = 0
                     for sheet_index, sheet_placements in enumerate(working_sheets):
                         parts = []
                         material_area = 0.0
                         for placed in sheet_placements:
+                            snapshot_point_count += len(placed.outer_points) + sum(len(void) for void in placed.internal_voids) + sum(len(operation.points) for operation in placed.operation_paths)
+                            if snapshot_point_count > MAX_NESTING_PREVIEW_POINTS:
+                                raise ValueError(f"Live preview geometry exceeds the {MAX_NESTING_PREVIEW_POINTS} point RPC limit; increase curve tolerance and retry")
                             source = placed.source_part
                             material_area += max(0.0, source.outer.area_mm2 - sum(v.area_mm2 for v in source.internal_voids))
                             parts.append({
@@ -734,11 +741,11 @@ class RpcServer:
                         total,
                         candidate_evaluations,
                     )
-                    if len(emitted_snapshots) > 64:
+                    if len(emitted_snapshots) > 16:
                         emitted_snapshots.pop(next(iter(emitted_snapshots)))
                     notify(
                         "live_placement",
-                        30 + int((index / max(total, 1)) * 50),
+                        last_progress_percent[0],
                         "running",
                         f"{strategy}: {placed_count} parts placed across {len(snapshot_sheets)} sheets",
                         {
