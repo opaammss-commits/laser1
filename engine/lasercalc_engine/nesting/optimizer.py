@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from math import hypot
+from random import Random
 from typing import Callable, Sequence
 
 from lasercalc_engine.nesting.grouping import PartGeometry
@@ -14,8 +15,8 @@ from lasercalc_engine.nesting.placement_engine import (
     nest_parts_multi_sheet,
 )
 
-DEFAULT_OPTIMIZATION_STRATEGIES = 9
-MAX_OPTIMIZATION_STRATEGIES = 9
+DEFAULT_OPTIMIZATION_STRATEGIES = 12
+MAX_OPTIMIZATION_STRATEGIES = 12
 DEFAULT_MAX_TOTAL_CANDIDATE_EVALUATIONS = 2_000_000
 MAX_TOTAL_CANDIDATE_EVALUATIONS = 20_000_000
 
@@ -51,17 +52,32 @@ def _objective(result: NestingResult) -> tuple[float, ...]:
 def _strategies(parts: Sequence[PartGeometry]) -> tuple[tuple[str, tuple[int, ...]], ...]:
     metrics = tuple(_metrics(part) for part in parts)
     indices = tuple(range(len(parts)))
-    candidates = (
+    area_order = tuple(sorted(indices, key=lambda i: (-metrics[i][0], -metrics[i][1], i)))
+    perimeter_order = tuple(sorted(indices, key=lambda i: (-metrics[i][1], -metrics[i][0], i)))
+    candidates = [
         ("source_order", indices),
-        ("largest_area", tuple(sorted(indices, key=lambda i: (-metrics[i][0], -metrics[i][1], i)))),
-        ("longest_side", tuple(sorted(indices, key=lambda i: (-metrics[i][2], -metrics[i][0], i)))),
-        ("perimeter", tuple(sorted(indices, key=lambda i: (-metrics[i][1], -metrics[i][0], i)))),
-        ("compactness", tuple(sorted(indices, key=lambda i: (metrics[i][3], -metrics[i][0], i)))),
-        ("smallest_area", tuple(sorted(indices, key=lambda i: (metrics[i][0], -metrics[i][1], i)))),
-        ("shortest_side", tuple(sorted(indices, key=lambda i: (metrics[i][2], -metrics[i][0], i)))),
-        ("thin_parts_first", tuple(sorted(indices, key=lambda i: (-metrics[i][3], -metrics[i][1], i)))),
-        ("perimeter_first", tuple(sorted(indices, key=lambda i: (-metrics[i][1], metrics[i][0], i)))),
-    )
+        ("largest_area", area_order),
+        ("longest_side", tuple(sorted(indices, key=lambda i: (-metrics[i][2], -metrics[i][0], i)))) ,
+        ("perimeter", perimeter_order),
+        ("compactness", tuple(sorted(indices, key=lambda i: (metrics[i][3], -metrics[i][0], i)))) ,
+        ("smallest_area", tuple(sorted(indices, key=lambda i: (metrics[i][0], -metrics[i][1], i)))) ,
+        ("shortest_side", tuple(sorted(indices, key=lambda i: (metrics[i][2], -metrics[i][0], i)))) ,
+        ("thin_parts_first", tuple(sorted(indices, key=lambda i: (-metrics[i][3], -metrics[i][1], i)))) ,
+        ("perimeter_first", tuple(sorted(indices, key=lambda i: (-metrics[i][1], metrics[i][0], i)))) ,
+    ]
+    # Deterministic perturb-and-restart variants explore neighborhoods that
+    # pure size sorting cannot reach. A fixed seed keeps identical inputs reproducible.
+    rng = Random(0xD3A4)
+    for restart in range(3):
+        base = list(area_order if restart != 1 else perimeter_order)
+        swaps = max(1, len(base) // 8)
+        for _ in range(swaps):
+            if len(base) < 2:
+                break
+            left = rng.randrange(len(base))
+            right = rng.randrange(len(base))
+            base[left], base[right] = base[right], base[left]
+        candidates.append((f"seeded_perturbation_{restart + 1}", tuple(base)))
     seen: set[tuple[int, ...]] = set()
     unique = []
     for name, order in candidates:
