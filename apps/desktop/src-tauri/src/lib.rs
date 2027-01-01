@@ -81,6 +81,7 @@ pub fn run() {
             commands::pick_nesting_output_directory,
             commands::run_nesting_job,
             commands::cancel_nesting_job,
+            commands::accept_nesting_layout,
             commands::get_nesting_events,
             commands::get_sidecar_status,
             commands::list_profiles,

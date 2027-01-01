@@ -14,6 +14,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import {
+  acceptNestingLayout,
   cancelNestingJob,
   getNestingEvents,
   inspectNestingFileLayers,
@@ -145,8 +146,11 @@ export function NestingView() {
   const [standardScoreLayer, setStandardScoreLayer] = useState('LASER_SCORE');
   const [jobId, setJobId] = useState<string | null>(null);
   const [progress, setProgress] = useState<NestingProgressEvent | null>(null);
+  const [liveSnapshot, setLiveSnapshot] = useState<NestingProgressEvent['snapshot']>(undefined);
   const [result, setResult] = useState<NestingRunResult | null>(null);
   const [busy, setBusy] = useState(false);
+  const [acceptingLayout, setAcceptingLayout] = useState(false);
+  const [acceptRequested, setAcceptRequested] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const activeJobIdRef = useRef<string | null>(null);
@@ -181,7 +185,9 @@ export function NestingView() {
         for (const event of events) {
           if (event.params.job_id !== jobId) continue;
           if (event.method === 'job.progress') {
-            setProgress(event.params as NestingProgressEvent);
+            const progressEvent = event.params as NestingProgressEvent;
+            setProgress(progressEvent);
+            if (progressEvent.snapshot) setLiveSnapshot(progressEvent.snapshot);
           } else if (event.method === 'job.result') {
             const payload = event.params as {
               job_id: string;
@@ -191,9 +197,11 @@ export function NestingView() {
             };
             if (payload.result) {
               setResult(payload.result);
-              setNotice(payload.result.complete
-                ? 'چیدمان کامل شد و تمام کنترل‌های اعتبارسنجی موفق بودند.'
-                : 'چیدمان انجام شد، اما بعضی قطعات در ورق‌ها جا نشدند.');
+              setNotice(payload.result.accepted_snapshot
+                ? 'چیدمان زنده‌ای که تأیید کردی، دقیقاً همان نسخه منجمد و دوباره اعتبارسنجی شد.'
+                : payload.result.complete
+                  ? 'چیدمان کامل شد و تمام کنترل‌های اعتبارسنجی موفق بودند.'
+                  : 'چیدمان انجام شد، اما بعضی قطعات در ورق‌ها جا نشدند.');
             } else if (payload.status === 'cancelled') {
               setNotice('عملیات چیدمان لغو شد.');
             } else {
@@ -206,7 +214,7 @@ export function NestingView() {
       }).catch((eventError) => {
         setError(eventError instanceof Error ? eventError.message : 'دریافت وضعیت چیدمان ناموفق بود.');
       });
-    }, 350);
+    }, 100);
     return () => window.clearInterval(timer);
   }, [jobId]);
 
@@ -259,6 +267,8 @@ export function NestingView() {
     setError(null);
     setNotice(null);
     setResult(null);
+    setLiveSnapshot(undefined);
+    setAcceptRequested(false);
     if (!files.length) {
       setError('ابتدا حداقل یک فایل DXF انتخاب کنید.');
       return;
@@ -319,6 +329,25 @@ export function NestingView() {
       setNotice('درخواست لغو ارسال شد؛ موتور در اولین نقطه امن عملیات را متوقف می‌کند.');
     } catch (eventError) {
       setError(eventError instanceof Error ? eventError.message : 'لغو عملیات ناموفق بود.');
+    }
+  }
+
+  async function acceptCurrentLayout() {
+    if (!jobId || !liveSnapshot || liveSnapshot.placed_part_count !== liveSnapshot.total_part_count) return;
+    setAcceptingLayout(true);
+    setError(null);
+    try {
+      const response = await acceptNestingLayout(jobId, liveSnapshot.sequence);
+      if (!response.accepted) {
+        setError('موتور دیگر در حال بهینه‌سازی نیست؛ نتیجه نهایی را بررسی کن.');
+      } else {
+        setAcceptRequested(true);
+        setNotice('درخواست تأیید ارسال شد؛ موتور همین چیدمان قابل‌مشاهده را منجمد و اعتبارسنجی می‌کند.');
+      }
+    } catch (eventError) {
+      setError(eventError instanceof Error ? eventError.message : 'تأیید چیدمان ناموفق بود.');
+    } finally {
+      setAcceptingLayout(false);
     }
   }
 
@@ -434,7 +463,7 @@ export function NestingView() {
                 onChange={(event) => updateSetting('max_optimization_strategies', Number(event.target.value))}>
                 <option value={1}>سریع — ۱ روش</option>
                 <option value={3}>متعادل — ۳ روش</option>
-                <option value={5}>کیفیت بالاتر — ۵ روش</option>
+                <option value={5}>کیفیت بالا — ۵ روش</option>
               </select>
             </label>
             <p className="mt-3 text-xs leading-5 text-slate-500 dark:text-[#7f8b9e]">
@@ -558,6 +587,57 @@ export function NestingView() {
           </section>
         </div>
       </div>
+
+      {isRunning && liveSnapshot && (
+        <section data-testid="nesting-live-preview" className="space-y-4" aria-live="polite">
+          <div className={panelClass}>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-lg font-bold text-slate-900 dark:text-[#edf0f5]">پیش‌نمایش زنده چیدمان</h2>
+                <p className="mt-1 text-xs text-slate-500 dark:text-[#8b96aa]">
+                  روش {liveSnapshot.strategy} · {liveSnapshot.placed_part_count.toLocaleString('fa-IR')} از {liveSnapshot.total_part_count.toLocaleString('fa-IR')} قطعه · {liveSnapshot.sheet_count.toLocaleString('fa-IR')} ورق · {liveSnapshot.candidate_evaluations.toLocaleString('fa-IR')} موقعیت بررسی‌شده
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="rounded-lg bg-amber-500/10 px-3 py-2 text-xs font-semibold text-amber-700 dark:text-amber-300">
+                  در حال بهینه‌سازی؛ این چیدمان هنوز موقت است
+                </span>
+                <button
+                  type="button"
+                  data-testid="nesting-accept-live-layout"
+                  className={primaryButton}
+                  disabled={acceptingLayout || acceptRequested || liveSnapshot.placed_part_count !== liveSnapshot.total_part_count}
+                  onClick={() => void acceptCurrentLayout()}
+                  title={liveSnapshot.placed_part_count !== liveSnapshot.total_part_count ? 'برای تأیید باید تمام قطعات روی ورق‌ها جا شده باشند.' : 'همین چیدمان قابل‌مشاهده را تأیید و منجمد کن.'}
+                >
+                  <CheckCircle2 className="h-4 w-4" />
+                  {acceptingLayout || acceptRequested ? 'در حال تثبیت…' : 'تأیید همین چیدمان'}
+                </button>
+              </div>
+            </div>
+            {liveSnapshot.placed_part_count !== liveSnapshot.total_part_count && (
+              <p className="mt-2 text-xs text-slate-500 dark:text-[#8b96aa]">
+                تأیید پس از قرارگیری همه قطعات فعال می‌شود؛ {liveSnapshot.placed_part_count.toLocaleString('fa-IR')} از {liveSnapshot.total_part_count.toLocaleString('fa-IR')} قطعه چیده شده است.
+              </p>
+            )}
+            <div className="mt-4 grid gap-4 xl:grid-cols-2">
+              {liveSnapshot.sheets.map((sheet) => (
+                <article key={sheet.sheet_index} className="rounded-xl border border-slate-200 p-3 dark:border-[#343d4b]">
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="text-sm font-semibold text-slate-900 dark:text-[#edf0f5]">ورق {sheet.sheet_index + 1}</h3>
+                    <span className="text-xs text-slate-500 dark:text-[#8b96aa]">
+                      {sheet.parts.length.toLocaleString('fa-IR')} قطعه · بهره‌برداری {formatPercent(100 - sheet.waste_percent)} · پرت {formatPercent(sheet.waste_percent)}
+                    </span>
+                  </div>
+                  <div className="mt-3 h-64">
+                    <SheetPreview parts={sheet.parts} sheetBounds={sheet.usable_bounds} />
+                  </div>
+                </article>
+              ))}
+            </div>
+          </div>
+        </section>
+      )}
 
       {result && (
         <section data-testid="nesting-result" className="space-y-4" aria-labelledby="nesting-result-title">

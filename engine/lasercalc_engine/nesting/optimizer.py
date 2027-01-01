@@ -14,7 +14,7 @@ from lasercalc_engine.nesting.placement_engine import (
 )
 
 DEFAULT_OPTIMIZATION_STRATEGIES = 5
-MAX_OPTIMIZATION_STRATEGIES = 5
+MAX_OPTIMIZATION_STRATEGIES = 9
 DEFAULT_MAX_TOTAL_CANDIDATE_EVALUATIONS = 2_000_000
 MAX_TOTAL_CANDIDATE_EVALUATIONS = 20_000_000
 
@@ -56,6 +56,10 @@ def _strategies(parts: Sequence[PartGeometry]) -> tuple[tuple[str, tuple[int, ..
         ("longest_side", tuple(sorted(indices, key=lambda i: (-metrics[i][2], -metrics[i][0], i)))),
         ("perimeter", tuple(sorted(indices, key=lambda i: (-metrics[i][1], -metrics[i][0], i)))),
         ("compactness", tuple(sorted(indices, key=lambda i: (metrics[i][3], -metrics[i][0], i)))),
+        ("smallest_area", tuple(sorted(indices, key=lambda i: (metrics[i][0], -metrics[i][1], i)))),
+        ("shortest_side", tuple(sorted(indices, key=lambda i: (metrics[i][2], -metrics[i][0], i)))),
+        ("thin_parts_first", tuple(sorted(indices, key=lambda i: (-metrics[i][3], -metrics[i][1], i)))),
+        ("perimeter_first", tuple(sorted(indices, key=lambda i: (-metrics[i][1], metrics[i][0], i)))),
     )
     seen: set[tuple[int, ...]] = set()
     unique = []
@@ -73,9 +77,14 @@ def nest_parts_optimized(
     max_total_candidate_evaluations: int = DEFAULT_MAX_TOTAL_CANDIDATE_EVALUATIONS,
     cancel_check: Callable[[], bool] | None = None,
     progress_callback: Callable[[int, int], None] | None = None,
+    placement_snapshot_callback: Callable[[int, int, str, tuple[tuple[object, ...], ...], int], None] | None = None,
     **placement_options: object,
 ) -> NestingResult:
-    """Compare deterministic ordering heuristics under one aggregate search budget."""
+    """Compare deterministic orderings under a base budget for five strategies.
+
+    High-effort modes scale the aggregate budget proportionally so adding
+    strategies does not starve each strategy of candidate evaluations.
+    """
     if not isinstance(parts, (tuple, list)) or any(not isinstance(part, PartGeometry) for part in parts):
         raise ValueError("parts must contain only validated PartGeometry values")
     if isinstance(max_optimization_strategies, bool) or not isinstance(max_optimization_strategies, int):
@@ -93,7 +102,12 @@ def nest_parts_optimized(
             f"{MAX_TOTAL_CANDIDATE_EVALUATIONS}"
         )
 
-    per_part_budget = max_total_candidate_evaluations // len(strategies) // max(len(parts), 1)
+    budget_scale = max(1.0, len(strategies) / DEFAULT_OPTIMIZATION_STRATEGIES)
+    effective_total_budget = min(
+        MAX_TOTAL_CANDIDATE_EVALUATIONS,
+        int(max_total_candidate_evaluations * budget_scale),
+    )
+    per_part_budget = effective_total_budget // len(strategies) // max(len(parts), 1)
     requested_budget = placement_options.get("max_candidates_per_part", DEFAULT_MAX_CANDIDATES_PER_PART)
     if isinstance(requested_budget, bool) or not isinstance(requested_budget, int) or requested_budget < 1:
         raise ValueError("max_candidates_per_part must be a positive integer")
@@ -113,10 +127,15 @@ def nest_parts_optimized(
             if progress_callback is not None:
                 progress_callback(strategy_index * max(count, 1) + index, total)
 
+        def report_snapshot(index: int, count: int, sheets: tuple[tuple[object, ...], ...], evaluations: int) -> None:
+            if placement_snapshot_callback is not None:
+                placement_snapshot_callback(index, count, _name, sheets, evaluations)
+
         result = nest_parts_multi_sheet(
             ordered_parts,
             cancel_check=cancel_check,
             progress_callback=report_progress,
+            placement_snapshot_callback=report_snapshot if placement_snapshot_callback is not None else None,
             **placement_options,
         )
         total_candidate_evaluations += result.candidate_evaluations
@@ -133,6 +152,9 @@ def nest_parts_optimized(
         if best is None or score < best_score:
             best, best_score = result, score
 
+    # Honor an approval that arrives just after the final strategy snapshot.
+    if cancel_check is not None and cancel_check():
+        raise NestingCancelledError("Nesting optimization cancelled before returning the best layout")
     if best is None:
         raise ValueError("No nesting optimization strategy was available")
     return NestingResult(

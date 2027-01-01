@@ -716,6 +716,18 @@ export interface NestingProgressEvent {
   percent: number;
   status: string;
   message?: string;
+  snapshot?: NestingLiveSnapshot;
+}
+
+export interface NestingLiveSnapshot {
+  sequence: number;
+  strategy: string;
+  placed_part_count: number;
+  total_part_count: number;
+  candidate_evaluations: number;
+  sheet_count: number;
+  material_area_mm2: number;
+  sheets: NestingSheetResult[];
 }
 
 export interface NestingPlacedPart {
@@ -751,6 +763,7 @@ export interface NestingSheetResult {
 export interface NestingRunResult {
   schema_version: 'nesting-result-v1';
   complete: boolean;
+  accepted_snapshot?: boolean;
   candidate_evaluations: number;
   part_count: number;
   placed_part_count: number;
@@ -828,6 +841,17 @@ export async function runNestingJob(input: {
 
 export async function cancelNestingJob(jobId: string): Promise<{ job_id: string; cancelled: boolean }> {
   return invokeCommand('cancel_nesting_job', { jobId });
+}
+
+export async function acceptNestingLayout(
+  jobId: string,
+  snapshotSequence: number,
+): Promise<{ job_id: string; snapshot_sequence: number; accepted: boolean }> {
+  if (!jobId.trim()) throw new Error('شناسه عملیات چیدمان نامعتبر است.');
+  if (!Number.isSafeInteger(snapshotSequence) || snapshotSequence < 1) {
+    throw new Error('شناسه پیش‌نمایش چیدمان نامعتبر است.');
+  }
+  return invokeCommand('accept_nesting_layout', { jobId, snapshotSequence });
 }
 
 export async function getNestingEvents(): Promise<NestingRpcEvent[]> {

@@ -9,12 +9,34 @@ from dataclasses import dataclass, field
 class JobHandle:
     job_id: str
     cancel_event: threading.Event = field(default_factory=threading.Event)
+    accept_event: threading.Event = field(default_factory=threading.Event)
+    acceptance_window: threading.Event = field(default_factory=threading.Event)
+    accepted_snapshot_sequence: int | None = None
 
     def cancel(self) -> None:
         self.cancel_event.set()
 
     def is_cancelled(self) -> bool:
         return self.cancel_event.is_set()
+
+    def enable_acceptance(self) -> None:
+        self.acceptance_window.set()
+
+    def disable_acceptance(self) -> None:
+        self.acceptance_window.clear()
+
+    def accept(self, snapshot_sequence: int) -> bool:
+        if not self.acceptance_window.is_set():
+            return False
+        self.accepted_snapshot_sequence = snapshot_sequence
+        self.accept_event.set()
+        return True
+
+    def is_accepted(self) -> bool:
+        return self.accept_event.is_set()
+
+    def get_accepted_snapshot_sequence(self) -> int | None:
+        return self.accepted_snapshot_sequence
 
 
 class JobRegistry:
@@ -35,6 +57,13 @@ class JobRegistry:
             return False
         handle.cancel()
         return True
+
+    def accept(self, job_id: str, snapshot_sequence: int) -> bool:
+        with self._lock:
+            handle = self._jobs.get(job_id)
+        if handle is None:
+            return False
+        return handle.accept(snapshot_sequence)
 
     def cancel_all(self) -> None:
         """Signal cancellation to every currently registered cooperative job."""

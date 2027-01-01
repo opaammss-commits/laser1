@@ -8,3 +8,19 @@ Phase 8 QA branch is rebased on Phase 7 mixed-operation implementation head 2428
 Run the offline WebView2 NSIS installer workflow on this Phase 8 QA branch. Verify PE imports, embedded offline WebView2 payload, installer size and SHA-256, and clean-runner silent installation/application startup. This trigger does not publish a release.
 
 Phase 9 UI correction: replace manual JSON operation mapping with native DXF layer inspection and explicit per-layer UI selectors for CUT / VECTOR_ENGRAVE / SCORE / IGNORE. E2E workflow updated to select all five mixed-operation fixture layers through the guided controls. Preserve the no-hole-nesting rule and all Phase 8 QA gates.
+
+
+Nesting V4 candidate: real placement snapshots are streamed from the geometry-validated Python placement engine to the Tauri UI; the operator can approve the latest fully placed snapshot and the engine freezes and independently revalidates that exact snapshot before final output. Candidate generation includes bounded contour-vertex anchors and deterministic nine-order multi-start search. The V4 QA workflow must verify snapshot RPC, acceptance identity, no-hole nesting, WebView2 live preview, and clean Windows installer startup before this artifact is considered ready.
+
+
+Final Nesting V4 QA build trigger. Source head at trigger: cc0dd135990c8e677c041716cf13ea5113545703.
+Includes real placement snapshots with global sequence IDs, exact-sequence operator acceptance, bounded snapshot history and geometry payloads, cooperative freeze/revalidation, nine deterministic optimizer orderings, bounded contour-vertex candidate generation, V3 edge-anchor benchmark baseline, and Linux/Windows benchmark workflow. Build and verify the offline Windows NSIS installer from this QA branch; do not publish a release.
+
+
+Final V4 installer source head: 329a83eda0eca00b454c23f37cf267627caeb1c4. This build includes the final UI metric formatting fix. Build, inspect, silently install, and smoke-test this exact QA branch head. Do not publish or merge.
+
+
+Final V4 release-candidate source head: 866a9d469525ac824380c3054b6409bab1c65539. The balanced five-strategy mode is the default; nine strategies remain selectable as high effort. The contour-contact engine preserves prioritized V3 edge anchors, bounded vertex/edge projection candidates, exact-sequence live approval, and independent geometry revalidation. Build the offline NSIS installer from this exact branch head and run the clean-runner startup smoke test.
+
+
+Final V4 release candidate source head: bca009f56a8450fb786657be3e0d097ac0c13d66. This exact build contains the benchmark-validated five-strategy UI, exact visible-snapshot acceptance, V4 contour-contact candidate search with V3 baseline anchors, and scaled experimental nine-strategy backend budget. The UI intentionally exposes only the benchmark-validated 1/3/5 strategy levels. Build the offline Windows NSIS installer and run embedded WebView2 and clean-runner startup checks.

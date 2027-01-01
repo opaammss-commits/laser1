@@ -23,6 +23,20 @@ from lasercalc_engine.rpc.jobs import JobRegistry  # noqa: E402
 
 
 class JobRegistryTests(unittest.TestCase):
+    def test_operator_acceptance_signals_only_the_requested_active_job(self) -> None:
+        registry = JobRegistry()
+        first = registry.register("first")
+        second = registry.register("second")
+        first.enable_acceptance()
+        second.enable_acceptance()
+
+        self.assertTrue(registry.accept("first", 12))
+        self.assertTrue(first.is_accepted())
+        self.assertFalse(second.is_accepted())
+        self.assertFalse(registry.accept("missing", 12))
+        registry.finish("first")
+        self.assertFalse(registry.accept("first", 13))
+
     def test_cancel_all_signals_every_active_job(self) -> None:
         registry = JobRegistry()
         first = registry.register("first")
@@ -310,6 +324,7 @@ class SidecarSubprocessTests(unittest.TestCase):
             self.assertIn("dxf.preview", ping["result"]["capabilities"])
             self.assertIn("raster.estimate", ping["result"]["capabilities"])
             self.assertIn("nesting.run", ping["result"]["capabilities"])
+            self.assertIn("nesting.accept", ping["result"]["capabilities"])
 
             # 2. DXF analysis returns a compact summary without per-entity payloads.
             import ezdxf
