@@ -11,6 +11,7 @@ import json
 import math
 import os
 import subprocess
+import sys
 import tempfile
 import time
 from dataclasses import dataclass
@@ -161,8 +162,15 @@ def run_sparrow_strip(
     cancel_check: Callable[[], bool] | None = None,
 ) -> SparrowStripResult:
     """Run Sparrow in an isolated temporary directory and parse its JSON result."""
-    binary = Path(executable or os.environ.get("LASERCALC_SPARROW_EXECUTABLE", "")).expanduser()
-    if not str(binary) or not binary.is_file():
+    configured = executable or os.environ.get("LASERCALC_SPARROW_EXECUTABLE")
+    candidates = []
+    if configured:
+        candidates.append(Path(configured).expanduser())
+    executable_name = "sparrow.exe" if os.name == "nt" else "sparrow"
+    candidates.append(Path(sys.executable).resolve().parent / executable_name)
+    candidates.append(Path(__file__).resolve().parents[2] / ".tools" / "sparrow" / "bin" / executable_name)
+    binary = next((candidate for candidate in candidates if candidate.is_file()), candidates[0] if candidates else Path(executable_name))
+    if not binary.is_file():
         raise SparrowError(
             "The Sparrow V6 optimizer executable is not installed. "
             "Rebuild the Windows installer with the V6 Sparrow component."
