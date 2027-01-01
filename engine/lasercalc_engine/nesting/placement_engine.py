@@ -28,6 +28,7 @@ from lasercalc_engine.nesting.placement_geometry import (
 DEFAULT_MAX_CANDIDATES_PER_PART = 20_000
 MAX_CANDIDATES_PER_PART = 100_000
 MAX_CONTOUR_CANDIDATE_ORIGINS = 4_096
+MAX_V3_BASELINE_ANCHORS = 256
 
 
 class NestingCancelledError(RuntimeError):
@@ -198,9 +199,16 @@ def _candidate_origins(
     # Preserve every V3 edge-anchor candidate as the first search tier.
     # V4 then adds contour contacts, so a bounded search never spends its
     # entire budget on new anchors before evaluating the proven baseline.
-    baseline_origins = _edge_candidate_origins(
+    all_baseline_origins = _edge_candidate_origins(
         bounds, placed, candidate_width, candidate_height, spacing
     )
+    baseline_origins = tuple(
+        (x, y) for x, y in all_baseline_origins
+        if x >= bounds.min_x_mm - 1e-9
+        and y >= bounds.min_y_mm - 1e-9
+        and x + candidate_width <= bounds.max_x_mm + 1e-9
+        and y + candidate_height <= bounds.max_y_mm + 1e-9
+    )[:MAX_V3_BASELINE_ANCHORS]
     baseline_set = set(baseline_origins)
     origins: set[tuple[float, float]] = set(baseline_origins)
     candidate_min_x = min(point.x_mm for point in candidate_points)
