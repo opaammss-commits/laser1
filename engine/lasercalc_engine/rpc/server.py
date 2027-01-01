@@ -29,7 +29,7 @@ from pathlib import Path
 from lasercalc_engine.nesting import (
     import_dxf_geometry,
     group_closed_contours,
-    nest_parts_optimized,
+    nest_parts_sparrow_multisheet,
     export_nesting_result,
     DxfExportCancelledError,
 )
@@ -775,11 +775,13 @@ class RpcServer:
                 accepted_by_user = False
                 handle.enable_acceptance()
                 try:
-                    result = nest_parts_optimized(
+                    result = nest_parts_sparrow_multisheet(
                         imported_parts,
                         cancel_check=check_placement_stop,
                         progress_callback=placement_progress,
                         placement_snapshot_callback=placement_snapshot,
+                        max_merge_attempts=6,
+                        sparrow_time_limit_seconds=2,
                         **kwargs,
                     )
                 except NestingAcceptedError as accepted:
