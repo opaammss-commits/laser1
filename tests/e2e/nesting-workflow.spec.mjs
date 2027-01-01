@@ -93,7 +93,7 @@ describe('LaserCalc Nesting V3 end-to-end workflow', () => {
     await quantities[1].setValue('12');
     await byTestId('nesting-setting-sheet_width_mm').setValue('100');
     await byTestId('nesting-setting-sheet_height_mm').setValue('100');
-    await byTestId('nesting-optimization-effort').selectByAttribute('value', '9');
+    await byTestId('nesting-optimization-effort').selectByAttribute('value', '5');
 
     await browser.waitUntil(async () => (await $('[data-testid^="nesting-layer-operation-"]')).length === 5, {
       timeout: 15000,
