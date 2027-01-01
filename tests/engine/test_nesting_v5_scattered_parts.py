@@ -94,14 +94,26 @@ class V5ScatteredPartsRegressionTests(unittest.TestCase):
         self.assertGreaterEqual(len(optimized.sheets), lower)
 
     def test_optimizer_runs_seed_informed_global_repack_when_lower_bound_not_reached(self):
+        # Three 60x20 bars have only 36% of a 100x50 sheet's area, so the
+        # area lower bound is one sheet; geometry forces at least two sheets.
+        # This guarantees the optimizer cannot early-stop before consolidation.
+        parts = [make_part(60, 20, f"BAR-{index}") for index in range(3)]
         snapshots = []
         optimized = nest_parts_optimized(
-            self.parts,
+            parts,
+            sheet_width_mm=100,
+            sheet_height_mm=50,
+            edge_margin_mm=0,
+            spacing_mm=0,
+            rotation_step_degrees=90,
+            max_candidates_per_part=5000,
             placement_snapshot_callback=lambda index, count, strategy, sheets, evaluations:
                 snapshots.append(strategy),
-            **self.settings,
         )
-        self.assertTrue(optimized.complete)
+        self.assertTrue(optimized.complete, optimized.unplaced_parts)
+        self.assertGreater(len(optimized.sheets), estimate_sheet_lower_bound(
+            parts, sheet_width_mm=100, sheet_height_mm=50, edge_margin_mm=0,
+        ))
         self.assertIn("sparse_sheet_first_global_repack", snapshots)
 
     def test_optimizer_is_deterministic_for_identical_inputs_and_settings(self):
