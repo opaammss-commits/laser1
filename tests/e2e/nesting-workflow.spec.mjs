@@ -109,7 +109,40 @@ describe('LaserCalc Nesting V3 end-to-end workflow', () => {
     await exportToggle.scrollIntoView({ block: 'center' });
     if (await exportToggle.isSelected()) await exportToggle.click();
     await byTestId('nesting-start').click();
-    await byTestId('nesting-live-preview').waitForDisplayed({ timeout: 60000 });
+    const livePreview = byTestId('nesting-live-preview');
+    await livePreview.waitForDisplayed({ timeout: 60000 });
+    await livePreview.scrollIntoView({ block: 'center' });
+    const initialSequence = Number(await livePreview.getAttribute('data-sequence'));
+    await browser.execute(() => {
+      const initialY = window.scrollY;
+      const audit = { initialY, maxDelta: 0 };
+      const record = () => {
+        audit.maxDelta = Math.max(audit.maxDelta, Math.abs(window.scrollY - initialY));
+      };
+      const target = document.querySelector('[data-testid="nesting-live-preview"]');
+      const observer = new MutationObserver(record);
+      if (target) observer.observe(target, { subtree: true, childList: true, attributes: true, characterData: true });
+      window.addEventListener('scroll', record, { passive: true });
+      window.__laserCalcScrollAudit = { audit, observer, record };
+    });
+    await browser.waitUntil(async () => {
+      const nextSequence = Number(await livePreview.getAttribute('data-sequence'));
+      return nextSequence > initialSequence + 1;
+    }, {
+      timeout: 30000,
+      interval: 100,
+      timeoutMsg: 'The live preview did not publish successive placement snapshots',
+    });
+    const scrollAudit = await browser.execute(() => {
+      const state = window.__laserCalcScrollAudit;
+      if (!state) return { maxDelta: Number.POSITIVE_INFINITY };
+      state.observer.disconnect();
+      window.removeEventListener('scroll', state.record);
+      delete window.__laserCalcScrollAudit;
+      return state.audit;
+    });
+    assert.ok(scrollAudit.maxDelta <= 2,
+      `The document scroll position moved by ${scrollAudit.maxDelta}px during live nesting updates`);
     await browser.waitUntil(async () => {
       const button = byTestId('nesting-accept-live-layout');
       if (!(await button.isDisplayed()) || !(await button.isEnabled())) return false;
