@@ -48,11 +48,12 @@ class V5ScatteredPartsRegressionTests(unittest.TestCase):
         self.assertGreaterEqual(lower, 1)
         self.assertLessEqual(lower, len(self.parts))
 
-    def test_optimizer_does_not_regress_source_order_sheet_count(self):
+    def test_optimizer_strictly_reduces_sheets_on_scattered_regression_case(self):
         baseline = nest_parts_multi_sheet(self.parts, **self.settings)
         optimized = nest_parts_optimized(self.parts, **self.settings)
-        self.assertLessEqual(len(optimized.sheets), len(baseline.sheets))
-        self.assertLessEqual(len(optimized.unplaced_parts), len(baseline.unplaced_parts))
+        self.assertEqual(len(baseline.unplaced_parts), 0)
+        self.assertEqual(len(optimized.unplaced_parts), 0)
+        self.assertLess(len(optimized.sheets), len(baseline.sheets))
         self.assertEqual(optimized.layout_diagnostics, ())
 
     def test_all_twelve_parts_are_accounted_for_exactly_once(self):
