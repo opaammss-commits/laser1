@@ -10,7 +10,7 @@ concurrency:
 
 on:
   push:
-    branches: [main, "qa/**", "integration/first-complete-release"]
+    branches: [main, "qa/**", "v5/**", "integration/first-complete-release"]
   pull_request:
     branches: [main, "feature/dxf-import-foundation"]
 
@@ -209,7 +209,7 @@ jobs:
       - name: Run ADR-004 benchmark stats & determinism tests
         run: npm run test:benchmark
       - name: Run Python sidecar RPC and DXF metadata tests
-        run: python -m unittest tests/engine/test_rpc.py tests/engine/test_dxf_metadata.py tests/engine/test_dxf_entities.py tests/engine/test_dxf_measure.py tests/engine/test_dxf_operations.py tests/engine/test_dxf_time_estimation.py tests/engine/test_dxf_raster_estimation.py tests/engine/test_dxf_preview.py tests/engine/test_dxf_polyline_regression.py tests/engine/test_nesting_geometry.py tests/engine/test_nesting_grouping.py tests/engine/test_nesting_placement_config.py tests/engine/test_nesting_placement_geometry.py tests/engine/test_nesting_placement_engine.py tests/engine/test_nesting_dxf_export.py tests/engine/test_nesting_import_provenance.py tests/engine/test_nesting_phase8_stress.py -v
+        run: python -m unittest tests/engine/test_rpc.py tests/engine/test_dxf_metadata.py tests/engine/test_dxf_entities.py tests/engine/test_dxf_measure.py tests/engine/test_dxf_operations.py tests/engine/test_dxf_time_estimation.py tests/engine/test_dxf_raster_estimation.py tests/engine/test_dxf_preview.py tests/engine/test_dxf_polyline_regression.py tests/engine/test_nesting_geometry.py tests/engine/test_nesting_grouping.py tests/engine/test_nesting_placement_config.py tests/engine/test_nesting_placement_geometry.py tests/engine/test_nesting_placement_engine.py tests/engine/test_nesting_dxf_export.py tests/engine/test_nesting_import_provenance.py tests/engine/test_nesting_phase8_stress.py tests/engine/test_nesting_v5_scattered_parts.py -v
       - name: Typecheck & build frontend
         run: npm run lint && npm run build
 
