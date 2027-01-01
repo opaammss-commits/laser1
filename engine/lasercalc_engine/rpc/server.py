@@ -788,10 +788,9 @@ class RpcServer:
                     # over IPC and polls them asynchronously; without this grace
                     # period a fast job can close acceptance before the operator can
                     # render and click the last valid snapshot.
-                    latest_snapshot = emitted_snapshots.get(next_snapshot_sequence[0])
-                    has_complete_snapshot = (
-                        latest_snapshot is not None
-                        and latest_snapshot[1] == latest_snapshot[2] == len(imported_parts)
+                    has_complete_snapshot = any(
+                        record[1] == record[2] == len(imported_parts)
+                        for record in emitted_snapshots.values()
                     )
                     if has_complete_snapshot and not handle.is_accepted() and not handle.is_cancelled():
                         # Poll cancellation as well as acceptance so a cancel
