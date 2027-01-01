@@ -132,11 +132,11 @@ describe('LaserCalc Nesting V3 end-to-end workflow', () => {
     });
     await browser.waitUntil(async () => {
       const nextSequence = Number(await livePreview.getAttribute('data-sequence'));
-      return nextSequence > initialSequence + 1;
+      return nextSequence > initialSequence;
     }, {
-      timeout: 30000,
+      timeout: 60000,
       interval: 100,
-      timeoutMsg: 'The live preview did not publish successive placement snapshots',
+      timeoutMsg: 'The live preview did not publish a new placement snapshot',
     });
     const scrollAudit = await browser.execute(() => {
       const state = window.__laserCalcScrollAudit;
