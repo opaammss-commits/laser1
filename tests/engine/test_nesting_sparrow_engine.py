@@ -165,13 +165,13 @@ class SparrowMultiSheetValidationTests(unittest.TestCase):
             return PartGeometry(outer=outer, internal_voids=())
 
         parts = (square5("P1"), square5("P2"))
-        bounds = build_sheet_usable_bounds(10.0, 10.0, 0.0)
+        bounds = build_sheet_usable_bounds(10.1, 10.1, 0.0)
         baseline_sheets = tuple(
             SheetLayout(
                 sheet_index=index,
                 usable_bounds=bounds,
                 placements=(transform_part_geometry(part, rotation_degrees=0.0, offset_x_mm=0.0, offset_y_mm=0.0),),
-                usable_area_mm2=100.0,
+                usable_area_mm2=102.01,
                 material_area_mm2=25.0,
                 waste_area_mm2=75.0,
             )
@@ -192,17 +192,15 @@ class SparrowMultiSheetValidationTests(unittest.TestCase):
             seed=1001,
             executable=os.environ["LASERCALC_SPARROW_EXECUTABLE"],
         )
-        print("DEBUG SPARROW MERGE CANDIDATE:", sparrow_candidate)
         rebuilt = _rebuild_sheet(
             parts,
             sparrow_candidate,
             sheet_index=0,
-            sheet_width_mm=10.0,
-            sheet_height_mm=10.0,
+            sheet_width_mm=10.1,
+            sheet_height_mm=10.1,
             edge_margin_mm=0.0,
             spacing_mm=0.0,
         )
-        print("DEBUG REBUILT SPARROW SHEET:", rebuilt)
         self.assertIsNotNone(rebuilt, "Sparrow candidate must pass LaserCalc's independent validator")
         with patch("lasercalc_engine.nesting.sparrow_engine.nest_parts_optimized", return_value=baseline):
             result = nest_parts_sparrow_multisheet(
